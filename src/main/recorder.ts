@@ -19,6 +19,9 @@ const TRACK_MIC = 2;
 export class Recorder implements ClipRecorder {
   readonly kind = 'overwolf' as const;
   private active?: ActiveReplay;
+  private opening = false;
+  private stopWhenOpen = false;
+  private replayGeneration = 0;
   info?: BufferInfo;
 
   constructor(private log: (msg: string, extra?: unknown) => void) {}
@@ -97,7 +100,9 @@ export class Recorder implements ClipRecorder {
   }
 
   async stop(): Promise<void> {
-    if (this.active) this.active.stop();
+    this.stopClip();
+    ++this.replayGeneration;
+    this.opening = this.stopWhenOpen = false;
     this.active = undefined;
     this.info = undefined;
     if (await this.api.isReplayActive()) await this.api.stopReplays();
@@ -105,19 +110,42 @@ export class Recorder implements ClipRecorder {
 
   /** Start saving a clip that includes the last `pastDurationMs`. Keeps recording until stopClip(). */
   async startClip(fileName: string, pastDurationMs: number, onDone: (v: SavedVideo) => void): Promise<void> {
-    if (this.active) return;
-    this.active = await this.api.captureReplay({ fileName, pastDuration: pastDurationMs }, (video) => {
-      this.active = undefined;
-      onDone(toSaved(video));
-    });
+    if (this.clipInProgress) throw new Error('The previous Overwolf replay is still busy.');
+    const generation = ++this.replayGeneration;
+    this.opening = true;
+    this.stopWhenOpen = false;
+    let completed = false;
+    try {
+      const replay = await this.api.captureReplay({ fileName, pastDuration: pastDurationMs }, (video) => {
+        if (completed) return;
+        completed = true;
+        if (generation === this.replayGeneration) {
+          this.active = undefined;
+          this.opening = this.stopWhenOpen = false;
+        }
+        onDone(toSaved(video));
+      });
+      if (completed) return; // some SDK completions can arrive before the launch promise resolves
+      if (generation !== this.replayGeneration) { replay.stop(); return; }
+      this.opening = false;
+      this.active = replay;
+      if (this.stopWhenOpen) replay.stop();
+    } catch (err) {
+      if (generation === this.replayGeneration) {
+        this.active = undefined;
+        this.opening = this.stopWhenOpen = false;
+      }
+      throw err;
+    }
   }
 
   stopClip(): void {
-    this.active?.stop();
+    if (this.opening) this.stopWhenOpen = true;
+    else this.active?.stop();
   }
 
   get clipInProgress(): boolean {
-    return this.active !== undefined;
+    return this.opening || this.active !== undefined;
   }
 }
 

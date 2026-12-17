@@ -30,6 +30,9 @@ export interface Settings {
   manualClipHotkey: string;
   /** Your assists start (and keep alive) a clip too, not just your final hits. */
   clipAssists: boolean;
+  /** Only auto-save after a single sequence reaches the inclusive minimum; manual clips bypass this. */
+  limitAutoClips: boolean;
+  minimumFinalHits: number;
   /** Auto-clip kills in the Practice Range too. Off by default; the manual hotkey always works. */
   clipPractice: boolean;
   /** Legacy setting. Always false: a signed-in account or an old default is not consent. */
@@ -77,6 +80,8 @@ export const DEFAULT_SETTINGS: Settings = {
   useMicInReelsByDefault: false,
   manualClipHotkey: 'F9',
   clipAssists: true,
+  limitAutoClips: false,
+  minimumFinalHits: 3,
   clipPractice: false,
   aiTagging: false,
   aiProvider: 'none',
@@ -147,6 +152,8 @@ export function sanitizeSettings(raw: unknown, base: Settings = DEFAULT_SETTINGS
     useMicInReelsByDefault: bool(r.useMicInReelsByDefault, base.useMicInReelsByDefault),
     manualClipHotkey: typeof r.manualClipHotkey === 'string' ? r.manualClipHotkey.trim().slice(0, 40) : base.manualClipHotkey,
     clipAssists: bool(r.clipAssists, base.clipAssists),
+    limitAutoClips: bool(r.limitAutoClips, base.limitAutoClips),
+    minimumFinalHits: clampInt(r.minimumFinalHits, 2, 6, base.minimumFinalHits),
     clipPractice: bool(r.clipPractice, base.clipPractice),
     aiTagging: false,
     aiProvider: oneOf(r.aiProvider, ['claude', 'codex', 'none'] as const, base.aiProvider),
