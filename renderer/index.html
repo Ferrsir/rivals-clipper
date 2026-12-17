@@ -76,7 +76,7 @@
           <div class="stat gold"><span class="stat-label">Clips</span><span id="statClips" class="stat-value">0</span></div>
           <div class="stat pink"><span class="stat-label" title="Final-hit events in the clips shown. Assists aren’t counted.">Final hits shown</span><span id="statKills" class="stat-value">0</span></div>
           <div class="stat blue"><span class="stat-label">Most played</span><span id="statHero" class="stat-value">–</span></div>
-          <div class="stat green"><span class="stat-label">Best score</span><span id="statBest" class="stat-value">–</span></div>
+          <div class="stat green"><span class="stat-label">Best score shown</span><span id="statBest" class="stat-value">–</span></div>
         </div>
 
         <div class="toolbar">
@@ -105,9 +105,19 @@
           </label>
           <button id="aiTagAll" class="ai-all"><svg><use href="#i-spark"/></svg><span>AI-tag untagged clips</span></button>
         </div>
+        <nav id="libraryPager" class="library-pager hidden" aria-label="Clip library pages">
+          <span id="pageRange" class="page-range" role="status" aria-atomic="true"></span>
+          <div id="pageControls" class="page-controls">
+            <button id="firstClipPage" type="button" aria-label="First page of clips" title="First page">First</button>
+            <button id="prevClipPage" type="button" aria-label="Previous page of clips">Back</button>
+            <button id="nextClipPage" type="button" aria-label="Next page of clips">Next</button>
+            <button id="lastClipPage" type="button" aria-label="Last page of clips" title="Last page">Last</button>
+          </div>
+        </nav>
         <div id="emptyLibrary" class="empty hidden">
           <svg><use href="#i-clips"/></svg>
           <p id="emptyText"></p>
+          <button id="retryLibrary" class="hidden" type="button">Try loading clips again</button>
         </div>
         <ul id="clipList" class="clip-grid"></ul>
       </section>
@@ -157,9 +167,16 @@
               </label>
               <label class="check"><input type="checkbox" id="useMicInReelsByDefault"><span>Use mic in reels by default</span></label>
 
+              <div class="capture-rules">
               <h3 class="group"><svg><use href="#i-target"/></svg>What gets clipped</h3>
-              <label class="check"><input type="checkbox" id="clipAssists"><span>Clip my assists too, not just my final hits</span></label>
+              <label class="check"><input type="checkbox" id="limitAutoClips" aria-describedby="hitRuleHint"><span>Only auto-clip multikills</span></label>
+              <label class="field">Minimum final hits per sequence
+                <select id="minimumFinalHits" data-number disabled aria-describedby="hitRuleHint"><option value="2">2 or more</option><option value="3">3 or more</option><option value="4">4 or more</option><option value="5">5 or more</option><option value="6">6 or more</option></select>
+              </label>
+              <p id="hitRuleHint" class="muted small">Uses the kill spacing under Timing. Assists never qualify or extend a multikill. The manual hotkey always saves.</p>
+              <label class="check"><input type="checkbox" id="clipAssists"><span>Clip my assists too, not just my final hits<small class="muted" id="assistRuleNote" hidden>Paused while multikill-only capture is on.</small></span></label>
               <label class="check"><input type="checkbox" id="clipPractice"><span>Also auto-clip in the Practice Range</span></label>
+              </div>
               <h3 class="group">Clip AI tagging</h3>
               <p class="muted small">Optional. Tagging sends clip stills and game details to the selected AI account, not audio or the entire video. Signing in does not turn it on.</p>
               <button type="button" id="tagAuto" disabled>Allow automatic tagging</button>
