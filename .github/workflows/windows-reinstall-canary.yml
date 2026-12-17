@@ -1,0 +1,30 @@
+name: Rivals Windows reinstall canary
+on:
+  pull_request:
+    branches: [fix/verified-clipper-candidate-20261217]
+    types: [opened, reopened, synchronize]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  exact-windows-installer-reinstall:
+    if: >-
+      github.repository == 'Ferrsir/rivals-clipper' &&
+      github.event.pull_request.head.repo.full_name == 'Ferrsir/rivals-clipper' &&
+      github.head_ref == 'canary/rivals-windows-upgrade-46' &&
+      github.event.pull_request.base.sha == '734c4da92336c9b2e7d091c29b6113f4f229b420'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact Windows installers in a synthetic profile
+        if: runner.environment == 'github-hosted'
+        shell: pwsh
+        env:
+          RC_ARTIFACT_READ_TOKEN: ${{ github.token }}
+          RC_HOSTED_RUNNER: ${{ runner.environment }}
+        run: ./scripts/test-windows-reinstall-canary.ps1
