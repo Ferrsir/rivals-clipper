@@ -34,6 +34,11 @@ export interface ClipQueryResult {
   total: number;
 }
 
+export interface IndexedClipQueryResult extends ClipQueryResult {
+  /** Full index size from the same snapshot as the queried matches. */
+  libraryTotal: number;
+}
+
 export interface Facet {
   value: string;
   count: number;
@@ -188,9 +193,10 @@ export class Library {
     return [...this.entries.values()].map((e) => e.clip);
   }
 
-  query(q: ClipQuery = {}): ClipQueryResult {
+  query(q: ClipQuery = {}): IndexedClipQueryResult {
     this.refresh();
-    return queryClips(this.all(), q);
+    const all = this.all();
+    return { ...queryClips(all, q), libraryTotal: all.length };
   }
 
   facets(): LibraryFacets {

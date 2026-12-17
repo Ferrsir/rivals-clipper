@@ -76,7 +76,7 @@
           <div class="stat gold"><span class="stat-label">Clips</span><span id="statClips" class="stat-value">0</span></div>
           <div class="stat pink"><span class="stat-label" title="Final-hit events in the clips shown. Assists aren’t counted.">Final hits shown</span><span id="statKills" class="stat-value">0</span></div>
           <div class="stat blue"><span class="stat-label">Most played</span><span id="statHero" class="stat-value">–</span></div>
-          <div class="stat green"><span class="stat-label">Best score</span><span id="statBest" class="stat-value">–</span></div>
+          <div class="stat green"><span class="stat-label">Best score shown</span><span id="statBest" class="stat-value">–</span></div>
         </div>
 
         <div class="toolbar">
@@ -105,9 +105,19 @@
           </label>
           <button id="aiTagAll" class="ai-all"><svg><use href="#i-spark"/></svg><span>AI-tag untagged clips</span></button>
         </div>
+        <nav id="libraryPager" class="library-pager hidden" aria-label="Clip library pages">
+          <span id="pageRange" class="page-range" role="status" aria-atomic="true"></span>
+          <div id="pageControls" class="page-controls">
+            <button id="firstClipPage" type="button" aria-label="First page of clips" title="First page">First</button>
+            <button id="prevClipPage" type="button" aria-label="Previous page of clips">Back</button>
+            <button id="nextClipPage" type="button" aria-label="Next page of clips">Next</button>
+            <button id="lastClipPage" type="button" aria-label="Last page of clips" title="Last page">Last</button>
+          </div>
+        </nav>
         <div id="emptyLibrary" class="empty hidden">
           <svg><use href="#i-clips"/></svg>
           <p id="emptyText"></p>
+          <button id="retryLibrary" class="hidden" type="button">Try loading clips again</button>
         </div>
         <ul id="clipList" class="clip-grid"></ul>
       </section>
