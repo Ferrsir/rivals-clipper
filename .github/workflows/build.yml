@@ -32,6 +32,16 @@ jobs:
         run: choco install ffmpeg -y --no-progress
       - run: npm run typecheck
       - run: npm test
+      - name: Headless shell and full-library UX
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          npm run build
+          python3 -m venv "$RUNNER_TEMP/shell-tests"
+          "$RUNNER_TEMP/shell-tests/bin/pip" install playwright==1.66.0
+          "$RUNNER_TEMP/shell-tests/bin/playwright" install --with-deps chromium
+          "$RUNNER_TEMP/shell-tests/bin/python" scripts/test-shell-accessibility.py
+          "$RUNNER_TEMP/shell-tests/bin/python" scripts/test-library-paging.py
 
   installer:
     needs: test
@@ -50,8 +60,22 @@ jobs:
         with:
           name: rc-audio
           path: native/bin/rc-audio.exe
-      - run: npm run dist
+      # Higher version only in PR artifacts; source/release version is unchanged.
+      - if: github.event_name == 'pull_request'
+        run: npm run dist -- --config.extraMetadata.version=0.5.2-rc.1
+      - if: github.event_name != 'pull_request'
+        run: npm run dist
       - run: node scripts/verify-package.cjs
+      - name: Exact published version to candidate upgrade (disposable runner)
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: ./scripts/verify-windows-upgrade.ps1
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request' && always()
+        with:
+          name: Windows-upgrade-receipt
+          path: ${{ runner.temp }}/upgrade-receipt.json
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:
           name: RivalsClipper-Setup

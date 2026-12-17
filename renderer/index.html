@@ -27,12 +27,15 @@
     <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></symbol>
   </svg>
 
-  <!-- First launch: sign in with Claude or ChatGPT -->
-  <section id="signin" class="signin hidden">
+  <!-- First launch: local use is available without an account. -->
+  <section id="signin" class="signin hidden" aria-labelledby="welcomeTitle">
     <div class="signin-card">
       <div class="signin-logo"><svg><use href="#i-logo"/></svg></div>
-      <h1>Rivals <span>Clipper</span></h1>
-      <p class="muted">Sign in with the AI you already pay for. It powers clip tagging and the editing studio. You log in on Anthropic's or OpenAI's own page, and this app never sees your password.</p>
+      <h1 id="welcomeTitle" tabindex="-1">Rivals <span>Clipper</span></h1>
+      <p class="muted">Save clips and edit local reels without an account. Review your library folder, microphone and game-audio settings before playing. Capture starts when Marvel Rivals is detected.</p>
+      <button id="skipSignin" class="primary">Continue locally without AI</button>
+      <p class="muted small">Optional AI uses your Claude Code or Codex login. Clip tagging asks before sending still images and game details; automatic tagging starts off. Studio AI actions send their requested inputs to the selected provider.</p>
+      <p id="signinStatus" class="notice hidden" role="status"></p>
       <div class="providers">
         <div class="provider" data-provider="claude">
           <h2>Claude</h2>
@@ -45,7 +48,7 @@
           <button class="primary act">Sign in with ChatGPT</button>
         </div>
       </div>
-      <button id="skipSignin" class="link">Skip for now (clipping still works)</button>
+
     </div>
   </section>
 
@@ -53,31 +56,52 @@
   <div id="app" class="app hidden">
     <nav class="sidebar" aria-label="Main">
       <div class="brand"><svg class="brand-mark"><use href="#i-logo"/></svg><span>Rivals<b>Clipper</b></span></div>
-      <button class="tab active" data-tab="clipper"><svg><use href="#i-clips"/></svg><span>Clips</span></button>
-      <button class="tab" data-tab="studio"><svg><use href="#i-studio"/></svg><span>Studio</span></button>
-      <button class="tab" data-tab="settings"><svg><use href="#i-settings"/></svg><span>Settings</span></button>
+      <button class="tab active" data-tab="clipper" aria-current="page" aria-controls="tab-clipper"><svg><use href="#i-clips"/></svg><span>Clips</span></button>
+      <button class="tab" data-tab="studio" aria-controls="tab-studio"><svg><use href="#i-studio"/></svg><span>Studio</span></button>
+      <button class="tab" data-tab="settings" aria-controls="tab-settings"><svg><use href="#i-settings"/></svg><span>Settings</span></button>
       <div class="sidebar-foot">
         <div class="account" id="accountBadge"></div>
       </div>
     </nav>
 
-    <div class="content">
+    <main class="content" id="mainContent">
       <header class="topbar">
         <div class="page-title">
-          <h1 id="pageTitle">Clips</h1>
-          <p id="pageSub" class="muted">Every kill, saved and ranked automatically.</p>
+          <h1 id="pageTitle" tabindex="-1">Clips</h1>
+          <p id="pageSub" class="muted">Review and rank your saved clips.</p>
         </div>
         <div id="status" class="status" role="status">Starting…</div>
       </header>
       <div id="packagesWarning" class="notice error hidden" role="alert"></div>
-      <div id="autoSigninNotice" class="notice hidden"></div>
 
       <section id="tab-clipper" class="view">
-        <div class="stats" aria-label="Library at a glance">
-          <div class="stat gold"><span class="stat-label">Clips</span><span id="statClips" class="stat-value">0</span></div>
-          <div class="stat pink"><span class="stat-label">Kills shown</span><span id="statKills" class="stat-value">0</span></div>
-          <div class="stat blue"><span class="stat-label">Most played</span><span id="statHero" class="stat-value">–</span></div>
-          <div class="stat green"><span class="stat-label">Best score</span><span id="statBest" class="stat-value">–</span></div>
+        <details class="panel getting-started">
+          <summary>Set up your first clip</summary>
+          <ol><li>Review your library folder and audio settings. Microphone audio is optional.</li><li>Open Marvel Rivals and wait for the status to show an active replay buffer.</li><li>Use your manual clip hotkey or play a match. Check playback and audio before relying on automatic detection.</li></ol>
+          <p class="muted small">Hit detections are unverified. Strict multikill filtering is unavailable while gameplay validation continues. Local editing works without AI.</p>
+          <button id="setupRecording" type="button">Review recording settings</button>
+        </details>
+        <div class="stats" aria-label="Matching clips across all pages">
+          <div class="stat gold">
+            <span class="stat-label">Clips</span>
+            <span id="statClips" class="stat-value">–</span>
+            <span id="statClipsDetail" class="muted small"></span>
+          </div>
+          <div class="stat pink" title="Counts events stored as kills in matching clips, not verified final hits. Assists are excluded; overlapping clips may count an event twice.">
+            <span class="stat-label">Hit detections</span>
+            <span id="statKills" class="stat-value">–</span>
+            <span id="statKillsDetail" class="muted small"></span>
+          </div>
+          <div class="stat blue" title="Based on hero metadata in the matching clips, not matches played. Clips without a recognized hero don’t count.">
+            <span class="stat-label">Most clipped hero</span>
+            <span id="statHero" class="stat-value">–</span>
+            <span id="statHeroDetail" class="muted small"></span>
+          </div>
+          <div class="stat green" title="Highest score from saved clip rules, not a verified gameplay rating. Star ratings and AI hype aren’t included.">
+            <span class="stat-label">Best rule score</span>
+            <span id="statBest" class="stat-value">–</span>
+            <span id="statBestDetail" class="muted small"></span>
+          </div>
         </div>
 
         <div class="toolbar">
@@ -85,9 +109,9 @@
           <select id="fHero" aria-label="Hero"><option value="">All heroes</option></select>
           <select id="fMap" aria-label="Map"><option value="">All maps</option></select>
           <select id="fType" aria-label="Mode"><option value="">All modes</option></select>
-          <select id="fKills" aria-label="Kills">
-            <option value="0">Any kills</option><option value="2">2+ kills</option><option value="3">3+ kills</option>
-            <option value="4">4+ kills</option><option value="5">5+ kills</option><option value="6">Team wipe (6)</option>
+          <select id="fKills" aria-label="Unverified hit detections">
+            <option value="0">Any hit count</option><option value="2">2+ logged hits</option><option value="3">3+ logged hits</option>
+            <option value="4">4+ logged hits</option><option value="5">5+ logged hits</option><option value="6">6+ logged hits</option>
           </select>
           <select id="fRating" aria-label="Rating">
             <option value="0">Any rating</option><option value="3">3★ and up</option><option value="4">4★ and up</option><option value="5">5★ only</option>
@@ -101,14 +125,24 @@
           <label class="sort">Sort
             <select id="sort">
               <option value="new">Newest</option><option value="score">Best score</option>
-              <option value="kills">Most kills</option><option value="rating">My rating</option>
+              <option value="kills">Most logged hits</option><option value="rating">My rating</option>
             </select>
           </label>
           <button id="aiTagAll" class="ai-all"><svg><use href="#i-spark"/></svg><span>AI-tag untagged clips</span></button>
         </div>
+        <nav id="libraryPager" class="library-pager hidden" aria-label="Clip library pages">
+          <span id="pageRange" class="page-range" role="status" aria-atomic="true"></span>
+          <div id="pageControls" class="page-controls">
+            <button id="firstClipPage" type="button" aria-label="First page of clips" title="First page">First</button>
+            <button id="prevClipPage" type="button" aria-label="Previous page of clips">Back</button>
+            <button id="nextClipPage" type="button" aria-label="Next page of clips">Next</button>
+            <button id="lastClipPage" type="button" aria-label="Last page of clips" title="Last page">Last</button>
+          </div>
+        </nav>
         <div id="emptyLibrary" class="empty hidden">
           <svg><use href="#i-clips"/></svg>
           <p id="emptyText"></p>
+          <button id="retryLibrary" class="hidden" type="button">Try loading clips again</button>
         </div>
         <ul id="clipList" class="clip-grid"></ul>
       </section>
@@ -158,10 +192,20 @@
               </label>
               <label class="check"><input type="checkbox" id="useMicInReelsByDefault"><span>Use mic in reels by default</span></label>
 
+              <div class="capture-rules">
               <h3 class="group"><svg><use href="#i-target"/></svg>What gets clipped</h3>
-              <label class="check"><input type="checkbox" id="clipAssists"><span>Clip my assists too, not just my final hits</span></label>
+              <label class="check"><input type="checkbox" id="limitAutoClips" disabled aria-describedby="hitRuleHint"><span>Only auto-clip multikills</span></label>
+              <label class="field">Minimum final hits per sequence
+                <select id="minimumFinalHits" data-number disabled aria-describedby="hitRuleHint"><option value="2">2 or more</option><option value="3">3 or more</option><option value="4">4 or more</option><option value="5">5 or more</option><option value="6">6 or more</option></select>
+              </label>
+              <p id="hitRuleHint" class="muted small">Not available yet. We’re testing whether the game’s kill feed can reliably distinguish your final hits from assists. Normal auto-clipping and the manual hotkey still work.</p>
+              <label class="check"><input type="checkbox" id="clipAssists"><span>Clip my assists too, not just my final hits<small class="muted" id="assistRuleNote" hidden>Paused while multikill-only capture is on.</small></span></label>
               <label class="check"><input type="checkbox" id="clipPractice"><span>Also auto-clip in the Practice Range</span></label>
-              <label class="check"><input type="checkbox" id="aiTagging"><span>After each match, let my AI tag new clips <small class="muted">(sends a few frames to your Claude or ChatGPT)</small></span></label>
+              </div>
+              <h3 class="group">Clip AI tagging</h3>
+              <p class="muted small">Optional. Tagging sends clip stills and game details to the selected AI account, not audio or the entire video. Signing in does not turn it on.</p>
+              <button type="button" id="tagAuto" disabled>Allow automatic tagging</button>
+              <p id="tagAutoStatus" class="muted small" role="status"></p>
 
               <h3 class="group"><svg><use href="#i-timer"/></svg>Timing</h3>
               <label class="inline">Seconds before first kill <input type="number" id="preRollSeconds" min="3" max="4"></label>
@@ -169,6 +213,7 @@
               <label class="inline">Kills this many seconds apart join one clip <input type="number" id="chainSeconds" min="4" max="20"></label>
               <label class="inline">Manual clip hotkey <input id="manualClipHotkey" placeholder="F9"></label>
               <button id="save" class="primary">Save settings</button>
+              <p id="settingsSaveStatus" role="status" aria-atomic="true"></p>
             </div>
           </div>
           <div class="settings-col">
@@ -234,7 +279,7 @@
           </div>
         </div>
       </section>
-    </div>
+    </main>
   </div>
 
   <dialog id="clipPlayer" aria-label="Watch clip">
@@ -244,7 +289,7 @@
     </div>
     <video id="clipVideo" controls preload="metadata"></video>
     <p id="clipPlaybackStatus" role="status"></p>
-    <div id="clipMarkers" aria-label="Detected kills"></div>
+    <div id="clipMarkers" aria-label="Unverified hit markers"></div>
   </dialog>
   <script src="renderer.js"></script>
 </body>

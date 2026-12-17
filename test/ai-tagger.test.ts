@@ -30,6 +30,7 @@ const base = (over: Partial<ClipSidecar> = {}): ClipSidecar => ({
   ...over,
 });
 const kill = (at: number) => ({ type: 'kill' as const, at });
+const permit = (controller = new AbortController()) => ({ provider: 'claude' as const, signal: controller.signal });
 
 test('frames are taken just after each kill, at most four, inside the clip', () => {
   assert.deepEqual(frameTimesMs(base({ events: [kill(15_000), kill(17_000)] })), [5150, 7150]);
@@ -106,16 +107,15 @@ test('tagger reads frames, asks the AI and saves the answer; failures are saved 
       read: () => clip,
       save: (_f, info) => (clip = { ...clip, ai: info }),
       canRun: () => true,
-      enabled: () => true,
     });
-    const r = await tagger.tagNow(video);
+    const r = await tagger.tagNow(video, permit());
     assert.equal(seen.length, 2);
     assert.deepEqual(r?.ai?.tags, ['dive']);
     assert.equal(r?.ai?.hype, 7);
     assert.ok(seen.every((p) => !fs.existsSync(p)), 'frames are cleaned up');
 
     fail = true;
-    const f = await tagger.tagNow(video);
+    const f = await tagger.tagNow(video, permit());
     assert.equal(f?.ai?.error, 'rate limited');
     assert.deepEqual(f?.ai?.tags, []);
   } finally {
@@ -132,9 +132,8 @@ test('tagger waits while a match is on', async () => {
     read: () => undefined,
     save: () => undefined,
     canRun: () => canRun,
-    enabled: () => true,
   });
-  tagger.enqueue('a.mp4');
+  tagger.enqueue('a.mp4', permit());
   await (tagger as unknown as { drain(): Promise<void> }).drain();
   assert.equal(tagger.pending, 1);
   canRun = true;
@@ -166,12 +165,113 @@ test('manual tagging refuses during a match, and jobs never overlap', { skip: pr
     read: () => clip,
     save: (_f, info) => ({ ...clip, ai: info }),
     canRun: () => canRun,
-    enabled: () => true,
   });
-  await assert.rejects(tagger.tagNow(__filename), /match/);
+  await assert.rejects(tagger.tagNow(__filename, permit()), /match/);
   canRun = true;
-  await Promise.all([tagger.tagNow(__filename), tagger.tagNow(__filename), tagger.tagNow(__filename)]);
+  await Promise.all([tagger.tagNow(__filename, permit()), tagger.tagNow(__filename, permit()), tagger.tagNow(__filename, permit())]);
   assert.equal(running, 0);
   assert.equal(maxRunning, 1, 'three requests ran one after another');
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('clearing a cancelled queue does not perform an auth check, read or extract', async () => {
+  let sideEffects = 0;
+  const controller = new AbortController();
+  const tagger = new AiTagger({
+    ai: {
+      status: async () => (sideEffects++, { signedIn: true, provider: 'claude' }),
+      ask: async () => (sideEffects++, { text: '', provider: 'claude' }),
+    },
+    ffmpeg: async () => (sideEffects++, undefined),
+    read: () => (sideEffects++, undefined),
+    save: () => (sideEffects++, undefined),
+    canRun: () => true,
+  });
+  tagger.enqueue('unapproved.mp4', permit(controller));
+  controller.abort();
+  tagger.clearPending();
+  tagger.enqueue('old-scope.mp4', permit(controller));
+  await (tagger as unknown as { drain(): Promise<void> }).drain();
+  assert.equal(await tagger.tagNow('old-scope.mp4', permit(controller)), undefined);
+  assert.equal(tagger.pending, 0);
+  assert.equal(sideEffects, 0);
+});
+
+test('revocation during ffmpeg discovery prevents extraction and tagging', async () => {
+  const controller = new AbortController();
+  let statusCount = 0, asked = 0, saved = 0;
+  const tagger = new AiTagger({
+    ai: {
+      status: async () => ({ signedIn: true, provider: 'claude' }),
+      ask: async () => (asked++, { text: '', provider: 'claude' }),
+    },
+    ffmpeg: async () => {
+      controller.abort();
+      return 'fixture-should-never-start';
+    },
+    read: () => base({ videoFile: __filename }),
+    save: () => (saved++, undefined),
+    canRun: () => true,
+    onStatus: () => statusCount++,
+  });
+  assert.equal(await tagger.tagNow(__filename, permit(controller)), undefined);
+  assert.deepEqual({ statusCount, asked, saved }, { statusCount: 0, asked: 0, saved: 0 });
+});
+
+test('revocation after synthetic frame extraction prevents the AI request and removes the frames', { skip: process.platform === 'win32' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tagger-'));
+  try {
+    let asked = 0, saved = 0;
+    const controller = new AbortController();
+    const staging = () => fs.readdirSync(os.tmpdir()).filter((name) => /^rivals-tag-/.test(name));
+    const before = staging();
+    let during: string[] = [];
+    const tagger = new AiTagger({
+      ai: {
+        status: async () => ({ signedIn: true, provider: 'claude' }),
+        ask: async () => (asked++, { text: '', provider: 'claude' }),
+      },
+      ffmpeg: async () => fakeFfmpeg(dir),
+      read: () => base({ videoFile: __filename }),
+      save: () => (saved++, undefined),
+      canRun: () => true,
+      onStatus: () => {
+        during = staging().filter((name) => !before.includes(name));
+        controller.abort();
+      },
+    });
+    assert.equal(await tagger.tagNow(__filename, permit(controller)), undefined);
+    assert.equal(during.length, 1, 'frames had been extracted');
+    assert.ok(during.every((name) => !fs.existsSync(path.join(os.tmpdir(), name))));
+    assert.deepEqual({ asked, saved }, { asked: 0, saved: 0 });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('revocation during a stubbed AI response ignores late results and cleans frames', { skip: process.platform === 'win32' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tagger-'));
+  try {
+    const controller = new AbortController();
+    let seen: string[] = [], saved = 0;
+    const tagger = new AiTagger({
+      ai: {
+        status: async () => ({ signedIn: true, provider: 'claude' }),
+        ask: async (opts, control) => {
+          control?.beforeStart?.();
+          seen = opts.imagePaths ?? [];
+          assert.ok(seen.every((p) => fs.existsSync(p)));
+          assert.equal(control?.provider, 'claude');
+          controller.abort();
+          return { text: '', provider: 'claude', json: { tags: ['flank'] } };
+        },
+      },
+      ffmpeg: async () => fakeFfmpeg(dir),
+      read: () => base({ videoFile: __filename }),
+      save: () => (saved++, undefined),
+      canRun: () => true,
+    });
+    assert.equal(await tagger.tagNow(__filename, permit(controller)), undefined);
+    assert.equal(saved, 0);
+    assert.equal(seen.length, 2);
+    assert.ok(seen.every((p) => !fs.existsSync(p)));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

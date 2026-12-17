@@ -81,9 +81,22 @@ async function resolveBin(bin: string): Promise<string | undefined> {
 }
 
 /** Spawn without losing argument boundaries: .exe directly, .cmd shims through cmd.exe with each arg quoted. */
-async function spawnCli(bin: string, args: string[], opts: { cwd?: string } = {}) {
+export interface AiRequestControl {
+  provider: AiProvider;
+  signal: AbortSignal;
+  beforeStart?: () => void;
+}
+
+function checkRequest(control?: AiRequestControl): void {
+  control?.signal.throwIfAborted();
+  control?.beforeStart?.();
+}
+
+async function spawnCli(bin: string, args: string[], opts: { cwd?: string; control?: AiRequestControl } = {}) {
+  checkRequest(opts.control);
   const exe = await resolveBin(bin);
   if (!exe) return undefined;
+  checkRequest(opts.control); // Executable discovery can await a separate process on Windows.
   if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(exe)) {
     const line = [quoteWinArg(exe), ...args.map(quoteWinArg)].join(' ');
     return spawn('cmd.exe', ['/d', '/s', '/c', `"${line}"`], { windowsHide: true, windowsVerbatimArguments: true, cwd: opts.cwd });
@@ -91,23 +104,32 @@ async function spawnCli(bin: string, args: string[], opts: { cwd?: string } = {}
   return spawn(exe, args, { windowsHide: true, cwd: opts.cwd });
 }
 
-async function run(bin: string, args: string[], opts: { timeoutMs?: number; input?: string; cwd?: string } = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
-  const child = await spawnCli(bin, args, { cwd: opts.cwd });
+async function run(bin: string, args: string[], opts: { timeoutMs?: number; input?: string; cwd?: string; control?: AiRequestControl } = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
+  const child = await spawnCli(bin, args, { cwd: opts.cwd, control: opts.control });
   if (!child) return { code: -1, stdout: '', stderr: `${bin} not found` };
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     let stdout = '';
     let stderr = '';
+    let inputError: Error | undefined;
+    const signal = opts.control?.signal;
+    const cancel = () => {
+      child.stdin?.destroy();
+      child.kill();
+    };
     const timer = setTimeout(() => child.kill(), opts.timeoutMs ?? 15_000);
+    const finish = (code: number | null) => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', cancel);
+      if (signal?.aborted) reject(signal.reason);
+      else resolve({ code: code === 0 && inputError ? -1 : code, stdout, stderr: stderr || inputError?.message || '' });
+    };
+    child.stdin?.on('error', (err) => { if (opts.input !== undefined) inputError = err; });
     child.stdout?.on('data', (d) => (stdout += d));
     child.stderr?.on('data', (d) => (stderr += d));
-    child.on('error', () => {
-      clearTimeout(timer);
-      resolve({ code: -1, stdout, stderr });
-    });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      resolve({ code, stdout, stderr });
-    });
+    child.on('error', () => finish(-1));
+    child.on('close', finish);
+    if (signal?.aborted) { cancel(); return; }
+    signal?.addEventListener('abort', cancel, { once: true });
     if (opts.input !== undefined) child.stdin?.end(opts.input);
     else child.stdin?.end();
   });
@@ -125,12 +147,12 @@ export function accountOf(stdout: string): string | undefined {
   }
 }
 
-export async function checkStatus(provider: AiProvider): Promise<ProviderStatus> {
+export async function checkStatus(provider: AiProvider, control?: AiRequestControl): Promise<ProviderStatus> {
   const def = PROVIDERS[provider];
   resolved.delete(def.bin); // re-detect, e.g. right after the user installed it
-  const version = await run(def.bin, ['--version']);
+  const version = await run(def.bin, ['--version'], { control });
   if (version.code !== 0) return { provider, installed: false, loggedIn: false };
-  const st = await run(def.bin, def.status);
+  const st = await run(def.bin, def.status, { control });
   return { provider, installed: true, loggedIn: def.parseLoggedIn(st.stdout + st.stderr), detail: version.stdout.trim(), account: accountOf(st.stdout) };
 }
 
@@ -167,7 +189,8 @@ export async function logout(provider: AiProvider): Promise<void> {
  * Ask the signed-in AI a one-shot question, optionally with image files (e.g. clip frames).
  * Used by AI tagging and the Studio. Runs with no tools and no write access.
  */
-export async function ask(provider: AiProvider, prompt: string, images: string[] = [], timeoutMs = 120_000): Promise<string> {
+export async function ask(provider: AiProvider, prompt: string, images: string[] = [], timeoutMs = 120_000, control?: AiRequestControl): Promise<string> {
+  checkRequest(control);
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'rivals-ai-'));
   try {
     if (provider === 'claude') {
@@ -176,7 +199,7 @@ export async function ask(provider: AiProvider, prompt: string, images: string[]
       // drops every MCP server, so nothing inherited from the user's settings can write or run commands.
       const args = ['-p', '--output-format', 'json', '--tools', 'Read', '--strict-mcp-config'];
       for (const img of images) args.push('--add-dir', path.dirname(img));
-      const r = await run('claude', args, { timeoutMs, input: withImages, cwd: work });
+      const r = await run('claude', args, { timeoutMs, input: withImages, cwd: work, control });
       let parsed: {result?: string; is_error?: boolean};
       try { parsed = JSON.parse(r.stdout); } catch { throw new Error(r.stderr || 'Claude returned an unreadable response'); }
       if (r.code !== 0 || parsed.is_error) throw new Error(parsed.result || r.stderr || 'Claude request failed');
@@ -186,11 +209,11 @@ export async function ask(provider: AiProvider, prompt: string, images: string[]
     const args = ['exec', '--skip-git-repo-check', '--ephemeral', '-s', 'read-only', '-o', outFile];
     for (const img of images) args.push('-i', img);
     args.push('-');
-    const r = await run('codex', args, { timeoutMs, input: prompt, cwd: work });
+    const r = await run('codex', args, { timeoutMs, input: prompt, cwd: work, control });
     if (r.code !== 0) throw new Error(r.stderr || 'ChatGPT request failed');
     return fs.readFileSync(outFile, 'utf8');
   } finally {
-    fs.rmSync(work, { recursive: true, force: true });
+    fs.rmSync(work, { recursive: true, force: true, maxRetries: 4, retryDelay: 50 });
   }
 }
 
@@ -212,8 +235,8 @@ export interface AiAskResult {
 }
 
 export interface AiClient {
-  status(): Promise<{ signedIn: boolean; provider: AiProvider | 'none' }>;
-  ask(opts: AiAskOptions): Promise<AiAskResult>;
+  status(control?: AiRequestControl): Promise<{ signedIn: boolean; provider: AiProvider | 'none' }>;
+  ask(opts: AiAskOptions, control?: AiRequestControl): Promise<AiAskResult>;
 }
 
 function extractJson(text: string): unknown {
@@ -227,18 +250,19 @@ function extractJson(text: string): unknown {
 
 export function createAiClient(getProvider: () => AiProvider | 'none'): AiClient {
   return {
-    async status() {
+    async status(control) {
       const provider = getProvider();
-      if (provider === 'none') return { signedIn: false, provider };
-      const s = await checkStatus(provider);
+      if (provider === 'none' || (control && provider !== control.provider)) return { signedIn: false, provider };
+      const s = await checkStatus(provider, control);
       return { signedIn: s.loggedIn, provider };
     },
-    async ask(opts) {
+    async ask(opts, control) {
       const provider = getProvider();
+      if (control && provider !== control.provider) throw new Error('The active AI provider changed. Please try again.');
       if (provider === 'none') throw new Error('Sign in to Claude or ChatGPT first (Settings, Account).');
       const parts = [opts.system ? `Instructions:\n${opts.system}` : '', opts.prompt];
       if (opts.expectJson) parts.push('Reply with only one JSON value and no other text.');
-      const text = await ask(provider, parts.filter(Boolean).join('\n\n'), opts.imagePaths ?? [], opts.timeoutMs);
+      const text = await ask(provider, parts.filter(Boolean).join('\n\n'), opts.imagePaths ?? [], opts.timeoutMs, control);
       return { text, provider, json: opts.expectJson ? extractJson(text) : undefined };
     },
   };

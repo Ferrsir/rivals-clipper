@@ -30,9 +30,12 @@ export interface Settings {
   manualClipHotkey: string;
   /** Your assists start (and keep alive) a clip too, not just your final hits. */
   clipAssists: boolean;
+  /** Only auto-save after a single sequence reaches the inclusive minimum; manual clips bypass this. */
+  limitAutoClips: boolean;
+  minimumFinalHits: number;
   /** Auto-clip kills in the Practice Range too. Off by default; the manual hotkey always works. */
   clipPractice: boolean;
-  /** After a match, show a few frames of each new clip to your signed-in AI for style tags and a summary. */
+  /** Legacy setting. Always false: a signed-in account or an old default is not consent. */
   aiTagging: boolean;
   /** Which AI you signed in with. 'none' = skipped the sign-in screen. */
   aiProvider: 'claude' | 'codex' | 'none';
@@ -77,8 +80,10 @@ export const DEFAULT_SETTINGS: Settings = {
   useMicInReelsByDefault: false,
   manualClipHotkey: 'F9',
   clipAssists: true,
+  limitAutoClips: false,
+  minimumFinalHits: 3,
   clipPractice: false,
-  aiTagging: true,
+  aiTagging: false,
   aiProvider: 'none',
   onboarded: false,
   engine: 'local',
@@ -147,8 +152,11 @@ export function sanitizeSettings(raw: unknown, base: Settings = DEFAULT_SETTINGS
     useMicInReelsByDefault: bool(r.useMicInReelsByDefault, base.useMicInReelsByDefault),
     manualClipHotkey: typeof r.manualClipHotkey === 'string' ? r.manualClipHotkey.trim().slice(0, 40) : base.manualClipHotkey,
     clipAssists: bool(r.clipAssists, base.clipAssists),
+    // Keep unavailable until the HUD adapter is validated on labeled Windows footage.
+    limitAutoClips: false,
+    minimumFinalHits: clampInt(r.minimumFinalHits, 2, 6, base.minimumFinalHits),
     clipPractice: bool(r.clipPractice, base.clipPractice),
-    aiTagging: bool(r.aiTagging, base.aiTagging),
+    aiTagging: false,
     aiProvider: oneOf(r.aiProvider, ['claude', 'codex', 'none'] as const, base.aiProvider),
     onboarded: bool(r.onboarded, base.onboarded),
   };

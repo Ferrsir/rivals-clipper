@@ -18,7 +18,7 @@ test('clutch, healer kills, ult and match winner are tagged', () => {
   const r = scoreClip({
     events: [
       kill(0, { teammatesAlive: 2, victimRole: 'Strategist' }),
-      kill(2000, { teammatesAlive: 1, enemiesAlive: 0 }),
+      kill(2000, { teammatesAlive: 1, enemiesAlive: 0, teamWipeEvidence: 'explicit-hud' }),
     ],
     match: { gameType: 'Competitive' },
     trigger: 'auto',
@@ -27,6 +27,13 @@ test('clutch, healer kills, ult and match winner are tagged', () => {
     hero: 'Magik',
   });
   for (const t of ['double', 'clutch', 'healer-hunt', 'team-wipe', 'ult', 'match-winner', 'hero:Magik']) assert.ok(r.tags.includes(t), t);
+});
+
+test('six distinct victims and a partial roster cannot prove a team wipe', () => {
+  const events = Array.from({length:6}, (_,i) => kill(i * 5000, {victim:String(i), enemiesAlive:i===5 ? 0 : undefined}));
+  const r = scoreClip({events,match:{},trigger:'auto',ultUsedBeforeKills:false});
+  assert.ok(r.tags.includes('hexa'));
+  assert.ok(!r.tags.includes('team-wipe'));
 });
 
 test('your star rating moves the score', () => {

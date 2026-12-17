@@ -69,7 +69,8 @@ test('quick ideas only use library clips, build up to the best one and match son
   const spotlight = ideas.find((i) => i.title.includes('Hela'))!;
   assert.deepEqual(spotlight.clipIds, ['a', 'b', 'c']);
   assert.equal(spotlight.music.trackId, 't1');
-  assert.ok(ideas.some((i) => i.title === 'Team wipe montage'));
+  assert.ok(ideas.some((i) => i.title === 'Multikill montage'));
+  assert.ok(ideas.every((i) => ![i.title, i.concept, ...i.captions].some((text) => /team wipe/i.test(text))));
   assert.ok(ideas.some((i) => i.title === 'Ult value'));
 });
 

@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { AiClient } from './ai-auth';
+import type { AiClient, AiRequestControl } from './ai-auth';
 import type { ClipAiInfo, ClipSidecar } from '../shared/types';
 
 /** Tags the AI is encouraged to use, so the Library's chips stay consistent across clips. */
@@ -79,11 +79,24 @@ export function frameArgs(videoFile: string, atMs: number, outFile: string): str
   return ['-y', '-hide_banner', '-loglevel', 'error', '-ss', (atMs / 1000).toFixed(3), '-i', videoFile, '-frames:v', '1', '-vf', 'scale=960:-2', '-q:v', '4', outFile];
 }
 
-function grabFrame(ffmpeg: string, args: string[]): Promise<void> {
+function grabFrame(ffmpeg: string, args: string[], signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted();
   return new Promise((resolve, reject) => {
-    execFile(ffmpeg, args, { timeout: 30_000, windowsHide: true }, (err, _o, stderr) => (err ? reject(new Error(String(stderr) || err.message)) : resolve()));
+    const child = execFile(ffmpeg, args, { timeout: 30_000, windowsHide: true }, (err, _o, stderr) => {
+      signal.removeEventListener('abort', cancel);
+      if (signal.aborted) reject(signal.reason);
+      else if (err) reject(new Error(String(stderr) || err.message));
+      else resolve();
+    });
+    const cancel = () => child.kill();
+    signal.addEventListener('abort', cancel, { once: true });
   });
 }
+
+type TagAccess = Pick<AiRequestControl, 'provider' | 'signal'>;
+type TagJob = { videoFile: string; access: TagAccess };
+
+class TagPaused extends Error {}
 
 export interface TaggerDeps {
   ai: AiClient;
@@ -94,13 +107,12 @@ export interface TaggerDeps {
   read: (videoFile: string) => ClipSidecar | undefined;
   /** False while a match or clip is in progress; tagging waits until it is true. */
   canRun: () => boolean;
-  enabled: () => boolean;
   onTagged?: (clip: ClipSidecar) => void;
   onStatus?: (msg: string) => void;
 }
 
 export class AiTagger {
-  private queue: string[] = [];
+  private queue: TagJob[] = [];
   private busy = false;
   private draining = false;
   private timer: NodeJS.Timeout | undefined;
@@ -113,11 +125,15 @@ export class AiTagger {
     return this.queue.length + (this.busy ? 1 : 0);
   }
 
-  enqueue(videoFile: string, front = false): void {
-    if (this.queue.includes(videoFile)) return;
-    if (front) this.queue.unshift(videoFile);
-    else this.queue.push(videoFile);
+  enqueue(videoFile: string, access: TagAccess): void {
+    if (access.signal.aborted || this.queue.some((job) => job.videoFile === videoFile)) return;
+    this.queue.push({ videoFile, access });
     this.kick();
+  }
+
+  clearPending(): void {
+    clearTimeout(this.timer);
+    this.queue = [];
   }
 
   /** Try again soon; called after a match ends or a clip finishes saving. */
@@ -145,19 +161,19 @@ export class AiTagger {
     this.draining = true;
     try {
       while (this.queue.length) {
-        if (!this.d.enabled()) return;
+        const job = this.queue[0];
+        if (job.access.signal.aborted) { this.queue.shift(); continue; }
         if (!this.d.canRun()) return this.kick(15_000);
-        const status = await this.d.ai.status().catch(() => ({ signedIn: false }));
+        const status = await this.d.ai.status(job.access).catch(() => ({ signedIn: false }));
+        if (job !== this.queue[0]) continue; // The queue may have been cleared while awaiting status.
+        if (job.access.signal.aborted) { this.queue.shift(); continue; }
         if (!status.signedIn) return;
-        const file = this.queue.shift()!;
-        const ran = await this.exclusive(async () => {
-          // A match may have started while we waited on the status check or another job.
-          if (!this.d.canRun()) return false;
-          await this.tagOne(file);
-          return true;
-        });
-        if (!ran) {
-          this.queue.unshift(file);
+        this.queue.shift();
+        try {
+          await this.exclusive(() => this.tagOne(job));
+        } catch (err) {
+          if (!(err instanceof TagPaused)) throw err;
+          if (!job.access.signal.aborted) this.queue.unshift(job);
           return this.kick(15_000);
         }
       }
@@ -166,47 +182,62 @@ export class AiTagger {
     }
   }
 
-  /** The "Tag with AI" button: runs even with auto-tagging off, but never during a match or recording. */
-  async tagNow(videoFile: string): Promise<ClipSidecar | undefined> {
-    if (!this.d.canRun()) throw new Error('A match or recording is in progress. Tag this clip after the match.');
-    this.queue = this.queue.filter((f) => f !== videoFile);
-    return this.exclusive(() => this.tagOne(videoFile));
+  /** Explicit one-clip request; the IPC caller must obtain informed consent. */
+  async tagNow(videoFile: string, access: TagAccess): Promise<ClipSidecar | undefined> {
+    if (!this.d.canRun()) throw new TagPaused('A match or recording is in progress. Tag this clip after the match.');
+    this.queue = this.queue.filter((job) => job.videoFile !== videoFile);
+    return this.exclusive(() => this.tagOne({ videoFile, access }));
   }
 
   /** Tag one clip. Errors are stored on the clip so it is not retried forever. Callers serialize through exclusive(). */
-  private async tagOne(videoFile: string): Promise<ClipSidecar | undefined> {
+  private async tagOne({ videoFile, access }: TagJob): Promise<ClipSidecar | undefined> {
+    if (access.signal.aborted) return undefined;
+    const beforeStart = () => {
+      access.signal.throwIfAborted();
+      if (!this.d.canRun()) throw new TagPaused('A match or recording is in progress. Tag this clip after the match.');
+    };
+    beforeStart();
     const clip = this.d.read(videoFile);
     if (!clip || !fs.existsSync(videoFile)) return undefined;
-    const work = fs.mkdtempSync(path.join(os.tmpdir(), 'rivals-tag-'));
+    let work: string | undefined;
     try {
       const ffmpeg = await this.d.ffmpeg();
+      beforeStart();
       if (!ffmpeg) throw new Error('No ffmpeg found to read frames from the clip.');
+      work = fs.mkdtempSync(path.join(os.tmpdir(), 'rivals-tag-'));
       const frames: string[] = [];
       for (const [i, t] of frameTimesMs(clip).entries()) {
         const out = path.join(work, `frame-${i}.jpg`);
-        await grabFrame(ffmpeg, frameArgs(videoFile, t, out));
+        beforeStart();
+        await grabFrame(ffmpeg, frameArgs(videoFile, t, out), access.signal);
         if (fs.existsSync(out)) frames.push(out);
       }
       if (!frames.length) throw new Error('Could not read any frames from the clip.');
       this.d.onStatus?.(`AI is tagging ${path.basename(videoFile)}`);
-      const r = await this.d.ai.ask({ prompt: buildPrompt(clip), imagePaths: frames, expectJson: true, timeoutMs: 180_000 });
+      beforeStart();
+      const r = await this.d.ai.ask(
+        { prompt: buildPrompt(clip), imagePaths: frames, expectJson: true, timeoutMs: 180_000 },
+        { ...access, beforeStart },
+      );
+      access.signal.throwIfAborted();
       const saved = this.d.save(videoFile, { ...parseReply(r.json), provider: r.provider, at: Date.now() });
       if (saved) this.d.onTagged?.(saved);
       return saved;
     } catch (err) {
-      const provider = (await this.d.ai.status().catch(() => ({ provider: 'none' }))).provider;
+      if (access.signal.aborted) return undefined;
+      if (err instanceof TagPaused) throw err;
       const saved = this.d.save(videoFile, {
         tags: [],
         summary: '',
         hype: 0,
-        provider: provider === 'codex' ? 'codex' : 'claude',
+        provider: access.provider,
         at: Date.now(),
         error: String((err as Error).message ?? err).slice(0, 300),
       });
       if (saved) this.d.onTagged?.(saved);
       return saved;
     } finally {
-      fs.rmSync(work, { recursive: true, force: true });
+      if (work) fs.rmSync(work, { recursive: true, force: true, maxRetries: 4, retryDelay: 50 });
     }
   }
 }

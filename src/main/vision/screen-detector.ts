@@ -122,11 +122,11 @@ export class ScreenDetector {
     const frameMs = 1000 / this.fps;
     const pipeline = new DetectionPipeline(
       {
-        gameEvent: (key, value, at) => {
+        gameEvent: (key, value, at, finalHit) => {
           if (stale() || this.stopping) return;
           if (key === 'match_start') this.inMatch = true;
           if (key === 'match_end') this.inMatch = false;
-          this.o.sink.gameEvent(key, value, at);
+          this.o.sink.gameEvent(key, value, at, finalHit);
         },
         infoUpdate: (feature, key, value) => {
           if (!stale() && !this.stopping) this.o.sink.infoUpdate(feature, key, value);
@@ -138,6 +138,7 @@ export class ScreenDetector {
         frameMs,
         ocr: ocrOn,
         playerName: opts.playerName || this.memory.learnedName,
+        strictPlayerName: opts.playerName,
         hudVerified: !!this.memory.hudVerified,
         strictKills: true,
         portraits: this.memory.portraits,

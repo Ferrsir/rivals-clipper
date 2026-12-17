@@ -4,7 +4,7 @@ let clips = [];
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 const aiReady = () => !!(ai && ai.provider !== 'none' && ai[ai.provider]?.loggedIn);
 
-const fields = ['resolution', 'fps', 'gameAudio', 'recordMic', 'micDeviceId', 'useMicInReelsByDefault', 'clipAssists', 'clipPractice', 'aiTagging', 'preRollSeconds', 'postRollSeconds', 'chainSeconds', 'manualClipHotkey'];
+const fields = ['resolution', 'fps', 'gameAudio', 'recordMic', 'micDeviceId', 'useMicInReelsByDefault', 'clipAssists', 'clipPractice', 'limitAutoClips', 'minimumFinalHits', 'preRollSeconds', 'postRollSeconds', 'chainSeconds', 'manualClipHotkey'];
 // Kill detection panel (built-in mode).
 fields.push('engine', 'playerName', 'hudScale', 'hudAspect', 'readScreenText', 'detectionFps', 'localEncoder');
 
@@ -47,6 +47,12 @@ function renderDetection(s) {
   el.textContent = lines.join(' ');
 }
 
+// Older clips record generic kill signals, not proof of a final hit.
+const finalHits = (c) => c.events.filter((e) => e.type === 'kill');
+const hitLabel = (n) => n ? n + (n === 1 ? ' hit' : ' hits') + ' (unverified)' : 'No hits logged';
+// Keep the stored tag and its filter. It is a scoring heuristic, not a confirmed match outcome.
+const tagLabel = (tag) => tag === 'team-wipe' ? 'Wipe tag (unverified)' : tag;
+
 // This player stays mounted when a background save or tag refreshes the Library.
 function watchClip(c) {
   const dialog = $('clipPlayer'), video = $('clipVideo'), status = $('clipPlaybackStatus');
@@ -55,12 +61,12 @@ function watchClip(c) {
   video.onerror = () => { status.textContent = 'Playback failed. Use Show file to open the original MP4.'; };
   const normalized = c.videoFile.replace(/\\/g, '/');
   video.src = 'file:///' + normalized.split('/').map((part, i) => i === 0 && /^[A-Z]:$/i.test(part) ? part : encodeURIComponent(part)).join('/');
-  const kills = c.events.filter((e) => e.type === 'kill').length;
-  $('clipTitle').textContent = `${c.hero ?? 'Unknown hero'} · ${kills} kill${kills === 1 ? '' : 's'}${c.match.map ? ` · ${c.match.map}` : ''}`;
-  $('clipMarkers').replaceChildren(...c.events.filter(e => e.type === 'kill').map((e, i) => {
+  const hits = finalHits(c);
+  $('clipTitle').textContent = `${c.hero ?? 'Unknown hero'} · ${hitLabel(hits.length)}${c.match.map ? ` · ${c.match.map}` : ''}`;
+  $('clipMarkers').replaceChildren(...hits.map((e, i) => {
     const button = document.createElement('button');
     const seconds = Math.max(0, (e.at - c.startTimeEpoch) / 1000);
-    button.textContent = `Kill ${i + 1} · ${seconds.toFixed(1)}s`;
+    button.textContent = `Hit ${i + 1} (unverified) · ${seconds.toFixed(1)}s`;
     button.onclick = () => { video.currentTime = Math.max(0, seconds - 0.5); void video.play().catch(() => {}); };
     return button;
   }));
@@ -82,15 +88,17 @@ $('clipPlayer').onclose = () => {
 function clipRow(c) {
   const li = document.createElement('li');
   li.className = 'clip-card';
-  const kills = c.events.filter((e) => e.type === 'kill').length;
+  const kills = finalHits(c).length;
   const when = new Date(c.createdAt).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const tags = c.tags.filter((t) => !t.includes(':'));
   const hasMic = c.audioTracks.length > 1;
   const tier = kills >= 5 ? 'k5' : kills >= 2 ? `k${kills}` : '';
-  const killLabel = kills >= 6 ? 'Team wipe' : kills === 5 ? '5 kills' : kills === 4 ? 'Quad' : kills === 3 ? 'Triple' : kills === 2 ? 'Double' : `${kills} kill${kills === 1 ? '' : 's'}`;
+  const untalliedClip = c.events.some((e) => e.type === 'assist') ? 'Assist clip' : c.trigger === 'manual' ? 'Manual clip' : 'No hits logged';
+  const killLabel = kills ? hitLabel(kills) : untalliedClip;
+  const clipKind = !kills && untalliedClip === 'Assist clip' ? 'assist clip' : !kills && untalliedClip === 'Manual clip' ? 'manual clip' : 'clip';
   const dur = `${Math.floor(c.durationMs / 60000)}:${String(Math.floor(c.durationMs / 1000) % 60).padStart(2, '0')}`;
   li.innerHTML = `
-    <button class="watch thumb" title="Watch this clip" aria-label="Watch ${kills} kill clip, ${dur}">
+    <button class="watch thumb" title="Watch this clip" aria-label="Watch ${clipKind}, ${hitLabel(kills)}, ${dur}">
       <img class="clip-cover" loading="lazy" alt="" src="file:///${esc(c.videoFile.replace(/\\/g, '/').replace(/\.mp4$/i, '.cover.jpg'))}">
       <span class="kills ${tier}">${killLabel}</span>
       <span class="play"><svg><use href="#i-play"/></svg></span>
@@ -102,7 +110,7 @@ function clipRow(c) {
       <div class="clip-when muted">${esc(when)} · ${(c.durationMs / 1000).toFixed(0)}s</div>
       ${c.ai?.summary ? `<p class="summary">“${esc(c.ai.summary)}”${c.ai.hype ? `<span class="hype">hype ${esc(c.ai.hype)}/10</span>` : ''}</p>` : ''}
       ${c.ai?.error ? `<div class="muted small">AI tagging failed: ${esc(c.ai.error)}</div>` : ''}
-      ${tags.length ? `<div class="tags">${tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
+      ${tags.length ? `<div class="tags">${tags.map((t) => `<span class="tag">${esc(tagLabel(t))}</span>`).join('')}</div>` : ''}
       <div class="actions">
         <span class="stars" aria-label="Your rating">${[1, 2, 3, 4, 5].map((n) => `<button data-star="${n}" class="${(c.rating ?? 0) >= n ? 'on' : ''}" aria-label="${n} star${n === 1 ? '' : 's'}">★</button>`).join('')}</span>
         ${hasMic ? `<label class="check" title="Use my mic track when this clip goes in a reel"><input type="checkbox" class="useMic" ${c.useMic ? 'checked' : ''}><span>Mic</span></label>` : '<span class="no-mic muted">No mic track</span>'}
@@ -131,16 +139,21 @@ function clipRow(c) {
   li.querySelector('.delete').addEventListener('click', async () => {
     if (!confirm('Move this clip to the Recycle Bin?')) return;
     await clipper.deleteClip(c.videoFile).catch(alert);
-    await refreshFacets();
-    await runQuery();
+    await refreshLibrary();
   });
   li.querySelector('.exportGame').addEventListener('click', () => clipper.exportClip(c.videoFile, false).catch(alert));
   li.querySelector('.exportMic')?.addEventListener('click', () => clipper.exportClip(c.videoFile, true).catch(alert));
   li.querySelector('.show').addEventListener('click', () => clipper.show(c.videoFile));
   li.querySelector('.aiTag')?.addEventListener('click', async (e) => {
+    const label = e.target.textContent;
     e.target.disabled = true;
     e.target.textContent = 'Tagging…';
-    replace(await clipper.aiTag(c.videoFile).catch((err) => (alert(err), undefined)));
+    try { replace(await clipper.aiTag(c.videoFile)); }
+    catch (err) { alert(err); }
+    finally {
+      e.target.disabled = false;
+      e.target.textContent = label;
+    }
   });
   return li;
 }
@@ -148,13 +161,18 @@ function clipRow(c) {
 // A clip was saved or changed (rating, mic): refresh counts and re-run the current filters.
 async function replace(updated) {
   if (!updated) return;
-  await refreshFacets();
-  await runQuery();
+  await refreshLibrary();
 }
 
 // ---------- library filters ----------
 const activeTags = new Set();
-let libraryTotal = 0;
+let facetsGeneration = 0;
+const PAGE_SIZE = 24;
+const lastPageOffset = (total) => Math.max(0, Math.ceil(total / PAGE_SIZE) - 1) * PAGE_SIZE;
+let pageOffset = 0;
+let pageMatches = 0;
+let queryKey = '';
+let queryGeneration = 0;
 
 function currentQuery() {
   return {
@@ -166,7 +184,6 @@ function currentQuery() {
     minRating: Number($('fRating').value) || undefined,
     tags: [...activeTags],
     sort: $('sort').value,
-    limit: 200,
   };
 }
 
@@ -176,13 +193,19 @@ function fillSelect(el, facets, allLabel) {
   el.value = facets.some((f) => f.value === keep) ? keep : '';
 }
 
-async function refreshFacets() {
-  const f = await clipper.clipFacets();
-  libraryTotal = f.total;
-  const top = [...f.heroes].sort((a, b) => b.count - a.count)[0];
-  $('statClips').textContent = String(f.total);
-  $('statHero').textContent = top ? top.value : '–';
-  $('statHero').title = top ? `${top.value}: ${top.count} clip${top.count === 1 ? '' : 's'}` : '';
+async function refreshLibrary() {
+  const generation = ++facetsGeneration;
+  try {
+    const f = await clipper.clipFacets();
+    if (generation !== facetsGeneration) return;
+    renderFacets(f);
+  } catch {
+    // Facets are supplemental. A failed facet read must not prevent loading the clips.
+  }
+  if (generation === facetsGeneration) await runQuery();
+}
+
+function renderFacets(f) {
   fillSelect($('fHero'), f.heroes, 'All heroes');
   fillSelect($('fMap'), f.maps, 'All maps');
   fillSelect($('fType'), f.gameTypes, 'All modes');
@@ -191,11 +214,13 @@ async function refreshFacets() {
     ...f.tags.map((t) => {
       const b = document.createElement('button');
       b.className = `chip${activeTags.has(t.value) ? ' on' : ''}`;
-      b.textContent = `${t.value} ${t.count}`;
+      b.setAttribute('aria-pressed', String(activeTags.has(t.value)));
+      b.textContent = `${tagLabel(t.value)} ${t.count}`;
       b.onclick = () => {
         if (activeTags.has(t.value)) activeTags.delete(t.value);
         else activeTags.add(t.value);
-        b.classList.toggle('on');
+        b.classList.toggle('on', activeTags.has(t.value));
+        b.setAttribute('aria-pressed', String(activeTags.has(t.value)));
         void runQuery();
       };
       return b;
@@ -203,35 +228,105 @@ async function refreshFacets() {
   );
 }
 
-async function runQuery() {
-  const r = await clipper.queryClips(currentQuery());
-  clips = r.items;
-  renderClips(r.total);
+// Page the indexed query rather than cutting the library off after its first 200 clips.
+// New filters start on page one; a background save/rating refresh keeps our current page.
+async function runQuery(requestedOffset) {
+  clearTimeout(queryTimer);
+  const q = currentQuery(), key = JSON.stringify(q);
+  const generation = ++queryGeneration;
+  pageOffset = key !== queryKey ? 0 : Number.isSafeInteger(requestedOffset) ? Math.max(0, requestedOffset) : pageOffset;
+  queryKey = key;
+  const list = $('clipList');
+  list.setAttribute('aria-busy', 'true');
+  try {
+    // A deletion can remove the last page while it is open. Fetch its new last page.
+    for (;;) {
+      const result = await clipper.queryClips({ ...q, offset: pageOffset, limit: PAGE_SIZE });
+      if (generation !== queryGeneration) return;
+      const lastOffset = lastPageOffset(result.total);
+      if (pageOffset > lastOffset) { pageOffset = lastOffset; continue; }
+      pageMatches = result.total;
+      clips = result.items;
+      $('retryLibrary').classList.add('hidden');
+      renderClips(pageMatches, result.libraryTotal, result.summary);
+      return;
+    }
+  } catch {
+    if (generation !== queryGeneration) return;
+    clips = [];
+    pageMatches = 0;
+    renderClips(0);
+    $('retryLibrary').classList.remove('hidden');
+  } finally {
+    if (generation === queryGeneration) list.removeAttribute('aria-busy');
+  }
 }
 
 let queryTimer;
 function queueQuery() {
   clearTimeout(queryTimer);
+  ++queryGeneration; // Invalidate in-flight answers as soon as the user types, even during debounce.
   queryTimer = setTimeout(runQuery, 150);
 }
 
-function renderClips(total = clips.length) {
+function renderPager(total) {
+  const last = lastPageOffset(total);
+  const focused = document.activeElement;
+  $('libraryPager').classList.toggle('hidden', total === 0);
+  $('pageControls').classList.toggle('hidden', total <= PAGE_SIZE);
+  $('pageRange').textContent = total > 0
+    ? `Showing ${pageOffset + 1}–${pageOffset + clips.length} of ${total} matching clip${total === 1 ? '' : 's'}`
+    : '';
+  $('firstClipPage').disabled = $('prevClipPage').disabled = pageOffset === 0;
+  $('lastClipPage').disabled = $('nextClipPage').disabled = pageOffset >= last;
+  // A button disabled at a boundary loses focus in Chromium. Keep keyboard visitors in the pager.
+  if ($('pageControls').contains(focused) && (focused.disabled || total <= PAGE_SIZE)) {
+    (total <= PAGE_SIZE ? $('q') : pageOffset === 0 ? $('nextClipPage') : $('prevClipPage')).focus({ preventScroll: true });
+  }
+}
+
+$('firstClipPage').onclick = () => runQuery(0);
+$('prevClipPage').onclick = () => runQuery(Math.max(0, pageOffset - PAGE_SIZE));
+$('nextClipPage').onclick = () => runQuery(Math.min(pageOffset + PAGE_SIZE, lastPageOffset(pageMatches)));
+$('lastClipPage').onclick = () => runQuery(lastPageOffset(pageMatches));
+$('retryLibrary').onclick = () => runQuery();
+
+function renderSummary(total, libraryTotal, summary) {
+  $('statClips').textContent = libraryTotal === undefined ? '–' : String(total);
+  $('statClipsDetail').textContent = libraryTotal === undefined ? '' :
+    total === libraryTotal ? 'Across all pages' : String(libraryTotal) + ' in library';
+  $('statKills').textContent = String(summary?.hitDetections ?? '–');
+  $('statKillsDetail').textContent = !summary ? '' : summary.hitDetections === null ? 'No detections saved' : 'Unverified clip data';
+  const leaders = summary?.topHeroes ?? [];
+  $('statHero').textContent = leaders.length === 1 ? leaders[0].value : leaders.length > 1 ? 'Tie (' + leaders.length + ')' : '–';
+  $('statHero').title = leaders.map((hero) => hero.value).join(', ');
+  $('statHeroDetail').textContent = leaders.length ? String(leaders[0].count) + (leaders[0].count === 1 ? ' clip' : ' clips') +
+    (leaders.length > 1 ? ' each' : '') : summary ? 'No hero data' : '';
+  $('statBest').textContent = String(summary?.bestRuleScore ?? '–');
+  $('statBestDetail').textContent = !summary ? '' : summary.bestRuleScore === null ? 'Not scored' : 'Clip rules only';
+}
+
+function renderClips(total, libraryTotal, summary) {
+  renderPager(total);
   $('clipList').replaceChildren(...clips.map(clipRow));
-  $('count').textContent = total === libraryTotal ? `${libraryTotal}` : `${total} of ${libraryTotal}`;
-  $('statKills').textContent = String(clips.reduce((n, c) => n + c.events.filter((e) => e.type === 'kill').length, 0));
-  $('statBest').textContent = clips.length ? String(Math.max(...clips.map((c) => Number(c.score) || 0))) : '–';
+  $('count').textContent = libraryTotal === undefined ? '' :
+    total === libraryTotal ? String(total) : `${total} of ${libraryTotal}`;
+  renderSummary(total, libraryTotal, summary);
   const empty = $('emptyLibrary');
   empty.classList.toggle('hidden', clips.length > 0);
-  $('emptyText').textContent = libraryTotal
-    ? 'No clips match these filters.'
-    : 'No clips yet. Play a match and your kills will show up here, ranked.';
+  $('emptyText').textContent = libraryTotal === undefined
+    ? 'Your clips couldn’t be loaded. Try again to refresh this view.'
+    : libraryTotal ? 'No clips match these filters.' : 'No clips yet. Play a match or save a clip manually.';
 }
 
 $('q').addEventListener('input', queueQuery);
 for (const id of ['fHero', 'fMap', 'fType', 'fKills', 'fRating']) $(id).addEventListener('change', runQuery);
 $('aiTagAll').addEventListener('click', async () => {
   if (!aiReady()) return alert('Sign in to Claude or ChatGPT first (Settings, Account).');
-  const n = await clipper.aiTagUntagged();
+  let n;
+  try { n = await clipper.aiTagUntagged(); }
+  catch (err) { alert(err); return; }
+  if (n == null) return;
   $('aiTagAll').querySelector('span').textContent = n ? `Tagging ${n} clip${n === 1 ? '' : 's'}…` : 'Every clip is tagged';
   setTimeout(() => ($('aiTagAll').querySelector('span').textContent = 'AI-tag untagged clips'), 4000);
 });
@@ -241,7 +336,11 @@ $('clearFilters').addEventListener('click', () => {
   $('fKills').value = '0';
   $('fRating').value = '0';
   activeTags.clear();
-  void refreshFacets().then(runQuery);
+  for (const b of $('tagChips').querySelectorAll('.chip.on')) {
+    b.classList.remove('on');
+    b.setAttribute('aria-pressed', 'false');
+  }
+  void runQuery(0);
 });
 
 async function loadSettingsForm() {
@@ -259,7 +358,16 @@ async function loadSettingsForm() {
     if (el.type === 'checkbox') el.checked = !!s[f];
     else el.value = s[f];
   }
+  syncHitRule();
 }
+
+function syncHitRule() {
+  const enabled = $('limitAutoClips').checked;
+  $('minimumFinalHits').disabled = !enabled;
+  $('clipAssists').disabled = enabled;
+  $('assistRuleNote').hidden = !enabled;
+}
+$('limitAutoClips').addEventListener('change', syncHitRule);
 
 function readForm() {
   const patch = {};
@@ -271,17 +379,28 @@ function readForm() {
   return patch;
 }
 
-$('save').addEventListener('click', async () => {
-  await clipper.setSettings(readForm());
-  $('save').textContent = 'Saved';
-  setTimeout(() => ($('save').textContent = 'Save settings'), 1200);
-});
-$('saveDetection').addEventListener('click', async () => {
-  await clipper.setSettings(readForm());
-  $('saveDetection').textContent = 'Saved';
-  setTimeout(() => ($('saveDetection').textContent = 'Save settings'), 1200);
-  renderStatus(await clipper.status());
-});
+async function saveForm() {
+  const saved = await clipper.setSettings(readForm());
+  if (ai) {
+    ai.tagAuto = saved.tagAuto;
+    renderTagAuto();
+  }
+}
+
+async function saveSettingsWithFeedback(button) {
+  button.disabled = true;
+  const feedback = $('settingsSaveStatus');
+  button.insertAdjacentElement('afterend', feedback);
+  feedback.textContent = 'Saving settings…';
+  try {
+    await saveForm();
+    feedback.textContent = 'Settings saved.';
+  } catch {
+    feedback.textContent = 'Settings could not be saved. Check the library folder is writable and try again.';
+  } finally { button.disabled = false; }
+}
+$('save').addEventListener('click', () => saveSettingsWithFeedback($('save')));
+$('saveDetection').addEventListener('click', () => saveSettingsWithFeedback($('saveDetection')));
 $('pickFolder').addEventListener('click', async () => {
   const p = await clipper.pickFolder();
   if (p) $('rootFolder').value = p;
@@ -337,7 +456,7 @@ clipper.onClip(replace);
 // ---------- tabs ----------
 let studioMounted = false;
 const PAGES = {
-  clipper: ['Clips', 'Every kill, saved and ranked automatically.'],
+  clipper: ['Clips', 'Review and rank your saved clips.'],
   studio: ['Studio', 'Turn your best clips into reels, TikToks and videos.'],
   settings: ['Settings', 'Recording, kill detection, updates and your AI account.'],
 };
@@ -346,8 +465,14 @@ function showTab(name) {
   $('pageTitle').textContent = title;
   $('pageSub').textContent = sub;
   document.body.dataset.tab = name;
-  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
+  document.querySelectorAll('.tab').forEach((t) => {
+    const active = t.dataset.tab === name;
+    t.classList.toggle('active', active);
+    if (active) t.setAttribute('aria-current', 'page');
+    else t.removeAttribute('aria-current');
+  });
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('hidden', v.id !== `tab-${name}`));
+  $('pageTitle').focus();
   if (name === 'studio' && !studioMounted) {
     studioMounted = true;
     // The Studio is a separate ES module (renderer/studio/index.js) that owns #studio-root.
@@ -357,6 +482,8 @@ function showTab(name) {
   }
 }
 document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => showTab(t.dataset.tab)));
+
+$('setupRecording').addEventListener('click', () => showTab('settings'));
 
 // ---------- sign-in ----------
 const LABEL = { claude: 'Claude', codex: 'ChatGPT' };
@@ -428,43 +555,56 @@ async function refreshAi() {
   const active = ai.provider !== 'none' && ai[ai.provider]?.loggedIn ? LABEL[ai.provider] : null;
   const acct = active && ai[ai.provider].account ? ` (${ai[ai.provider].account})` : '';
   $('accountBadge').textContent = active ? `Signed in: ${active}${acct}` : 'Not signed in';
+  renderTagAuto();
   return ai;
 }
 
-function showAutoSigninNotice(provider, st) {
-  const who = st.account ? ` as ${st.account}` : '';
-  const el = $('autoSigninNotice');
-  el.innerHTML = `Signed in automatically with <b>${LABEL[provider]}</b>${who}, using the ${CLI[provider]} login already on this PC. <button class="link" id="openAccount">Change in Settings</button> <button class="link" id="dismissNotice">Dismiss</button>`;
-  el.classList.remove('hidden');
-  $('openAccount').onclick = () => { showTab('settings'); el.classList.add('hidden'); };
-  $('dismissNotice').onclick = () => el.classList.add('hidden');
+function renderTagAuto() {
+  const enabled = !!ai?.tagAuto;
+  $('tagAuto').textContent = enabled ? 'Turn off automatic tagging' : 'Allow automatic tagging';
+  $('tagAuto').disabled = !enabled && !aiReady();
+  $('tagAutoStatus').textContent = enabled ? 'Automatic tagging is on for this AI provider and library.' :
+    aiReady() ? 'Automatic tagging is off.' : 'Choose a signed-in AI provider in Account to enable tagging.';
 }
+
+$('tagAuto').addEventListener('click', async () => {
+  $('tagAuto').disabled = true;
+  try { ai.tagAuto = await clipper.setAutomaticTagging(!ai.tagAuto); }
+  catch (err) {
+    // Make a failed durable opt-out visible. The running app already stopped tag jobs.
+    ai.tagAuto = false;
+    alert(err);
+  }
+  finally { renderTagAuto(); }
+});
 
 function enterApp() {
   $('signin').classList.add('hidden');
   $('app').classList.remove('hidden');
+  $('pageTitle').focus();
 }
 
 $('skipSignin').addEventListener('click', async () => {
   await clipper.ai.use('none');
   enterApp();
-  await refreshAi();
+  void refreshAi().catch(showSigninError);
 });
+
+function showSigninError() {
+  $('signinStatus').textContent = 'AI status is unavailable. You can continue locally or try the account controls again in Settings.';
+  $('signinStatus').classList.remove('hidden');
+}
 
 // ---------- boot ----------
 (async () => {
   buildAccountList();
-  const s = await refreshAi();
-  const signedIn = s.provider !== 'none' && s[s.provider]?.loggedIn;
-  if (s.onboarded && (signedIn || s.provider === 'none')) enterApp();
-  else if (!s.onboarded && (s.claude.loggedIn || s.codex.loggedIn)) {
-    // Already signed in from before: pick it automatically ("logs you in" on open), and say so.
-    const picked = s.claude.loggedIn ? 'claude' : 'codex';
-    await clipper.ai.use(picked);
-    await refreshAi();
-    enterApp();
-    showAutoSigninNotice(picked, s[picked]);
-  } else $('signin').classList.remove('hidden');
+  // A missing provider helper must not block access to local clips.
+  let s;
+  try { s = await refreshAi(); }
+  catch { showSigninError(); }
+  const signedIn = s && s.provider !== 'none' && s[s.provider]?.loggedIn;
+  if (s?.onboarded && (signedIn || s.provider === 'none')) enterApp();
+  else { $('signin').classList.remove('hidden'); $('welcomeTitle').focus(); }
 
   renderStatus(await clipper.status());
   // Keep the kill-detection numbers fresh while Settings is open.
@@ -472,6 +612,5 @@ $('skipSignin').addEventListener('click', async () => {
     if (!$('tab-settings').classList.contains('hidden')) renderDetection(await clipper.status());
   }, 3000);
   await loadSettingsForm();
-  await refreshFacets();
-  await runQuery();
+  await refreshLibrary();
 })();

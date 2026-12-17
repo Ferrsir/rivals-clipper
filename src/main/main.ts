@@ -6,7 +6,7 @@
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ClipEvent, ClipSidecar, HeroRole } from '../shared/types';
+import type { ClipEvent, ClipSidecar, FinalHitEvidence, HeroRole } from '../shared/types';
 import { AiProvider, checkStatus, createAiClient, login, logout, openInstaller } from './ai-auth';
 import { clipFileName, isClipFile, sidecarPath, updateSidecar, writeSidecar } from './clip-store';
 import { Library, type ClipQuery } from './library';
@@ -22,11 +22,15 @@ import { chooseEngine, lateBy, type Engine } from './engine';
 import { ScreenDetector } from './vision/screen-detector';
 import { DEFAULT_SETTINGS, Settings, ensureFolders, loadSettings, localOptions, paths, sanitizeSettings, saveSettings } from './settings';
 import { StreakTracker } from './streak';
+import { FinalHitGate, isVerifiedFinalHit, requiredReplaySeconds, DETECTION_SLACK_MS } from './highlight-rule';
 import { registerStudio } from './studio/register';
 import { findFfmpeg } from './studio/ffmpeg-bin';
 import { AiTagger, untagged } from './ai-tagger';
+import { AiTagConsent, TAG_DATA_NOTICE } from './ai-tag-consent';
+import type { TagConsentScope } from './ai-tag-consent';
 import { installGracefulShutdown, sendIfOpen } from './shutdown';
-import { judgeClip, scanDeathScreen, trimClipFile } from './clip-check';
+import { deadSpans } from './vision/death-screen';
+import { judgeClip, killWhileDead, scanDeathScreen, trimClipFile } from './clip-check';
 import { Updater } from './updater';
 
 const MARVEL_RIVALS = 24890; // Overwolf game id
@@ -38,7 +42,8 @@ interface PendingClip {
   events: ClipEvent[];
   hero?: string;
   ultUsedBeforeKills: boolean;
-  firstKillAt?: number;
+  waitingForRecorder?: boolean;
+  hitRule?: { minimum: number; lastAt: number; chainMs: number; clipsRoot: string; engine: Engine | undefined };
   /** The match bar went away for a while during the clip (a round change or the match ending): it ends there. */
   hudBreakAt?: number;
   match: ClipSidecar['match'];
@@ -50,6 +55,8 @@ let win: BrowserWindow | undefined;
 // Remembers where the library lives if you move it off F:.
 const rootPointer = path.join(app.getPath('userData'), 'library-root.txt');
 let settings: Settings = loadSettings(readRootPointer());
+const tagConsent = new AiTagConsent(path.join(app.getPath('userData'), 'clip-tagging-consent.json'));
+let tagLifetime = new AbortController();
 
 function readRootPointer(): string {
   try {
@@ -88,7 +95,7 @@ const detector = new ScreenDetector({
   log: (msg, extra) => status(msg, extra),
   dataDir: () => app.getPath('userData'),
   sink: {
-    gameEvent: (key, value, at) => engine === 'local' && onGameEvent('screen', key, value, at),
+    gameEvent: (key, value, at, finalHit) => engine === 'local' && onGameEvent('screen', key, value, at, finalHit),
     infoUpdate: (feature, key, value) => engine === 'local' && onInfoUpdate(feature, key, value),
   },
 });
@@ -131,6 +138,7 @@ const updater = new Updater({
   // retry or a start races the game closing, and an update then waits forever.
   busy: () => ({ gameRunning: gameRunning && (engine !== 'local' || !!gameWatcher.game), clipping: !!pending || clipChecks.size > 0 }),
   quit: () => app.quit(),
+  sessionEnding: () => sessionEnding,
   // Into the app's event log (in the library's logs folder), with everything else worth diagnosing.
   log: (line) => log?.write('update', { line }),
   onChange: (s) => sendIfOpen(win, 'update-status', s),
@@ -154,7 +162,6 @@ const tagger = new AiTagger({
   },
   save: (videoFile, info) => updateSidecar(videoFile, { ai: info }),
   canRun: () => !quitting && !inMatch && !pending,
-  enabled: () => settings.aiTagging && settings.aiProvider !== 'none',
   onTagged: (clip) => {
     pushClip(clip);
     if (clip.ai?.error) status(`AI tagging failed: ${clip.ai.error}`);
@@ -162,6 +169,45 @@ const tagger = new AiTagger({
   },
   onStatus: (msg) => status(msg),
 });
+
+function tagAccess(): (TagConsentScope & { signal: AbortSignal }) | undefined {
+  const { aiProvider: provider, rootFolder } = settings;
+  if (provider !== 'claude' && provider !== 'codex') return undefined;
+  return { provider, rootFolder, signal: tagLifetime.signal };
+}
+
+function automaticTagging(): boolean {
+  const access = tagAccess();
+  return !!access && tagConsent.allows(access);
+}
+
+function stopTagJobs() {
+  tagLifetime.abort();
+  tagLifetime = new AbortController();
+  tagger.clearPending();
+}
+
+function revokeTagConsent() {
+  stopTagJobs();
+  tagConsent.revoke();
+}
+
+async function confirmTagging(scope: string, action: string) {
+  const access = tagAccess();
+  if (!access) throw new Error('Choose an AI account in Settings first.');
+  if (!win || win.isDestroyed()) return undefined;
+  const recipient = access.provider === 'claude' ? 'Claude' : 'ChatGPT (Codex)';
+  const result = await dialog.showMessageBox(win, {
+    type: 'question',
+    title: 'Clip AI tagging',
+    message: scope + ' using your signed-in ' + recipient + ' account?',
+    detail: TAG_DATA_NOTICE,
+    buttons: ['Cancel', action],
+    defaultId: 0,
+    cancelId: 0,
+  });
+  return result.response === 1 && !access.signal.aborted && !quitting ? access : undefined;
+}
 
 /** Clips saved during the current match, so the match outcome can be added when it ends. */
 let matchClips: string[] = [];
@@ -200,7 +246,7 @@ function statusPayload(extra?: unknown) {
     extra,
     gameRunning,
     buffer: recorder.info,
-    clipping: !!pending,
+    clipping: !!pending && !pending.waitingForRecorder,
     engine,
     // In local mode Overwolf not loading is expected, not an error.
     packagesProblem: engine === 'local' ? undefined : packagesProblem,
@@ -255,9 +301,26 @@ async function beginClip(trigger: 'auto' | 'manual', now: number, pastMs: number
   };
   scheduleStop(stopAt);
   try {
-    // A kill seen on screen is reported a moment after it happened, so reach back that much further.
-    await recorder.startClip(fileName, pastMs + lateBy(now, Date.now()), (video) => onClipSaved(video, clip));
-    status(trigger === 'manual' ? 'Saving manual clip' : 'Got one! Clipping');
+    const startRequest = Date.now();
+    const owner = recorder;
+    let past = pastMs + lateBy(now, startRequest);
+    if (trigger === 'auto' && settings.limitAutoClips && engine === 'overwolf' && owner.clipInProgress) {
+      // A previous stop is not complete until its SDK callback arrives. Never claim a second
+      // capture, steal its recorder, or wait indefinitely. Backfill the elapsed wait from the ring.
+      clip.waitingForRecorder = true;
+      status('Waiting briefly for Overwolf to finish the previous clip.');
+      for (let i = 0; i < 30 && owner.clipInProgress && Date.now() - startRequest < 1500; i++) {
+        await new Promise<void>(resolve => setTimeout(resolve, 50));
+        if (pending !== clip || quitting || owner !== recorder) return;
+      }
+      const lag = Math.max(0, Date.now() - startRequest);
+      past += lag;
+      if (owner.clipInProgress || lag > 1500 || !owner.info || past > requiredReplaySeconds(settings, true) * 1000)
+        throw new Error('This multikill could not be saved: the previous replay did not free up in time with its buildup intact.');
+      clip.waitingForRecorder = false;
+    }
+    await owner.startClip(fileName, past, (video) => onClipSaved(video, clip));
+    if (pending === clip) status(clip.trigger === 'manual' ? 'Saving manual clip' : 'Got one! Clipping');
   } catch (err) {
     status(`Could not start clip: ${(err as Error).message}`);
     if (pending === clip) finishCapture();
@@ -319,8 +382,10 @@ function finishCapture() {
 
 /** `until`: where the footage should end, when that is earlier than now (the streak's last kill + post-roll). */
 function stopCapture(until?: number) {
+  const waiting = pending?.waitingForRecorder;
   finishCapture();
-  recorder.stopClip(until);
+  // A deferred threshold request has not acquired the recorder; the previous replay still owns it.
+  if (!waiting) recorder.stopClip(until);
 }
 
 /** The streak's wait is over: save the clip, trimmed to just after its last kill. */
@@ -334,10 +399,15 @@ function onClipSaved(video: SavedVideo, clip: PendingClip) {
     status(video.recoveryFolder ? `Clip failed to save. Recovery files are in ${video.recoveryFolder}` : 'Clip failed to save', video.error);
     return;
   }
+  const rule = clip.hitRule;
+  if (rule && (!isClipFile(video.filePath, rule.clipsRoot) || path.basename(video.filePath) !== clip.fileName + '.mp4')) {
+    status('Unexpected recorder path for this multikill; left the file untouched.');
+    return;
+  }
   const info = clip.bufferInfo;
   // The local recorder says which tracks it wrote; Overwolf clips follow the buffer settings.
   const tracks = video.audioTracks ?? (info.micRecorded ? ['game', 'mic'] : ['game']);
-  const saved = writeSidecar({
+  const data: Omit<ClipSidecar, 'tags' | 'score' | 'scoreBreakdown'> = {
     version: 1,
     id: path.basename(video.filePath).replace(/\.[^.]+$/, ''),
     videoFile: video.filePath,
@@ -352,16 +422,33 @@ function onClipSaved(video: SavedVideo, clip: PendingClip) {
     video: { width: info.width, height: info.height, fps: info.fps },
     audioTracks: tracks.map((label, index) => ({ index, label })),
     useMic: tracks.includes('mic') && settings.useMicInReelsByDefault,
-  });
+  };
+  // The threshold is an admission rule. Do not write a discoverable sidecar until the exact
+  // footage passes (even if Windows cannot recycle a rejected recovery file).
+  const saved = rule ? { ...data, tags: [], score: 0, scoreBreakdown: {} } : writeSidecar(data);
   // Listed now, so the match result (which comes a moment after the match ends) reaches it while it is checked.
-  if (clip.matchSource === state.context) matchClips.push(saved.videoFile);
-  const check = checkSavedClip(saved).then((final) => {
+  if (!rule && clip.matchSource === state.context) matchClips.push(saved.videoFile);
+  const access = tagAccess();
+  const approvedAtSave = access && tagConsent.allows(access) ? access : undefined;
+  const check = checkSavedClip(saved, clip).then((final) => {
     if (!final) return;
+    if (rule) {
+      // Read the captured match object, not a different match that started during the scan.
+      final.match = { ...final.match, outcome: clip.matchSource.outcome };
+      if (clip.matchSource.outcome && final.startTimeEpoch + final.durationMs >= Date.now() - 20_000)
+        final.endedMatch = clip.matchSource.outcome;
+      final = writeSidecar(final);
+      if (clip.matchSource === state.context) matchClips.push(final.videoFile);
+    }
     const k = final.events.filter((e) => e.type === 'kill').length;
     const a = final.events.filter((e) => e.type === 'assist').length;
     status(`Saved ${k}-kill${a ? `, ${a}-assist` : ''} clip (score ${final.score})`);
     pushClip(final);
-    tagger.enqueue(final.videoFile);
+    if (approvedAtSave && !approvedAtSave.signal.aborted && isClipFile(final.videoFile, paths(approvedAtSave.rootFolder).clips)) {
+      tagger.enqueue(final.videoFile, approvedAtSave);
+    }
+  }).catch((err) => {
+    status('Clip metadata could not be finalized. The local video was not submitted for tagging.', String(err));
   }).finally(() => {
     clipChecks.delete(check);
     updater.idle();
@@ -377,8 +464,31 @@ const clipChecks = new Set<Promise<void>>();
  * every kill in it happened while you were dead. Returns the clip as it ends up, or undefined if dropped.
  * Any problem leaves the clip as it was.
  */
-async function checkSavedClip(clip: ClipSidecar): Promise<ClipSidecar | undefined> {
-  if (clip.trigger !== 'auto' || engine !== 'local') return clip;
+async function checkSavedClip(clip: ClipSidecar, capture: PendingClip): Promise<ClipSidecar | undefined> {
+  const rule = capture.hitRule;
+  // The exact callback path was checked before entering. Filtered candidates have no sidecar yet.
+  const dropBelowMinimum = async (detail: string): Promise<undefined> => {
+    try {
+      await shell.trashItem(clip.videoFile);
+      // The local recorder may have produced this exact sibling before calling onDone.
+      if (rule?.engine === 'local') {
+        const cover = clip.videoFile.replace(/\.mp4$/i, '.cover.jpg');
+        if (fs.existsSync(cover)) await shell.trashItem(cover).catch(() => undefined);
+      }
+      status('Skipped a multikill clip: ' + detail);
+    } catch {
+      status('Below-minimum video could not be recycled. It was left on disk, outside the Library.');
+    }
+    return undefined;
+  };
+  if (rule) {
+    // Startup, a shortened capture or a recorder interruption can leave an event outside the actual file.
+    const end = clip.startTimeEpoch + clip.durationMs;
+    clip = { ...clip, events: clip.events.filter(e => e.at >= clip.startTimeEpoch && e.at <= end) };
+    if (clip.events.filter(e => e.type === 'kill' && isVerifiedFinalHit(e.finalHit)).length < rule.minimum)
+      return dropBelowMinimum('too few detected final hits in the saved footage.');
+  }
+  if (clip.trigger !== 'auto' || (rule ? rule.engine : engine) !== 'local') return clip;
   try {
     const ff = await localFfmpeg();
     const samples = await scanDeathScreen(ff, clip.videoFile, settings.hudScale);
@@ -386,9 +496,21 @@ async function checkSavedClip(clip: ClipSidecar): Promise<ClipSidecar | undefine
     const counted = clip.events.filter((e) => e.type === 'kill' || (e.type === 'assist' && settings.clipAssists));
     const times = counted.map((e) => (e.at - clip.startTimeEpoch) / 1000);
     const verdict = judgeClip(samples, times, clip.durationMs / 1000);
+    if (rule && verdict.action !== 'reject') {
+      const spans = deadSpans(samples, 0.25);
+      const end = verdict.action === 'trim' ? verdict.untilSec : clip.durationMs / 1000;
+      const supported = clip.events.filter(e => {
+        const t = (e.at - clip.startTimeEpoch) / 1000;
+        return t <= end && (e.type !== 'kill' || !killWhileDead(t, spans));
+      });
+      if (supported.filter(e => e.type === 'kill' && isVerifiedFinalHit(e.finalHit)).length < rule.minimum)
+        return dropBelowMinimum('too few final hits survive the death-screen check.');
+      clip = { ...clip, events: supported };
+    }
     if (verdict.action === 'keep') return clip;
     log.write('skip', { reason: 'death screen', action: verdict.action, why: verdict.reason, clip: clip.id });
     if (verdict.action === 'reject') {
+      if (rule) return dropBelowMinimum('the detected hits were in a death replay.');
       // The Recycle Bin, so a wrong call can be undone. If that fails, the clip stays.
       await shell.trashItem(clip.videoFile);
       for (const f of [sidecarPath(clip.videoFile), clip.videoFile.replace(/\.mp4$/i, '.cover.jpg')]) {
@@ -402,25 +524,70 @@ async function checkSavedClip(clip: ClipSidecar): Promise<ClipSidecar | undefine
     }
     await trimClipFile(ff, clip.videoFile, verdict.untilSec);
     const end = clip.startTimeEpoch + verdict.untilSec * 1000;
-    return updateSidecar(clip.videoFile, { durationMs: Math.round(verdict.untilSec * 1000), events: clip.events.filter((e) => e.at <= end) }) ?? clip;
+    const changes = { durationMs: Math.round(verdict.untilSec * 1000), events: clip.events.filter((e) => e.at <= end) };
+    return rule ? { ...clip, ...changes } : updateSidecar(clip.videoFile, changes) ?? clip;
   } catch (err) {
     log.write('skip', { reason: 'clip check failed', error: (err as Error).message, clip: clip.id });
     return clip;
   }
 }
 
+const hitGate = new FinalHitGate();
 let practiceNoticeShown = false;
 
-function handleKill(now: number, total?: number) {
-  handleMoment('kill', now, total);
+/** Wait for the minimum before requesting a file; keep the buildup to the first qualifying hit. */
+function handleFilteredKill(at: number, total: number, finalHit: FinalHitEvidence) {
+  const event = { ...state.describeKill(total, at), victim: finalHit.victim, finalHit };
+  const rule = pending?.hitRule;
+  if (rule) {
+    if (at - rule.lastAt <= rule.chainMs && pending?.hudBreakAt === undefined) {
+      const action = streak.onKill(at);
+      if (action.type !== 'restart') {
+        rule.lastAt = at;
+        pending!.events.push(event);
+        if (action.type === 'extend') scheduleStop(action.stopAt);
+        return;
+      }
+    }
+    endStreak();
+  }
+  const hits = hitGate.offer(event, settings);
+  if (!hits) return;
+  const first = hits[0];
+  const last = hits[hits.length - 1];
+  const start = streak.onKill(first.at);
+  if (start.type !== 'start') return;
+  for (const hit of hits.slice(1)) streak.onKill(hit.at);
+  // beginClip installs pending synchronously. Anchor the recorder request to the last event and add
+  // the earlier span explicitly (lateBy deliberately caps a single detector report at 30 seconds).
+  void beginClip('auto', last.at, start.pastDurationMs + last.at - first.at, streak.currentStopAt);
+  if (pending) {
+    pending.hitRule = { minimum: settings.minimumFinalHits, lastAt: last.at, chainMs: settings.chainSeconds * 1000, clipsRoot: paths(settings.rootFolder).clips, engine };
+    pending.ultUsedBeforeKills = state.ultUsedBefore(first.at);
+    pending.events.push(...hits);
+  }
+}
+
+function handleKill(now: number, total?: number, finalHit?: FinalHitEvidence) {
+  handleMoment('kill', now, total, undefined, finalHit);
 }
 
 /** One of your final hits or (when clipAssists is on) assists: starts or extends a clip. */
-function handleMoment(type: 'kill' | 'assist', now: number, total?: number, victim?: string) {
+function handleMoment(type: 'kill' | 'assist', now: number, total?: number, victim?: string, finalHit?: FinalHitEvidence) {
   const notPlaying = state.notPlaying(now);
   if (notPlaying) {
     // Dead and watching a teammate, spectating or a replay: that KO isn't yours.
     log.write('skip', { reason: notPlaying, type, at: now });
+    return;
+  }
+  // A final observed during a manual clip is already spent. Remember its source counter without
+  // offering it to an automatic candidate or changing manual event collection.
+  if (settings.limitAutoClips && pending?.trigger === 'manual' && type === 'kill') hitGate.accept(now, total, finalHit);
+  if (settings.limitAutoClips && pending?.trigger !== 'manual') {
+    if (!settings.clipPractice && isPracticeMode(state.context)) return;
+    if (type !== 'kill' || !recorder.info || Date.now() - now > DETECTION_SLACK_MS ||
+      !isVerifiedFinalHit(finalHit) || !hitGate.accept(now, total, finalHit)) return;
+    handleFilteredKill(now, total!, finalHit);
     return;
   }
   const autoClip = type === 'kill' || settings.clipAssists;
@@ -459,6 +626,9 @@ function handleMoment(type: 'kill' | 'assist', now: number, total?: number, vict
 
 function handleManualClip() {
   const now = Date.now();
+  hitGate.split(now);
+  // A manual save of an active, qualified sequence bypasses the automatic rule too.
+  if (pending?.hitRule) { pending.trigger = 'manual'; pending.hitRule = undefined; }
   if (pending) {
     const action = streak.onKill(now);
     if (action.type === 'extend') scheduleStop(action.stopAt);
@@ -473,13 +643,14 @@ function handleManualClip() {
 // ---------- GEP ----------
 
 /** `at` is when it happened: screen detection reports events a moment after they showed on screen. */
-function onGameEvent(feature: string, key: string, value: unknown, at = Date.now()) {
+function onGameEvent(feature: string, key: string, value: unknown, at = Date.now(), finalHit?: FinalHitEvidence) {
   if (quitting) return;
   const now = at;
   log.write('event', { feature, key, value, ...(feature === 'screen' ? { at, lateMs: Date.now() - at } : {}) });
   switch (key) {
     case 'kill':
-      handleKill(now, Number(parseMaybeJson(value)) || undefined);
+      // The fifth argument is internal to our real screen detector; SDK and legacy counters have no proof.
+      handleKill(now, Number(parseMaybeJson(value)) || undefined, engine === 'local' && feature === 'screen' ? finalHit : undefined);
       break;
     case 'assist': {
       const v = parseMaybeJson<{ victim?: string }>(value);
@@ -487,6 +658,8 @@ function onGameEvent(feature: string, key: string, value: unknown, at = Date.now
       break;
     }
     case 'death':
+      hitGate.split(now);
+      if (pending?.hitRule) pending.hitRule.lastAt = -Infinity;
       state.onDeath(now);
       lastDeathAt = now;
       pending?.events.push({ type: 'death', at: now, myHero: state.myHero });
@@ -496,6 +669,7 @@ function onGameEvent(feature: string, key: string, value: unknown, at = Date.now
       // The match bar went away (round change, match end) or came back.
       if (value === false) hudGoneAt ??= now;
       else {
+        if (hudGoneAt !== undefined && now - hudGoneAt >= HUD_BREAK_MS) hitGate.split(now);
         if (pending && hudGoneAt !== undefined && now - hudGoneAt >= HUD_BREAK_MS && hudGoneAt >= clipFirstKill(pending) - 3000) pending.hudBreakAt ??= hudGoneAt;
         hudGoneAt = undefined;
       }
@@ -510,6 +684,8 @@ function onGameEvent(feature: string, key: string, value: unknown, at = Date.now
       break;
     }
     case 'match_start':
+      if (pending?.hitRule) endStreak();
+      hitGate.reset(now);
       inMatch = true;
       hudGoneAt = undefined;
       lastDeathAt = -Infinity;
@@ -519,9 +695,12 @@ function onGameEvent(feature: string, key: string, value: unknown, at = Date.now
       status('Match started');
       break;
     case 'round_start':
+      if (pending?.hitRule) endStreak();
+      hitGate.split(now);
       state.onRoundStart();
       break;
     case 'match_end':
+      hitGate.split(now);
       inMatch = false;
       tagger.kick();
       if (pending) stopCapture(clipEnd(streak.isActive ? streak.currentEndAt : undefined));
@@ -605,6 +784,7 @@ function retryBuffer(reason: string) {
 async function startBuffer() {
   if (quitting) return;
   stopCapture();
+  hitGate.reset(Date.now());
   captureRecovery.clearPending();
   gameRunning = true;
   const rec = recorder;
@@ -612,7 +792,7 @@ async function startBuffer() {
   // The game can close, the engine can change or a newer start can begin while this one waits.
   const overtaken = () => run !== bufferStarts || !gameRunning || recorder !== rec;
   try {
-    const info = await rec.start(settings, gameProcess ?? {}, paths(settings.rootFolder).clips);
+    const info = await rec.start({ ...settings, bufferSeconds: requiredReplaySeconds(settings, rec.kind === 'overwolf') }, gameProcess ?? {}, paths(settings.rootFolder).clips);
     if (overtaken()) return;
     captureRecovery.reset();
     lastBufferInfo = info;
@@ -735,9 +915,12 @@ function setupIpc() {
   ipcMain.handle('clips:facets', () => library.facets());
   ipcMain.handle('settings:get', () => settings);
   ipcMain.handle('settings:set', async (_e, patch: Partial<Settings>) => {
-    const rootChanged = patch.rootFolder && patch.rootFolder !== settings.rootFolder;
-    const engineChanged = patch.engine !== undefined && patch.engine !== settings.engine;
-    settings = sanitizeSettings({ ...settings, ...patch }, settings);
+    const next = sanitizeSettings({ ...settings, ...patch, aiProvider: settings.aiProvider, onboarded: settings.onboarded }, settings);
+    const rootChanged = next.rootFolder !== settings.rootFolder;
+    const engineChanged = next.engine !== settings.engine;
+    if (rootChanged) revokeTagConsent();
+    if (next.limitAutoClips !== settings.limitAutoClips || next.minimumFinalHits !== settings.minimumFinalHits) hitGate.reset(Date.now());
+    settings = next;
     if (rootChanged) prepareRoot();
     saveSettings(settings);
     fs.mkdirSync(path.dirname(rootPointer), { recursive: true });
@@ -747,7 +930,7 @@ function setupIpc() {
     const engineBefore = engine;
     applyEngine(engineChanged);
     if (gameRunning && engine === engineBefore) await startBuffer(); // apply capture changes
-    return settings;
+    return { ...settings, tagAuto: automaticTagging() };
   });
   ipcMain.handle('mics:list', () => recorder.listMics().catch(() => []));
   // Clip actions only ever touch .mp4 files inside the clips folder, whatever the window sends.
@@ -761,11 +944,27 @@ function setupIpc() {
     if (!(r >= 1 && r <= 5)) throw new Error('Rating must be 1 to 5 stars.');
     return updateSidecar(clipOnly(videoFile), { rating: r });
   });
-  ipcMain.handle('clip:aiTag', (_e, videoFile: string) => tagger.tagNow(clipOnly(videoFile)));
-  ipcMain.handle('clips:aiTagUntagged', () => {
-    const list = untagged(library.query({ limit: 100_000 }).items);
-    for (const c of list) tagger.enqueue(c.videoFile);
+  ipcMain.handle('clip:aiTag', async (_e, videoFile: string) => {
+    const file = clipOnly(videoFile);
+    const access = await confirmTagging('Tag this clip', 'Send frames');
+    return access && !access.signal.aborted ? tagger.tagNow(file, access) : undefined;
+  });
+  ipcMain.handle('clips:aiTagUntagged', async () => {
+    const clipsFolder = paths(settings.rootFolder).clips;
+    const list = untagged(library.query({ limit: 100_000 }).items).filter((clip) => isClipFile(clip.videoFile, clipsFolder));
+    if (!list.length) return 0;
+    const access = await confirmTagging('Tag ' + list.length + ' existing clips', 'Send frames');
+    if (!access || access.signal.aborted) return null;
+    for (const c of list) tagger.enqueue(c.videoFile, access);
     return list.length;
+  });
+  ipcMain.handle('ai:tagAuto', async (_e, enabled: unknown) => {
+    if (enabled === false) revokeTagConsent();
+    else if (enabled === true && !automaticTagging()) {
+      const access = await confirmTagging('Automatically tag new clips after each match', 'Allow automatic tagging');
+      if (access && !access.signal.aborted) tagConsent.enable({ provider: access.provider, rootFolder: access.rootFolder });
+    }
+    return automaticTagging();
   });
   ipcMain.handle('clip:show', (_e, videoFile: string) => shell.showItemInFolder(clipOnly(videoFile)));
   /** Moves the clip and its sidecar to the Recycle Bin, so a mistake can be undone there. */
@@ -794,27 +993,35 @@ function setupIpc() {
   ipcMain.handle('ai:status', async () => ({
     provider: settings.aiProvider,
     onboarded: settings.onboarded,
+    tagAuto: automaticTagging(),
     claude: await checkStatus('claude'),
     codex: await checkStatus('codex'),
   }));
   ipcMain.handle('ai:install', (_e, provider: AiProvider) => openInstaller(provider));
   ipcMain.handle('ai:login', async (_e, provider: AiProvider) => {
+    if (settings.aiProvider === provider) revokeTagConsent();
     const result = await login(provider, s => sendIfOpen(win, 'ai-status', s));
     if (result.loggedIn) {
+      revokeTagConsent();
       settings = { ...settings, aiProvider: provider, onboarded: true };
       saveSettings(settings);
     }
     return result;
   });
   ipcMain.handle('ai:use', (_e, provider: AiProvider | 'none') => {
+    if (provider !== 'claude' && provider !== 'codex' && provider !== 'none') throw new Error('Unknown AI provider.');
+    if (provider !== settings.aiProvider) revokeTagConsent();
     settings = { ...settings, aiProvider: provider, onboarded: true };
     saveSettings(settings);
     return settings;
   });
   ipcMain.handle('ai:logout', async (_e, provider: AiProvider) => {
+    if (settings.aiProvider === provider) {
+      revokeTagConsent();
+      settings = { ...settings, aiProvider: 'none' };
+      saveSettings(settings);
+    }
     await logout(provider);
-    if (settings.aiProvider === provider) settings = { ...settings, aiProvider: 'none' };
-    saveSettings(settings);
     return checkStatus(provider);
   });
   ipcMain.handle('ai:ask', (_e, opts: Parameters<typeof ai.ask>[0]) => ai.ask(opts));
@@ -887,7 +1094,10 @@ app.whenReady().then(() => {
 });
 
 installGracefulShutdown(app, async () => {
+  // The updater must remember whether Marvel Rivals was open before cleanup clears its flags.
+  updater.beginShutdown();
   quitting = true;
+  stopTagJobs();
   gameRunning = false;
   bufferStarts++;
   captureRecovery.reset();
@@ -901,7 +1111,7 @@ installGracefulShutdown(app, async () => {
   await Promise.race([Promise.allSettled([...clipChecks]), new Promise((r) => setTimeout(r, 15_000))]);
   for (const result of results) if (result.status === 'rejected') log?.write('shutdown-error', String(result.reason));
   // An update that was waiting for the game or a clip installs now that everything has stopped.
-  updater.onQuit({ sessionEnding });
+  await updater.onQuit({ sessionEnding });
   log?.flushSync();
 }, error => {
   log?.write('shutdown-error', String(error));

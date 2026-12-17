@@ -26,12 +26,13 @@
 // so it emits the death event, which ends the clip there.
 // Pure logic: time comes in with the observations, so it is unit-tested with recorded sequences.
 
+import type { FinalHitEvidence } from '../../shared/types';
 import type { Observation } from './detectors';
 import type { RegionId } from './layout';
 
 export interface EventSink {
   /** Same keys as GEP's match_info events. `at` is when it happened on screen (epoch ms). */
-  gameEvent(key: 'kill' | 'death' | 'assist' | 'kill_feed' | 'match_start' | 'match_end' | 'streak' | 'hud', value: unknown, at: number): void;
+  gameEvent(key: 'kill' | 'death' | 'assist' | 'kill_feed' | 'match_start' | 'match_end' | 'streak' | 'hud', value: unknown, at: number, finalHit?: FinalHitEvidence): void;
   infoUpdate(feature: 'game_info' | 'match_info', key: string, value: unknown): void;
 }
 
@@ -52,6 +53,8 @@ export interface OcrResult {
 export interface FusionOptions {
   /** Your in-game name. When empty it is learned from the kill feed. */
   playerName?: string;
+  /** A player name explicitly configured by the user, never a name inferred from a HUD row. */
+  strictPlayerName?: string;
   /** Whether text recognition is running (otherwise kills come only from the KO list and banners). */
   ocr: boolean;
   strictKills?: boolean;
@@ -101,6 +104,7 @@ const NOT_PLAYING_WORDS = /\b(SPECTATING|SPECTATOR|SPECTATE|OBSERVING|OBSERVER|R
 
 interface FeedItem {
   id: number;
+  strictView?: number;
   t: number;
   ocr?: OcrResult;
   ocrDone: boolean;
@@ -158,6 +162,30 @@ function nameWords(words: OcrWord[]): OcrWord[] {
   return words.filter((w) => normalizeName(w.text).length >= 3 && w.conf >= 30);
 }
 
+/**
+ * Strict adapter pilot. Require the exact configured handle at the start of a real row,
+ * then a visible position break to a single, clean, different victim. Do not use fuzzy
+ * name matching or drop noisy OCR words to force a match. Unknown is safe here.
+ */
+export function exactHudOpponent(ocr: OcrResult, local: string): string | undefined {
+  const key = (s: string) => s.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+  const localKey = key(local);
+  if (localKey.length < 3 || !/^[\p{L}\p{N}_\- ]+$/u.test(localKey)) return undefined;
+  const words = [...ocr.words].sort((a, b) => a.x0 - b.x0);
+  if (words.length !== localKey.split(' ').length + 1 ||
+      words.some(w => !Number.isFinite(w.x0) || !Number.isFinite(w.x1) || !Number.isFinite(w.conf) ||
+        w.x0 < 0 || w.x1 <= w.x0 || w.conf < 80 || !/^[\p{L}\p{N}_\-]+$/u.test(w.text.trim()))) return undefined;
+  if (words.some((w, i) => i > 0 && w.x0 < words[i - 1].x1)) return undefined;
+  const victimWord = words.at(-1)!;
+  const attackerWords = words.slice(0, -1);
+  if (key(attackerWords.map(w => w.text.trim()).join(' ')) !== localKey) return undefined;
+  const gap = victimWord.x0 - attackerWords.at(-1)!.x1;
+  const gapInside = attackerWords.slice(1).map((w, i) => w.x0 - attackerWords[i].x1);
+  if (gap < 18 || gapInside.some(x => x * 2 >= gap)) return undefined;
+  const victim = victimWord.text.trim();
+  return key(victim) !== localKey && key(victim).length >= 3 ? victim : undefined;
+}
+
 export class ScreenFusion {
   kills = 0;
   deaths = 0;
@@ -203,10 +231,18 @@ export class ScreenFusion {
   /** KOs and assists that were seen but not counted because you weren't the one playing. */
   ignored = 0;
   private feedRowsRead = 0;
-  private o: Required<Omit<FusionOptions, 'playerName' | 'hudVerified'>>;
+  private o: Required<Omit<FusionOptions, 'playerName' | 'strictPlayerName' | 'hudVerified'>>;
+  private strictPlayerName?: string;
+  // Kept separate from legacy playing() so delayed OCR cannot restore a lost proof context.
+  private strictView = 0;
+  private strictWatchLatched = false;
+  private strictDeathUntil = -Infinity;
+  private strictHudVisible = false;
+  private strictHudAt = -Infinity;
 
   constructor(private sink: EventSink, opts: FusionOptions, private cb: FusionCallbacks = {}) {
     this.playerName = opts.playerName?.trim() || undefined;
+    this.strictPlayerName = opts.strictPlayerName?.trim() || undefined;
     this.hudVerified = !!opts.hudVerified;
     this.o = {
       ocr: opts.ocr,
@@ -241,7 +277,10 @@ export class ScreenFusion {
         break;
       }
       case 'feed-row': {
-        const item: FeedItem = { id: o.id, t: o.t, ocrDone: !this.o.ocr, done: false };
+        const item: FeedItem = {
+          id: o.id, t: o.t, ocrDone: !this.o.ocr, done: false,
+          strictView: this.canProveView(o.t) ? this.strictView : undefined,
+        };
         this.feed.push(item);
         const k = this.kos.find((x) => !x.feed && !x.assist && Math.abs(x.t - o.t) <= this.o.pairWindowMs);
         if (k) this.pair(k, item);
@@ -398,6 +437,7 @@ export class ScreenFusion {
         this.ignore(k.t, 'kill', k.victim, 'death screen (you were dead)');
         continue;
       }
+      const finalHit = !this.notPlaying(k.t) && k.feed ? this.observedFinalHit(k.feed, now) : undefined;
       const mine = !!row && this.sidesOf(row)?.mine === 'attacker';
       if (mine) this.playing(k.t);
       else if (this.notPlaying(k.t)) {
@@ -405,7 +445,7 @@ export class ScreenFusion {
         continue;
       }
       const victim = k.victim ?? (row ? this.sidesOf(row)?.victim : undefined);
-      this.emitKill(k.t, victim);
+      this.emitKill(k.t, finalHit?.victim ?? victim, finalHit);
     }
     for (const f of this.feed) {
       if (f.done || f.ko) continue;
@@ -419,8 +459,9 @@ export class ScreenFusion {
         if (k) this.pair(k, f);
         else if (this.deadOnScreen(f.t)) this.ignore(f.t, 'kill', sides.victim, 'death screen (you were dead)');
         else {
+          const finalHit = !this.notPlaying(f.t) ? this.observedFinalHit(f, now) : undefined;
           this.playing(f.t);
-          this.emitKill(f.t, sides.victim);
+          this.emitKill(f.t, finalHit?.victim ?? sides.victim, finalHit);
         }
       } else if (sides?.mine === 'victim') {
         this.emitDeath(f.t, sides.attacker);
@@ -467,7 +508,20 @@ export class ScreenFusion {
     f.ko = k;
   }
 
-  private emitKill(at: number, victim: string | undefined): void {
+  private canProveView(at: number): boolean {
+    return this.inMatch && !this.practice && !this.strictWatchLatched && at >= this.strictDeathUntil &&
+      at >= this.matchStartAt && this.strictHudVisible && at - this.strictHudAt <= 2500;
+  }
+
+  private observedFinalHit(f: FeedItem, now: number): FinalHitEvidence | undefined {
+    if (!f.ocr || !this.strictPlayerName || f.strictView !== this.strictView ||
+        !this.canProveView(now) || f.t < this.matchStartAt || now - f.t > 5000) return undefined;
+    const victim = exactHudOpponent(f.ocr, this.strictPlayerName);
+    if (!victim) return undefined;
+    return { source: 'local-hud-kill-feed', rowId: f.id, victim };
+  }
+
+  private emitKill(at: number, victim: string | undefined, finalHit?: FinalHitEvidence): void {
     if (this.o.strictKills && (!victim || normalizeName(victim).length < 3)) return;
     // You can't KO yourself: a "kill" whose victim is your own name is your death row read a second time
     // (seen on every death in the 2026-11-09 log), and it clipped the death and the spectating after it.
@@ -484,7 +538,7 @@ export class ScreenFusion {
       { attacker: this.me, victim: victim || undefined, attacker_is_teammate: true, victim_is_teammate: false },
       at,
     );
-    this.sink.gameEvent('kill', this.kills, at);
+    this.sink.gameEvent('kill', this.kills, at, finalHit);
   }
 
   /** True when this name was KO'd moments ago: the HUD showed the same KO twice (it moved, or flickered). */
@@ -506,6 +560,8 @@ export class ScreenFusion {
     // Already reported from the death screen (the feed row is often read later, or not at all).
     const ds = this.deathScreen;
     if (ds && at >= ds.since - DEATH_SCREEN_BRIDGE_MS && at <= ds.lastSeen + DEATH_SCREEN_BRIDGE_MS) return;
+    this.strictView++;
+    this.strictDeathUntil = Math.max(this.strictDeathUntil, at + DEAD_MS);
     this.deadAt = Math.max(this.deadAt, at);
     this.deaths++;
     this.sink.gameEvent('kill_feed', { attacker: attacker || undefined, victim: this.me, attacker_is_teammate: false, victim_is_teammate: true }, at);
@@ -540,7 +596,11 @@ export class ScreenFusion {
       return;
     }
     this.deathSignRun++;
-    if (this.deathSignRun === 1) this.deathSignFirst = { t, countdown, card };
+    if (this.deathSignRun === 1) {
+      this.strictView++;
+      this.deathSignFirst = { t, countdown, card };
+    }
+    this.strictDeathUntil = Math.max(this.strictDeathUntil, t + DEAD_MS);
     const ds = this.deathScreen;
     if (ds && t - ds.lastSeen <= DEATH_SCREEN_BRIDGE_MS) {
       if (this.deathSignRun >= 2) ds.lastSeen = t;
@@ -566,6 +626,10 @@ export class ScreenFusion {
   }
 
   private markWatching(t: number, ms: number, why: string): void {
+    // Neither a row that arrived late nor merely waiting out the legacy timer proves
+    // that the user controls this view again. Keep strict proof blocked this session.
+    if (!this.strictWatchLatched) this.strictView++;
+    this.strictWatchLatched = true;
     if (t + ms <= this.watchingUntil) return;
     if (this.watchingUntil < t) this.sink.infoUpdate('match_info', 'not_playing', why);
     this.watchingUntil = t + ms;
@@ -646,6 +710,9 @@ export class ScreenFusion {
   }
 
   private onHud(t: number, visible: boolean): void {
+    if (this.strictHudVisible && !visible) this.strictView++;
+    this.strictHudVisible = visible;
+    this.strictHudAt = t;
     if (visible) this.hudRawSeenAt = t;
     this.hudWindow.push({ t, v: visible });
     while (this.hudWindow.length && this.hudWindow[0].t < t - 3000) this.hudWindow.shift();
@@ -674,6 +741,7 @@ export class ScreenFusion {
   }
 
   private startMatch(t: number): void {
+    this.strictView++;
     this.inMatch = true;
     this.practice = false;
     this.matchStartAt = t;
@@ -685,6 +753,7 @@ export class ScreenFusion {
   }
 
   private endMatch(t: number): void {
+    this.strictView++;
     this.inMatch = false;
     this.sink.gameEvent('match_end', undefined, t);
   }
@@ -699,6 +768,7 @@ export class ScreenFusion {
     if (this.practice) return;
     // The label is the strongest sign; without it, a match bar on screen means a real match.
     if (why !== 'map label' && this.inMatch && this.hudSeenAt > t - 10_000) return;
+    this.strictView++;
     this.inMatch = false;
     this.practice = true;
     this.kills = 0;

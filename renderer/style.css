@@ -179,6 +179,12 @@ label.check small { display: block; }
 .empty svg { width: 44px; height: 44px; color: var(--accent); opacity: .8; }
 .empty p { margin: 0; max-width: 380px; font-size: 15px; }
 
+/* The range describes matches, not the full library or all-time gameplay. */
+.library-pager { display: flex; justify-content: space-between; align-items: center; gap: 8px 16px; flex-wrap: wrap; margin: 0 0 14px; }
+.page-range { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.page-controls { display: flex; gap: 5px; }
+.page-controls button { min-height: 34px; padding: 5px 10px; font-size: 13px; }
+.page-controls button:disabled { opacity: .55; }
 /* ---------- clips: cards ---------- */
 .clip-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
 .clip-card {
@@ -324,3 +330,17 @@ body[data-tab="studio"] .page-title p { display: none; }
 .list-head .sort, .list-head .ai-all { flex: none; }
 .clip-title strong { flex: none; max-width: 75%; }
 @media (max-width: 860px) { .list-head { flex-wrap: wrap; } }
+
+.capture-rules label:has(input:disabled), .capture-rules label:has(select:disabled) { color: var(--muted); cursor: default; }
+.capture-rules input:disabled, .capture-rules select:disabled { opacity: .55; cursor: default; }
+.capture-rules small[hidden] { display: none; }
+
+/* Setup remains reachable by keyboard and readable at desktop zoom. */
+.getting-started { margin-bottom: 18px; }
+summary { cursor: pointer; }
+summary:focus-visible, [tabindex="-1"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.getting-started ol { padding-left: 22px; }
+.getting-started li + li { margin-top: 6px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

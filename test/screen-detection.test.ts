@@ -4,7 +4,7 @@ import { LineTracker, koCandidates, feedCandidates, matchHudVisible, type Candid
 import { ScreenFusion, bestMap, nameSimilarity, type EventSink, type OcrResult } from '../src/main/vision/fusion';
 import { findBands, signature, viewFor } from '../src/main/vision/image';
 import { DEFAULT_REGIONS, hudFilterGraph, layoutFor, region, type HudLayout, type RegionId } from '../src/main/vision/layout';
-import { prepareForOcr, otsu } from '../src/main/vision/ocr';
+import { ScreenOcr, prepareForOcr, otsu } from '../src/main/vision/ocr';
 import { score } from '../src/main/vision/harness';
 import { DetectionPipeline } from '../src/main/vision/pipeline';
 
@@ -705,3 +705,48 @@ test('other text where the banner goes is not a streak', () => {
   h.fusion.tick(6000);
   assert.equal(h.kills().length, 0);
 });
+
+// Reuse the badge shapes above. Only the brightness changes; OCR supplies a synthetic name.
+function badgeFrame(assist: boolean, bright: boolean): Uint8Array {
+  const f = blankFrame(L);
+  const u = region(L, 'top').pxPerUnit;
+  paint(f, L, 'top', Math.round(400 * u), Math.round(60 * u), Math.round(120 * u), 6, [40, 120, 240]);
+  paint(f, L, 'top', Math.round(920 * u), Math.round(60 * u), Math.round(120 * u), 6, [235, 60, 40]);
+  const unit = region(L, 'ko').pxPerUnit;
+  const s = Math.round(22 * unit);
+  const x = Math.round(60 * unit), y = 140;
+  const color: Rgb = bright ? WHITE : [175, 175, 175];
+  if (assist) {
+    paint(f, L, 'ko', x + Math.round(s / 2) - 2, y, 4, 4, color);
+    paint(f, L, 'ko', x + Math.round(s / 2) - 1, y + 4, 2, Math.round(s * 0.45), color);
+    paint(f, L, 'ko', x, y + s - 5, s, 2, color);
+    paint(f, L, 'ko', x + 2, y + s - 3, s - 4, 3, color);
+  } else {
+    for (let i = 0; i < s; i++) {
+      paint(f, L, 'ko', x + i, y + i, 2, 1, color);
+      paint(f, L, 'ko', x + s - 1 - i, y + i, 2, 1, color);
+    }
+  }
+  paintText(f, L, 'ko', x + s + 8, y + 2, 8, s - 4, color, 2);
+  return f;
+}
+
+for (const type of ['assist', 'kill'] as const) {
+  for (const pattern of ['000', '001', '010', '011', '100', '101', '110', '111']) {
+    test(`strict detection: ${type} over bright/faded frames ${pattern}`, async () => {
+      const events: string[] = [];
+      const ocr = new ScreenOcr();
+      ocr.read = async () => words(['Target', 10]);
+      const pipeline = new DetectionPipeline({
+        gameEvent: (key) => { if (key === 'assist' || key === 'kill') events.push(key); },
+        infoUpdate: () => {},
+      }, ocr, { layout: L, frameMs: 100, ocr: true, awaitOcr: true, strictKills: true, playerName: 'Pilot' });
+      for (let i = 0; i < pattern.length; i++) {
+        await pipeline.processFrame(badgeFrame(type === 'assist', pattern[i] === '1'), 1000 + 100 * i);
+      }
+      pipeline.finish(1300);
+      assert.equal(pipeline.fusion.inMatch, true);
+      assert.deepEqual(events, pattern.includes('1') ? [type] : []);
+    });
+  }
+}

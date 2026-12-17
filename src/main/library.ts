@@ -34,6 +34,22 @@ export interface ClipQueryResult {
   total: number;
 }
 
+export interface IndexedClipQueryResult extends ClipQueryResult {
+  /** Full index size from the same snapshot as the queried matches. */
+  libraryTotal: number;
+  /** Filtered matches across all pages, never just the returned items. */
+  summary: LibrarySummary;
+}
+
+export interface LibrarySummary {
+  /** Stored kill detections, not verified final hits or unique events. Null means no detections. */
+  hitDetections: number | null;
+  /** All tied leaders by number of matching clips with recognized hero metadata. */
+  topHeroes: Facet[];
+  /** Best saved rule score, excluding user rating and AI hype. Null if no usable evidence. */
+  bestRuleScore: number | null;
+}
+
 export interface Facet {
   value: string;
   count: number;
@@ -56,11 +72,10 @@ function haystack(c: ClipSidecar): string {
   return [c.hero, c.match.map, c.match.gameMode, c.match.gameType, c.endedMatch, victims, c.ai?.summary, ...c.tags].map(norm).join(' ');
 }
 
-/** Filter, sort and page a list of clips. Pure, so the UI and the Studio get the same answer. */
-export function queryClips(clips: ClipSidecar[], q: ClipQuery = {}): ClipQueryResult {
+function filterClips(clips: ClipSidecar[], q: ClipQuery): ClipSidecar[] {
   const words = norm(q.text).split(/\s+/).filter(Boolean);
   const tags = (q.tags ?? []).map(norm).filter(Boolean);
-  const matches = clips.filter((c) => {
+  return clips.filter((c) => {
     if (q.hero && norm(c.hero) !== norm(q.hero)) return false;
     if (q.map && norm(c.match.map) !== norm(q.map)) return false;
     if (q.gameType && norm(c.match.gameType) !== norm(q.gameType)) return false;
@@ -79,6 +94,9 @@ export function queryClips(clips: ClipSidecar[], q: ClipQuery = {}): ClipQueryRe
     }
     return true;
   });
+}
+
+function pageClips(matches: ClipSidecar[], q: ClipQuery): ClipQueryResult {
   const sort = q.sort ?? 'new';
   const key: Record<ClipSort, (c: ClipSidecar) => number> = {
     new: (c) => c.createdAt,
@@ -93,10 +111,48 @@ export function queryClips(clips: ClipSidecar[], q: ClipQuery = {}): ClipQueryRe
   return { items: matches.slice(offset, offset + limit), total: matches.length };
 }
 
+/** Filter, sort and page a list of clips. Pure, so the UI and the Studio get the same answer. */
+export function queryClips(clips: ClipSidecar[], q: ClipQuery = {}): ClipQueryResult {
+  return pageClips(filterClips(clips, q), q);
+}
+
 function count(values: Array<string | undefined>): Facet[] {
   const m = new Map<string, number>();
   for (const v of values) if (v) m.set(v, (m.get(v) ?? 0) + 1);
   return [...m].map(([value, n]) => ({ value, count: n })).sort((a, b) => b.count - a.count || a.value.localeCompare(b.value));
+}
+
+// Legacy sidecars sometimes have a scalar score but no evidence or only a user/AI rating.
+// A Library rule score needs a consistent saved breakdown with at least one contributing rule.
+const ruleScoreKeys = new Set(['kills', 'assists', 'multiKill', 'fast', 'strategistKills', 'clutch',
+  'teamWipe', 'ult', 'competitive', 'matchWinner', 'survived']);
+
+function savedRuleScore(c: ClipSidecar): number | undefined {
+  const breakdown = c.scoreBreakdown;
+  if (!breakdown || typeof breakdown !== 'object' || Array.isArray(breakdown)) return undefined;
+  let recordedTotal = 0, rules = 0, hasRule = false;
+  for (const [key, value] of Object.entries(breakdown)) {
+    if (!Number.isFinite(value)) return undefined;
+    recordedTotal += value;
+    if (key === 'rating' || key === 'aiHype') continue;
+    if (!ruleScoreKeys.has(key)) return undefined;
+    rules += value;
+    if (value !== 0) hasRule = true;
+  }
+  return hasRule && Number.isFinite(rules) && Number.isFinite(recordedTotal) && recordedTotal === c.score ? rules : undefined;
+}
+
+function summarizeMatches(matches: ClipSidecar[]): LibrarySummary {
+  const heroes = count(matches.map((c) => heroOf(c)));
+  const topHeroes = heroes.length ? heroes.filter((hero) => hero.count === heroes[0].count) : [];
+  let detections = 0;
+  let bestRuleScore: number | null = null;
+  for (const clip of matches) {
+    detections += killCount(clip);
+    const candidate = savedRuleScore(clip);
+    if (candidate !== undefined && (bestRuleScore === null || candidate > bestRuleScore)) bestRuleScore = candidate;
+  }
+  return { hitDetections: detections || null, topHeroes, bestRuleScore };
 }
 
 /** What the filter dropdowns can offer, with how many clips each has. */
@@ -188,9 +244,11 @@ export class Library {
     return [...this.entries.values()].map((e) => e.clip);
   }
 
-  query(q: ClipQuery = {}): ClipQueryResult {
+  query(q: ClipQuery = {}): IndexedClipQueryResult {
     this.refresh();
-    return queryClips(this.all(), q);
+    const all = this.all();
+    const matches = filterClips(all, q);
+    return { ...pageClips(matches, q), libraryTotal: all.length, summary: summarizeMatches(matches) };
   }
 
   facets(): LibraryFacets {

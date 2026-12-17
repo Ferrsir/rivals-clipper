@@ -106,3 +106,69 @@ test('library index picks up new, changed and deleted sidecars', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('indexed query reports the current library total independently of its matching page', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'library-query-total-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const c of all) fs.writeFileSync(path.join(dir, `${c.id}.json`), JSON.stringify(c));
+  const lib = new Library(() => dir);
+  assert.deepEqual(lib.query({ hero: 'Magik', offset: 1, limit: 1 }), {
+    items: [magik], total: 2, libraryTotal: 3,
+    summary: { hitDetections: 6, topHeroes: [{ value: 'Magik', count: 2 }], bestRuleScore: null },
+  });
+  fs.unlinkSync(path.join(dir, `${luna.id}.json`));
+  assert.deepEqual(lib.query({ hero: 'Luna Snow' }), { items: [], total: 0, libraryTotal: 2,
+    summary: { hitDetections: null, topHeroes: [], bestRuleScore: null },
+  });
+});
+
+test('201 Library matches use one filter snapshot across all nine pages', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'library-summary-pages-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const clips = Array.from({ length: 201 }, (_, i) => clip(i === 0
+    ? { hero: 'Magik', kills: 5, score: 80, scoreBreakdown: { kills: 50, multiKill: 30 } }
+    : i === 200
+    ? { hero: 'Luna Snow', kills: 1, score: 60, scoreBreakdown: { kills: 10, rating: 50 } }
+    : { hero: i % 2 ? 'Luna Snow' : 'Magik', score: 10, scoreBreakdown: { kills: 10 } }));
+  clips.forEach((c) => fs.writeFileSync(path.join(dir, c.id + '.json'), JSON.stringify(c)));
+  const lib = new Library(() => dir);
+  const expected = { hitDetections: 205, topHeroes: [{ value: 'Luna Snow', count: 101 }], bestRuleScore: 80 };
+  const returned = [];
+  for (let offset = 0; offset < 201; offset += 24) {
+    const page = lib.query({ sort: 'new', offset, limit: 24 });
+    assert.equal(page.total, 201);
+    assert.deepEqual(page.summary, expected);
+    returned.push(...page.items);
+  }
+  assert.equal(new Set(returned.map((c) => c.id)).size, 201);
+  assert.equal(returned[0].score, 60, 'newest clip and its raw score do not define the header');
+  assert.equal(returned.at(-1)?.score, 80, 'best rule score is on the last page');
+  assert.deepEqual(lib.query({ sort: 'score', offset: 72, limit: 24 }).summary, expected);
+  const narrow = lib.query({ hero: 'Luna Snow', offset: 96, limit: 24 });
+  assert.equal(narrow.total, 101);
+  assert.equal(narrow.libraryTotal, 201);
+  assert.deepEqual(narrow.summary, { hitDetections: 101, topHeroes: [{ value: 'Luna Snow', count: 101 }], bestRuleScore: 10 });
+});
+
+test('summary shows tied heroes and distinguishes stored detections from missing score evidence', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'library-summary-legacy-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const legacy = clip({ hero: 'Magik', kills: 2, score: 999 });
+  const unscored = clip({ hero: 'Luna Snow', events: [{ type: 'assist', at: 0 }], score: 100,
+    scoreBreakdown: { rating: 100 } });
+  const malformed = clip({ events: [], score: 500, scoreBreakdown: { kills: 10 } });
+  const absent = clip({ events: [], score: 700, trigger: 'manual' });
+  const { scoreBreakdown: omitted, ...withoutBreakdown } = legacy;
+  const rows = [withoutBreakdown, unscored, malformed, absent];
+  const original = rows.map(c => [path.join(dir, c.id + '.json'), JSON.stringify(c)] as const);
+  original.forEach(([file, content]) => fs.writeFileSync(file, content));
+  const lib = new Library(() => dir);
+  assert.deepEqual(lib.query({ limit: 1 }).summary, {
+    hitDetections: 2, topHeroes: [{ value: 'Luna Snow', count: 1 }, { value: 'Magik', count: 1 }], bestRuleScore: null,
+  });
+  const empty = { hitDetections: null, topHeroes: [], bestRuleScore: null };
+  assert.deepEqual(lib.query({ trigger: 'manual' }).summary, empty);
+  assert.deepEqual(lib.query({ text: 'missing' }).summary, empty);
+  assert.equal(lib.query({ trigger: 'manual' }).total, 1);
+  for (const [file, content] of original) assert.equal(fs.readFileSync(file, 'utf8'), content, 'legacy data not migrated');
+});
