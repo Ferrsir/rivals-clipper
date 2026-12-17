@@ -30,7 +30,7 @@ import { externalClip } from './projects';
 import { probeMedia } from './assets';
 import { ScreenOcr } from '../vision/ocr';
 import { findSong, readIntent, styleFromPrompt } from './intent';
-import { checkClip, describeRules, filterLibrary, hasRules, heroOf, mergeRules, readClipRules, type ClipRules } from './clip-rules';
+import { checkClip, describeRules, filterLibrary, hasRules, heroOf, mergeRules, readClipRules, requireSupportedClipRules, type ClipRules } from './clip-rules';
 import { HeroChecks, checkHeroes } from './hero-check';
 import { scoreClip } from '../scoring';
 import { detectMoments, expandOwnFootage } from './moments';
@@ -165,7 +165,7 @@ export function registerStudio(ctx: StudioContext): () => Promise<void> {
   let heroChecks: HeroChecks | undefined;
   const checks = () => {
     const file = path.join(studioDir(), 'hero-checks.json');
-    if (!heroChecks || (heroChecks as any).file !== file) heroChecks = new HeroChecks(file);
+    if (!heroChecks || heroChecks.file !== file) heroChecks = new HeroChecks(file);
     return heroChecks;
   };
   /**
@@ -173,6 +173,7 @@ export function registerStudio(ctx: StudioContext): () => Promise<void> {
    * looked at by your signed-in AI (cached), and any clip whose hero still can't be told is left out.
    */
   const allowedLibrary = async (rules: ClipRules | undefined, signal?: AbortSignal, opts: { killsChecked?: boolean } = {}): Promise<{ clips: ClipSidecar[]; heroes: Map<string, string | null>; unknown: number }> => {
+    requireSupportedClipRules(rules);
     const all = listClips(p().clips, 1000).filter((c) => fs.existsSync(c.videoFile) && (c.rating === undefined || c.rating > 2));
     if (!hasRules(rules)) return { clips: all, heroes: new Map(), unknown: 0 };
     let heroes = checks().known(all);
@@ -186,7 +187,9 @@ export function registerStudio(ctx: StudioContext): () => Promise<void> {
   const onlyIds = (ids: unknown) => (Array.isArray(ids) && ids.length ? new Set(ids.filter((x): x is string => typeof x === 'string')) : undefined);
 
   handle('studio:autoFill', async (_e, proj: unknown, seconds: number, visible?: unknown) => {
-    const project = reconcileProjectSources(sanitizeProject(proj), listClips(p().clips, 1000));
+    const saved = sanitizeProject(proj);
+    requireSupportedClipRules(saved.clipRules);
+    const project = reconcileProjectSources(saved, listClips(p().clips, 1000));
     const used = new Set(project.clips.map((c) => c.videoFile));
     const shown = onlyIds(visible);
     const pool = (await allowedLibrary(project.clipRules)).clips
@@ -331,10 +334,12 @@ export function registerStudio(ctx: StudioContext): () => Promise<void> {
   // ---------- AI ----------
   handle('studio:ai:reviseReel', async (_e, proj: unknown, request: string, assets?: unknown) => {
     const text = String(request ?? '');
-    const current = reconcileProjectSources(sanitizeProject(proj), listClips(p().clips, 1000));
+    const saved = sanitizeProject(proj);
+    const rules = mergeRules(saved.clipRules, readClipRules(text), text);
+    requireSupportedClipRules(rules);
+    const current = reconcileProjectSources(saved, listClips(p().clips, 1000));
     const extra = sanitizeAssets(assets).filter(a => fs.existsSync(a.file) && !(current.assets ?? []).some(b => b.file === a.file));
     current.assets = [...(current.assets ?? []), ...extra];
-    const rules = mergeRules(current.clipRules, readClipRules(text), text);
     current.clipRules = hasRules(rules) ? rules : undefined;
     const allowed = await allowedLibrary(current.clipRules);
     const revised = await reviseReel(ctx.ai, current, text, allowed.clips);
@@ -354,7 +359,9 @@ export function registerStudio(ctx: StudioContext): () => Promise<void> {
     return postCaption(ctx.ai, project, getFormat(project.format));
   });
   handle('studio:ai:pickClips', async (_e, proj: unknown, seconds: number, visible?: unknown) => {
-    const project = reconcileProjectSources(sanitizeProject(proj), listClips(p().clips, 1000));
+    const saved = sanitizeProject(proj);
+    requireSupportedClipRules(saved.clipRules);
+    const project = reconcileProjectSources(saved, listClips(p().clips, 1000));
     const fmt = getFormat(project.format);
     const shown = onlyIds(visible);
     const all = (await allowedLibrary(project.clipRules)).clips.filter((c) => !shown || shown.has(c.id));
@@ -368,15 +375,16 @@ export function registerStudio(ctx: StudioContext): () => Promise<void> {
   const libraryClips = () => listClips(p().clips, 1000).filter((c) => fs.existsSync(c.videoFile));
   handle('studio:ideas:quick', (_e, format: FormatId) => quickIdeas(libraryClips(), music().list(), getFormat(format)));
   handle('studio:ideas:ai', async (_e, format: FormatId, request: string, count?:number, assets?: unknown) => {
+    const text = String(request ?? '');
+    const rules = readClipRules(text);
+    requireSupportedClipRules(rules);
     const ff = await ffmpeg();
     const own = sanitizeAssets(assets).filter(a => fs.existsSync(a.file));
     // Videos added before moment detection existed get their action moments now.
     for (const a of own) if (a.kind === 'video' && a.moments === undefined && a.durationSec) a.moments = await detectMoments(ff, a.file, a.durationSec, a.hasAudio !== false);
-    const text = String(request ?? '');
-    const rules = readClipRules(text);
     const allowed = await allowedLibrary(rules);
     if (hasRules(rules) && !allowed.clips.some((c) => c.events.some((e) => e.type === 'kill')) && !own.some((a) => a.kind === 'video')) {
-      throw new Error(`None of your clips follow "${describeRules(rules)}".${rules.heroes.length && allowed.unknown ? ` ${allowed.unknown} clip${allowed.unknown === 1 ? ' has' : 's have'} no hero saved${ctx.ai ? " and your AI couldn't tell who you were playing" : '; sign in to Claude or ChatGPT so the Studio can check them'}.` : ''}`);
+      throw new Error(`None of your clips follow "${describeRules(rules)}".${rules.heroes.length && allowed.unknown ? ` ${allowed.unknown} clip${allowed.unknown === 1 ? ' has' : 's have'} no usable hero label and ${allowed.unknown === 1 ? 'was' : 'were'} skipped.` : ''}`);
     }
     return aiIdeas(ctx.ai, { clips: allowed.clips, rules: hasRules(rules) ? rules : undefined, tracks: music().list(), format: getFormat(format), request: text, count:count===1 ? 1 : 5, ffmpeg:ff, assets: own });
   });
@@ -475,13 +483,14 @@ export function registerStudio(ctx: StudioContext): () => Promise<void> {
     return { reads, names };
   };
   const finishPlan = async (project: ReelProject, request: string, signal?: AbortSignal): Promise<{ project: ReelProject; notes: string[] }> => {
+    const rules = mergeRules(project.clipRules, readClipRules(request), request);
+    requireSupportedClipRules(rules);
     const notes: string[] = [];
     const fmt = getFormat(project.format);
     const intent = readIntent(request);
     const target = intent.seconds ?? project.targetSeconds ?? 30;
     project.targetSeconds = target;
     // Rules in your words ("only Deadpool clips", "no slow-mo") are hard limits, whatever the AI picked.
-    const rules = mergeRules(project.clipRules, readClipRules(request), request);
     project.clipRules = hasRules(rules) ? rules : undefined;
     const looks = styleFromPrompt(request, project.style);
     if (looks.changes.length) {
@@ -615,7 +624,7 @@ export function registerStudio(ctx: StudioContext): () => Promise<void> {
       notes.push(`The song plays from ${at(start)} to ${at(start + length)}.`);
     }
     if (fit.seconds < target - 3) notes.push(ownOnly ? `Your footage gives about ${Math.round(fit.seconds)} s of action; add another clip for a longer reel.` : project.clipRules ? `You only have enough clips that follow your rules (${describeRules(project.clipRules)}) for about ${Math.round(fit.seconds)} s, so the reel is shorter than ${target} s. It never pads with other clips.` : `You only have enough kill clips for about ${Math.round(fit.seconds)} s right now.`);
-    if (project.clipRules?.heroes.length && allowed.unknown) notes.push(`${allowed.unknown} clip${allowed.unknown === 1 ? ' has' : 's have'} no hero saved and ${allowed.unknown === 1 ? 'was' : 'were'} skipped${ctx.ai ? ' (your AI couldn\'t tell who you were playing)' : '; sign in to Claude or ChatGPT so the Studio can check them'}.`);
+    if (project.clipRules?.heroes.length && allowed.unknown) notes.push(`${allowed.unknown} clip${allowed.unknown === 1 ? ' has' : 's have'} no usable hero label and ${allowed.unknown === 1 ? 'was' : 'were'} skipped.`);
     // "the anime clip in the middle": a clip that plays mid-song in sync with the song (the song's own video
     // when the sound came from one), with the gameplay before and after it.
     if (intent.cutaway && project.music) {
@@ -731,8 +740,9 @@ export function registerStudio(ctx: StudioContext): () => Promise<void> {
     return { project, notes };
   };
   handle('studio:ideas:apply', async (_e, idea: ReelIdea, request?: string) => {
-    const built = projectFromIdea(idea, libraryClips(), music().list());
     const rules = readClipRules(String(request ?? ''));
+    requireSupportedClipRules(rules);
+    const built = projectFromIdea(idea, libraryClips(), music().list());
     if (hasRules(rules)) built.clipRules = rules;
     const { project, notes } = await finishPlan(built, String(request ?? ''));
     return { ...store().save(project), buildNotes: notes };

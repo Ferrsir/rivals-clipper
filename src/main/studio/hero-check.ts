@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { AiClient } from '../ai-auth';
 import type { ClipSidecar } from '../../shared/types';
-import { HERO_NAMES, canonicalHero, heroOf } from './clip-rules';
+import { HERO_NAMES, exactHero, heroOf } from './clip-rules';
 
 interface Entry {
   hero: string | null;
@@ -21,27 +21,35 @@ interface Entry {
 const BATCH = 6;
 
 export class HeroChecks {
-  private data: Record<string, Entry> | undefined;
+  private data: Record<string, unknown> | undefined;
+  private legacy: Record<string, unknown> | undefined;
+  private readonly exactFile: string;
 
-  constructor(private file: string) {}
+  constructor(readonly file: string) {
+    // Separate generations: a new release must neither trust nor rewrite the old fuzzy cache.
+    this.exactFile = path.join(path.dirname(file), path.basename(file, '.json') + '-exact-v1.json');
+  }
 
-  private load(): Record<string, Entry> {
-    if (this.data) return this.data;
+  private static readObject(file: string): Record<string, unknown> {
     try {
-      const j = JSON.parse(fs.readFileSync(this.file, 'utf8'));
-      this.data = j && typeof j === 'object' ? j : {};
-    } catch {
-      this.data = {};
-    }
-    return this.data!;
+      const value: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (value && typeof value === 'object' && !Array.isArray(value))
+        return Object.assign(Object.create(null), value);
+    } catch { /* An absent/unreadable cache tells us nothing. */ }
+    return Object.create(null);
+  }
+
+  private load(): Record<string, unknown> {
+    if (!this.data) this.data = HeroChecks.readObject(this.exactFile);
+    return this.data;
   }
 
   private save(): void {
     try {
-      fs.mkdirSync(path.dirname(this.file), { recursive: true });
-      const tmp = `${this.file}.tmp`;
+      fs.mkdirSync(path.dirname(this.exactFile), { recursive: true });
+      const tmp = `${this.exactFile}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify(this.data ?? {}));
-      fs.renameSync(tmp, this.file);
+      fs.renameSync(tmp, this.exactFile);
     } catch {
       // A cache that can't be written just means asking again next time.
     }
@@ -50,16 +58,23 @@ export class HeroChecks {
   /** Clip id -> hero (or null when the AI couldn't tell), for clips checked before. */
   known(clips: ClipSidecar[]): Map<string, string | null> {
     const d = this.load();
+    const old = this.legacy ??= HeroChecks.readObject(this.file);
     const out = new Map<string, string | null>();
     for (const c of clips) {
-      const e = d[c.id];
-      if (e && e.durationMs === c.durationMs) out.set(c.id, e.hero);
+      const e = d[c.id] as Partial<Entry> | undefined;
+      if (Object.hasOwn(d, c.id)) {
+        out.set(c.id, e?.durationMs === c.durationMs ? exactHero(e.hero) ?? null : null);
+        continue;
+      }
+      // A known ID is not new input. Even a stale or malformed old entry must not silently
+      // queue its frames again merely because the cache policy changed.
+      if (Object.hasOwn(old, c.id)) out.set(c.id, null);
     }
     return out;
   }
 
   set(c: ClipSidecar, hero: string | null): void {
-    this.load()[c.id] = { hero, durationMs: c.durationMs, at: Date.now() };
+    this.load()[c.id] = { hero: exactHero(hero) ?? null, durationMs: c.durationMs, at: Date.now() };
   }
 
   flush(): void {
@@ -100,8 +115,7 @@ export function parseHeroes(json: unknown, count: number): Array<string | null> 
   const arr: unknown[] = Array.isArray(json) ? json : Array.isArray((json as any)?.heroes) ? (json as any).heroes : [];
   return Array.from({ length: count }, (_, i) => {
     const v = arr[i];
-    const name = typeof v === 'string' ? canonicalHero(v) : undefined;
-    return name && HERO_NAMES.includes(name) ? name : null;
+    return exactHero(v) ?? null;
   });
 }
 

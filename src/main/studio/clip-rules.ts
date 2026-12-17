@@ -128,6 +128,14 @@ export function canonicalHero(name: string | undefined | null): string | undefin
   return best?.name;
 }
 
+// Evidence may vary in case or typography, not in the words of the roster title.
+const exactTitleKey = (s: string) => s.normalize('NFC').trim().toLowerCase()
+  .replace(/[’]/g, "'").replace(/[‐‑]/g, '-').replace(/[  ]+/g, ' ');
+const EXACT_TITLES = new Map(HEROES.map(([name]) => [exactTitleKey(name), name]));
+export function exactHero(name: unknown): string | undefined {
+  return typeof name === 'string' ? EXACT_TITLES.get(exactTitleKey(name)) : undefined;
+}
+
 export const HERO_NAMES = [...new Set(HEROES.map((h) => h[0]))];
 
 /**
@@ -135,24 +143,61 @@ export const HERO_NAMES = [...new Set(HEROES.map((h) => h[0]))];
  * the AI tagger's look at the HUD, then an earlier hero check by the Studio.
  */
 export function heroOf(c: Pick<ClipSidecar, 'hero' | 'events'> & Partial<Pick<ClipSidecar, 'ai' | 'id'>>, checked?: Map<string, string | null>): string | undefined {
-  const direct = canonicalHero(c.hero);
+  const direct = exactHero(c.hero);
   if (direct) return direct;
   const votes = new Map<string, number>();
   for (const e of c.events ?? []) {
-    const h = canonicalHero(e.myHero);
+    const h = exactHero(e.myHero);
     if (h) votes.set(h, (votes.get(h) ?? 0) + 1);
   }
-  const top = [...votes.entries()].sort((a, b) => b[1] - a[1])[0];
-  if (top) return top[0];
-  const ai = canonicalHero(c.ai?.hero);
+  const [top, runnerUp] = [...votes.entries()].sort((a, b) => b[1] - a[1]);
+  if (top && (!runnerUp || top[1] > runnerUp[1])) return top[0];
+  const ai = exactHero(c.ai?.hero);
   if (ai) return ai;
   const seen = c.id ? checked?.get(c.id) : undefined;
-  return canonicalHero(seen ?? undefined);
+  return exactHero(seen);
 }
 
 export const NO_RULES: ClipRules = { heroes: [], notHeroes: [] };
 
 export const hasRules = (r: ClipRules | undefined): r is ClipRules => !!r && (r.heroes.length > 0 || r.notHeroes.length > 0 || !!r.minKills || !!r.needTags?.length || !!r.bots);
+
+const CONFIRMED_WIPES_UNAVAILABLE = 'Studio can’t verify team wipes in this version. Try “multikills only” or choose clips yourself.';
+
+export function requireSupportedClipRules(rules?: ClipRules): void {
+  if (rules?.needTags?.includes('team-wipe')) throw new Error(CONFIRMED_WIPES_UNAVAILABLE);
+}
+
+/** Recognize only qualifiers near the wipe phrase, not an unrelated "only" elsewhere. */
+function wipeDirective(text: string): 'require' | 'lift' | undefined {
+  const clauses = norm(text).replace(/[‐‑–—]/g, '-').split(/[,.!?;\n]+/);
+  let mode: 'require' | 'lift' | undefined;
+  for (const clause of clauses) {
+    for (const match of clause.matchAll(/\b(?:team[\s-]*wipes?|wipes?)\b/g)) {
+      const at = match.index!;
+      const before = clause.slice(0, at);
+      const after = clause.slice(at + match[0].length);
+      const teamPhrase = match[0].startsWith('team');
+      // Standalone "wipe" is shorthand only in a clip-selection phrase; ordinary editing
+      // directions such as "only wipe the top of the screen" do not request a team wipe.
+      if (!teamPhrase && !/^\s*(?:(?:clips?|footage|highlights?|plays?)(?:\s+|$))?(?:only\s*)?$/.test(after)) continue;
+      // Title/overlay text is not a constraint on capture or clip selection.
+      if (/\b(?:title|caption|overlay|text|call it|name it|label it)(?:\s+(?:it|as|a|the|to|say|saying|should|read))?\s*[:'“”"]*\s*$/i.test(before)) continue;
+      if (/\b(?:no|not|not just|not only|not (?:use|include|pick|show|want)|without|skip|exclude|omit|avoid|remove|drop|instead of|rather than|don't (?:use|include|pick|show|want))(?:\s+(?:a|an|any|the|verified|confirmed|real|actual|full|whole|entire))*[-\s]*$/.test(before) ||
+          /\b(?:anything|everything)\s+but\s*$/.test(before)) {
+        mode = 'lift';
+        continue;
+      }
+      const chosen = /\b(?:only|just|nothing but|use|include|find|choose|keep|pick|show)\s+(?:(?:include|use|find|choose|keep|pick|show|me|a|an|any|some|the|confirmed|verified|real|actual|full|whole|entire)[-\s]+)*$/.test(before);
+      const namedEdit = teamPhrase && /^\s+(?:clips?|footage|highlights?|plays?|montage|reels?|edits?|compilations?)\b/.test(after);
+      const chosenList = /\b(?:only|just)\s+(?:doubles?|triples?|quads?|pentas?|hexas?|multikills?)\s+(?:and|or)\s+(?:(?:confirmed|verified|real|actual|full|whole|entire)[-\s]+)*$/.test(before);
+      const suffixOnly = /^\s*(?:(?:clips?|footage|highlights?|plays?)\s+)?only\b/.test(after);
+      const requestFor = /\b(?:montage|reel|edit|compilation)\s+(?:of|from|with)\s+(?:the\s+)?(?:(?:confirmed|verified|real|actual|full|whole|entire)[-\s]+)*$/.test(before);
+      if (chosen || namedEdit || chosenList || suffixOnly || requestFor) mode = 'require';
+    }
+  }
+  return mode;
+}
 
 const PICTURE_WORD = /^(icon|picture|pic|image|photo|logo|sticker|emoji|png|face|pfp)$/;
 
@@ -227,7 +272,7 @@ export function readClipRules(text: string | undefined): ClipRules {
   }
   // "include bot games", "vs ai is fine": games against AI bots are left out unless you ask for them.
   if (/\b(include|with|allow|use|keep|fine|ok|okay)\b[^.]{0,20}\b(bots?|bot games?|vs\.? ?ai|ai games?|against (?:the )?ai)\b|\b(bots?|bot games?|vs\.? ?ai)\b[^.]{0,12}\b(fine|ok|okay|allowed|too)\b/.test(t)) rules.bots = true;
-  if (/\bteam ?wipes?\b|\bwipes? only\b|\bonly wipes?\b/.test(t) && /\b(only|just)\b/.test(t)) rules.needTags = ['team-wipe'];
+  if (wipeDirective(text ?? '') === 'require') rules.needTags = ['team-wipe'];
   return rules;
 }
 
@@ -240,7 +285,7 @@ export function mergeRules(saved: ClipRules | undefined, next: ClipRules, text: 
     heroes: next.heroes.length ? next.heroes : lift ? [] : base.heroes.filter((h) => !next.notHeroes.includes(h)),
     notHeroes: [...new Set([...(lift ? [] : base.notHeroes.filter((h) => !next.heroes.includes(h))), ...next.notHeroes])],
     minKills: next.minKills ?? base.minKills,
-    needTags: next.needTags ?? base.needTags,
+    needTags: next.needTags ?? (wipeDirective(text) === 'lift' ? base.needTags?.filter(t => t !== 'team-wipe') : base.needTags),
     ...(next.bots ?? base.bots ? { bots: true } : {}),
   };
 }
@@ -253,7 +298,7 @@ export interface RuleCheck {
 
 /** Does this clip follow the rules? A clip whose hero can't be told never passes a hero rule. */
 export function checkClip(rules: ClipRules, c: { hero?: string; kills: number; tags: string[]; streak?: { kills: number } }): RuleCheck {
-  const hero = canonicalHero(c.hero);
+  const hero = exactHero(c.hero);
   if (rules.heroes.length) {
     if (!hero) return { ok: false, reason: 'unknown-hero' };
     if (!rules.heroes.includes(hero)) return { ok: false, reason: 'hero' };
@@ -261,6 +306,9 @@ export function checkClip(rules: ClipRules, c: { hero?: string; kills: number; t
   if (hero && rules.notHeroes.includes(hero)) return { ok: false, reason: 'hero' };
   // A multi-kill split across two clips counts as the whole streak (streaks.ts joins them back up).
   if (rules.minKills && Math.max(c.kills, c.streak?.kills ?? 0) < rules.minKills) return { ok: false, reason: 'kills' };
+  // No shipping detector supplies verified wipe evidence. Older catalogue tags and project metadata
+  // may keep their visible history, but cannot satisfy a request for confirmed wipes.
+  if (rules.needTags?.includes('team-wipe')) return { ok: false, reason: 'tag' };
   if (rules.needTags?.length && !rules.needTags.some((t) => c.tags.includes(t))) return { ok: false, reason: 'tag' };
   return { ok: true };
 }
@@ -283,7 +331,7 @@ export function describeRules(r: ClipRules): string {
   if (r.notHeroes.length) parts.push(`no ${list(r.notHeroes, 'or')} clips`);
   if (r.minKills) parts.push(`at least ${r.minKills} kills in every clip or streak`);
   if (r.bots) parts.push('bot games allowed');
-  if (r.needTags?.includes('team-wipe')) parts.push('team wipes only');
+  if (r.needTags?.includes('team-wipe')) parts.push('confirmed team wipes only (not verifiable in this build)');
   return parts.join(', ');
 }
 

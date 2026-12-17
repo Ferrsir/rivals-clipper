@@ -34,11 +34,13 @@ def setup_fixtures(root):
         path = root / f"clip-{i:03}.mp4"
         os.link(media, path)
         os.link(cover, root / f"clip-{i:03}.cover.jpg")
+        hits = i % 5
+        rule = {"kills":10*hits, "survived":5} if hits else {}
         data = dict(version=1, id=str(i), videoFile=str(path), createdAt=when, startTimeEpoch=when,
                     durationMs=1000, trigger="auto", match={"map":f"Arena {i:03}"}, events=[
-                        {"type":"kill","at":when+100} for _ in range(i%5)],
+                        {"type":"kill","at":when+100} for _ in range(hits)],
                     hero=hero, tags=["manual-review"], video={"width":320,"height":180,"fps":12},
-                    audioTracks=[{"index":0,"label":"game"}], score=i%35, rating=i%6)
+                    audioTracks=[{"index":0,"label":"game"}], score=sum(rule.values()), scoreBreakdown=rule, rating=i%6)
         (root / f"clip-{i:03}.json").write_text(json.dumps(data))
 
 def run(root):
@@ -101,11 +103,18 @@ window.clipper = {
                 expect(r).to_have_text(f"Showing {a}–{b} of {n} matching clip"+("s" if n!=1 else ""))
                 expect(cards).to_have_count(b-a+1)
             shows(1,24,201); assert captured[-1]["limit"]==24 and captured[-1]["offset"]==0
+            def stats(clips, hits, hero, score):
+                for field, value in zip(("Clips", "Kills", "Hero", "Best"), (clips, hits, hero, score)):
+                    expect(page.locator("#stat"+field)).to_have_text(value)
+            stats("201","400","Tie (3)","45")
+            expect(page.locator("#statKillsDetail")).to_have_text("Unverified clip data")
+            expect(page.locator("#statHero")).to_have_attribute("title","Luna Snow, Magik, Storm")
             screenshot(page,"library-first-page.png")
             nextp=page.locator("#nextClipPage"); prev=page.locator("#prevClipPage")
             expect(prev).to_be_disabled(); nextp.focus(); nextp.press("Enter"); shows(25,48,201)
             expect(cards.first.locator(".map")).to_have_text("Arena 176")
             page.locator("#lastClipPage").click(); shows(193,201,201); expect(nextp).to_be_disabled()
+            stats("201","400","Tie (3)","45")
             expect(cards.last.locator(".map")).to_have_text("Arena 000"); expect(prev).to_be_focused()
             cards.last.locator(".watch").click(); expect(page.locator("#clipPlayer")).to_be_visible()
             expect(page.locator("#clipPlaybackStatus")).to_contain_text("Recorded duration: 1.0")
@@ -120,12 +129,17 @@ window.clipper = {
                 if i<8: nextp.click()
             assert len(names)==len(set(names))==201
             q.fill("Magik"); shows(1,24,67); nextp.click(); shows(25,48,67)
+            expect(page.locator("#statClipsDetail")).to_have_text("201 in library")
+            stats("67","133","Magik","45")
             page.locator("#sort").select_option("score"); shows(1,24,67)
+            stats("67","133","Magik","45")
             score=[int(x) for x in cards.locator(".score b").all_text_contents()]
             assert score==sorted(score,reverse=True)
             q.fill("Arena 001"); shows(1,1,1); expect(page.locator("#pageControls")).to_be_hidden()
             q.fill("not-a-fixture"); expect(page.locator("#emptyText")).to_have_text("No clips match these filters.")
             expect(pager).to_be_hidden()
+            stats("0","–","–","–")
+            expect(page.locator("#statBestDetail")).to_have_text("Not scored")
             # A previous IPC response must not replace a newer search when it finally arrives.
             page.evaluate("window.testHold='Storm'"); q.fill("Storm")
             expect(page.locator("html")).to_have_attribute("data-test-gate","Storm")
@@ -134,6 +148,7 @@ window.clipper = {
             page.locator("#clearFilters").click(); shows(1,24,201)
             page.evaluate("window.testFail=true"); nextp.click()
             expect(page.locator("#retryLibrary")).to_be_visible(); expect(cards).to_have_count(0)
+            stats("–","–","–","–")
             page.locator("#retryLibrary").click(); shows(25,48,201)
             page.locator("#lastClipPage").click(); shows(193,201,201)
             # Remove nine synthetic sidecars so the current page no longer exists.
@@ -165,17 +180,19 @@ window.clipper = {
             page.evaluate("async()=>{window.testReleaseFacets();await window.testOldRefresh;}")
             expect(q).to_have_value("Arena 009")
             expect(page.locator("#count")).to_have_text("1 of 190")
-            expect(page.locator("#statClips")).to_have_text("190")
+            expect(page.locator("#statClips")).to_have_text("1")
+            expect(page.locator("#statClipsDetail")).to_have_text("190 in library")
             expect(page.locator("#tagChips .chip")).to_have_text("manual-review 190")
             # A rejected optional facets refresh cannot leave old data on the screen.
             (root/"clip-009.json").unlink()
             page.evaluate("window.testFailFacets=true; testChange({id:'read-error'})")
             expect(page.locator("#emptyText")).to_have_text("No clips match these filters.")
             expect(page.locator("#count")).to_have_text("0 of 189")
-            expect(page.locator("#statClips")).to_have_text("189")
+            expect(page.locator("#statClips")).to_have_text("0")
+            expect(page.locator("#statClipsDetail")).to_have_text("189 in library")
             assert not errors, errors
             assert not external, external
-            print(f"PASS: Chromium {browser.version}, 201 unique clips across 9 pages, newest and sorted/filter resets, navigation by keyboard, old clip playback, stale IPC ignored, deletion fallback, retry, compact layout, filtered and unfiltered totals after external deletion, stale facets across UI Delete, failed facets recovery, zero external requests.")
+            print(f"PASS: Chromium {browser.version}, 201 unique clips across 9 pages, newest and sorted/filter resets, navigation by keyboard, old clip playback, stale IPC ignored, deletion fallback, retry, compact layout, filtered and unfiltered totals after external deletion, stale facets across UI Delete, failed facets recovery, same-scope summaries across pages/filters, tie and no-data display, zero external requests.")
             print("Queries:",len(captured),"Max items requested:",max(x['limit'] for x in captured))
 
 if __name__=="__main__":

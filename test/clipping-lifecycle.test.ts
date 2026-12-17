@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { AiTagConsent } from '../src/main/ai-tag-consent';
 import ts from 'typescript';
 import { StreakTracker } from '../src/main/streak';
-import { FinalHitGate, requiredReplaySeconds, DETECTION_SLACK_MS } from '../src/main/highlight-rule';
+import { FinalHitGate, isVerifiedFinalHit, requiredReplaySeconds, DETECTION_SLACK_MS } from '../src/main/highlight-rule';
 import { DEFAULT_SETTINGS } from '../src/main/settings';
 import { MatchState, isPracticeMode, parseMaybeJson } from '../src/main/match-state';
 
@@ -38,7 +38,7 @@ function harness() {
     lateBy: (at: number, n: number) => Math.max(0, n - at), clipFileName: () => `clip-${now}`,
     setTimeout: (fn: () => void, ms: number) => { const t = { fn, due: now + ms, cancelled: false }; timers.push(t); return t; },
     clearTimeout: (t: typeof timers[number]) => { t.cancelled = true; },
-    FinalHitGate, requiredReplaySeconds, DETECTION_SLACK_MS, isPracticeMode, parseMaybeJson, log: { write() {} }, status() {}, writeSidecar: (c: any) => { saved.push(c); return { ...c, score: 0 }; },
+    FinalHitGate, isVerifiedFinalHit, requiredReplaySeconds, DETECTION_SLACK_MS, isPracticeMode, parseMaybeJson, log: { write() {} }, status() {}, writeSidecar: (c: any) => { saved.push(c); return { ...c, score: 0 }; },
     app: { getPath: (key: string) => { assert.equal(key, 'userData'); return profile; } }, AiTagConsent, AbortController,
     matchClips: [], pushClip() {}, tagger: { enqueue: (file: string) => taggingQueue.push(file), kick() {} }, updater: { idle() {} }, inMatch: false,
     lastDeathAt: -Infinity, hudGoneAt: undefined, engine: 'overwolf',
@@ -168,10 +168,11 @@ test('Overwolf: a roster with nobody marked as you is spectating', () => {
   assert.equal(s.notPlaying(1000), undefined);
 });
 
-test('a misread hero name is stored as the real hero, and junk keeps the last good one', () => {
+test('a misread hero is unknown rather than guessed, and junk keeps independently known evidence', () => {
   const s = new MatchState();
   s.onInfoUpdate('game_info', 'local_hero', 'CBSBEADPOOL', 0);
-  assert.equal(s.myHero, 'Deadpool');
+  assert.equal(s.myHero, undefined);
+  s.onInfoUpdate('game_info', 'local_hero', 'Deadpool', 0);
   s.onInfoUpdate('game_info', 'local_hero', 'R CAA', 0);
   assert.equal(s.myHero, 'Deadpool');
 });
@@ -257,7 +258,13 @@ test('a match bar lost long before the kills does not shorten the clip', async (
 });
 
 
+const proof = (rowId: number) => ({ source: 'local-hud-kill-feed', rowId, victim: 'FixtureFoe' });
+
 function filtered(h: ReturnType<typeof harness>, n = 3) {
+  h.ctx.engine = 'local';
+  const candidateKill = h.ctx.handleKill;
+  h.ctx.handleKill = (at: number, total?: number, evidence = total === undefined ? undefined : proof(total)) =>
+    candidateKill(at, total, evidence);
   h.ctx.settings.limitAutoClips = true;
   h.ctx.settings.minimumFinalHits = n;
   h.ctx.settings.chainSeconds = 5;
@@ -265,27 +272,27 @@ function filtered(h: ReturnType<typeof harness>, n = 3) {
 
 test('opt-in: wait for three distinct final-hit events, include the entire pre-roll, and extend for a fourth', async () => {
   const h = harness(); filtered(h);
-  h.ctx.onGameEvent('screen','kill',4,100000);
-  h.advance(100500); h.ctx.onGameEvent('screen','kill',4,100500); // same source counter
+  h.ctx.onGameEvent('screen','kill',4,100000,proof(4));
+  h.advance(100500); h.ctx.onGameEvent('screen','kill',4,100500,proof(4)); // same source counter
   h.ctx.onGameEvent('screen', 'assist', {}, 100600);
   h.ctx.onGameEvent('screen', 'streak', 5, 100700); // cumulative announcement is not a final hit
-  h.advance(104000); h.ctx.onGameEvent('screen','kill',6,104000); // do not infer number 5
+  h.advance(104000); h.ctx.onGameEvent('screen','kill',6,104000,proof(6)); // do not infer number 5
   assert.equal(h.starts.length,0);
-  h.advance(108000); h.ctx.onGameEvent('screen','kill',8,108000);
+  h.advance(108000); h.ctx.onGameEvent('screen','kill',8,108000,proof(8));
   assert.equal(h.starts.length,1);
   assert.equal(h.starts[0].past,12000 + 8000); // configured test tracker pre-roll plus first-to-last span
   assert.deepEqual(Array.from(h.ctx.pending.events,(e:any)=>e.total),[4,6,8]);
-  h.advance(112000); h.ctx.onGameEvent('screen','kill',9,112000);
+  h.advance(112000); h.ctx.onGameEvent('screen','kill',9,112000,proof(9));
   assert.equal(h.starts.length,1);
   assert.deepEqual(Array.from(h.ctx.pending.events,(e:any)=>e.total),[4,6,8,9]);
 });
 
 test('assists and streak banners cannot bridge two unrelated final hits; a manual save is not gated', () => {
   const h = harness(); filtered(h,2);
-  h.ctx.onGameEvent('gep','kill',1,100000);
+  h.ctx.onGameEvent('screen','kill',1,100000,proof(1));
   h.advance(104000); h.ctx.onGameEvent('gep','assist',{},104000);
   h.ctx.onGameEvent('gep','streak',2,104000);
-  h.advance(106000); h.ctx.onGameEvent('gep','kill',2,106000);
+  h.advance(106000); h.ctx.onGameEvent('screen','kill',2,106000,proof(2));
   assert.equal(h.starts.length,0);
   h.ctx.handleManualClip();
   assert.equal(h.starts.length,1);
@@ -295,13 +302,13 @@ test('assists and streak banners cannot bridge two unrelated final hits; a manua
 test('round, death, match start/end, and confirmed HUD breaks cannot carry hits to the next fight', () => {
   for (const barrier of ['round_start','death','match_start','match_end','hud']) {
     const h = harness(); filtered(h,2); h.ctx.settings.chainSeconds = 15;
-    h.ctx.onGameEvent('screen','kill',1,100000);
+    h.ctx.onGameEvent('screen','kill',1,100000,proof(1));
     h.advance(101000);
     if (barrier === 'hud') {
       h.ctx.onGameEvent('screen','hud',false,101000);
       h.advance(106000); h.ctx.onGameEvent('screen','hud',true,106000);
     } else h.ctx.onGameEvent('screen',barrier,{},101000);
-    h.advance(106500); h.ctx.onGameEvent('screen','kill',2,106500);
+    h.advance(106500); h.ctx.onGameEvent('screen','kill',2,106500,proof(2));
     assert.equal(h.starts.length,0,barrier);
   }
 });
@@ -317,6 +324,21 @@ test('when enabled, settings do not change manual pre-roll, Practice Range exclu
   assert.equal(g.starts.length,0);
 });
 
+test('the main handler ignores legacy totals, even with nearby synthesized rows', () => {
+  // Use the real handler without the fixture-only proof default.
+  const g = harness(); g.ctx.settings.limitAutoClips = true; g.ctx.settings.minimumFinalHits = 2;
+  g.ctx.engine = 'local';
+  for (const [ms,n] of [[3210,9],[4646,10],[6283,11]]) {
+    const at = 100000 + ms; g.advance(at);
+    g.ctx.onGameEvent('screen','kill_feed',{attacker:'Owner',victim:'FixtureFoe'},at);
+    g.ctx.onGameEvent('screen','kill',n,at);
+  }
+  assert.equal(g.starts.length,0);
+  g.ctx.onGameEvent('external','kill',12,106283,proof(4));
+  g.ctx.onGameEvent('external','kill',13,106283,proof(5));
+  assert.equal(g.starts.length,0);
+});
+
 test('qualified filtered clip respects a manual request while it is recording', () => {
   const h = harness(); filtered(h,2);
   h.ctx.handleKill(100000,1); h.ctx.handleKill(100100,2);
@@ -329,6 +351,7 @@ test('qualified filtered clip respects a manual request while it is recording', 
 test('save-time gate rechecks the real footage bounds and never recycles other files', async () => {
   for (const [count, expected] of [[2,0],[1,1]] as const) {
     const h = harness(); filtered(h,2); const moved:string[]=[];
+    h.ctx.engine = 'overwolf'; // recorder behavior only; proofs are injected at the handler.
     h.ctx.isClipFile = () => true;
     h.ctx.shell = {trashItem: async(f:string)=>{moved.push(f);}};
     h.ctx.sendIfOpen = ()=>{}; h.ctx.win = {};
@@ -406,7 +429,7 @@ test('a qualifying but truncated video scores, displays and tags only events in 
 });
 
 test('filtered Overwolf handoff waits for the prior callback; elapsed delay is included in the new replay', async()=>{
-  const h=harness();filtered(h,2);
+  const h=harness();filtered(h,2); h.ctx.engine = 'overwolf';
   const captures:Array<{past:number;cb:(v:any)=>void}>=[];
   const rec=h.ctx.recorder;
   rec.clipInProgress=false; rec.startClip=async(_f:string,past:number,cb:(v:any)=>void)=>{
@@ -424,7 +447,7 @@ test('filtered Overwolf handoff waits for the prior callback; elapsed delay is i
 });
 
 test('a stuck previous replay yields an explicit bounded failure and clears pending; no phantom starts',async()=>{
-  const h=harness();filtered(h,2);
+  const h=harness();filtered(h,2); h.ctx.engine = 'overwolf';
   h.ctx.recorder.clipInProgress=true;const msgs:string[]=[];h.ctx.status=(m:string)=>msgs.push(m);
   h.ctx.handleKill(100000,1);h.advance(101000);h.ctx.handleKill(101000,2);
   assert.equal(h.ctx.pending.waitingForRecorder,true);

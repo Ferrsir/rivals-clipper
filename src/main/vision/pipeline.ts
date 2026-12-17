@@ -1,5 +1,5 @@
 import { PortraitBook, portraitError } from './portrait';
-import { canonicalHero } from '../studio/clip-rules';
+import { exactHero } from '../studio/clip-rules';
 import { viewFor } from './image';
 // Runs the screen detector: HUD frames from ffmpeg (live screen or a recorded video) go through the
 // analyzer, text recognition and fusion, and out come GEP-style events. The live app and the test
@@ -153,10 +153,10 @@ export class DetectionPipeline {
     // The hero's name read from the screen: learn the portrait from a clean read, and let a known
     // portrait outrank the text (text reads come out as "CBSBEADPOOL" or "ELSA BLOODS ZED E").
     const textSink: EventSink = {
-      gameEvent: (key, value, at) => sink.gameEvent(key, value, at),
+      gameEvent: (key, value, at, finalHit) => sink.gameEvent(key, value, at, finalHit),
       infoUpdate: (feature, key, value) => {
         if (key !== 'local_hero') return sink.infoUpdate(feature, key, value);
-        const hero = typeof value === 'string' ? canonicalHero(value) : undefined;
+        const hero = exactHero(value);
         if (!hero) return;
         if (this.steadyPortrait && cleanRead(String(value), hero) && this.portraits.learn(hero, this.steadyPortrait)) {
           this.o.onPortraitsLearned?.(this.portraits.export());

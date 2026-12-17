@@ -1985,6 +1985,6 @@ function rulesText(r) {
   if (r.heroes?.length) parts.push(`only ${r.heroes.join(' / ')}`);
   if (r.notHeroes?.length) parts.push(`no ${r.notHeroes.join(' / ')}`);
   if (r.minKills) parts.push(`${r.minKills}+ kills`);
-  if (r.needTags?.includes('team-wipe')) parts.push('team wipes');
+  if (r.needTags?.includes('team-wipe')) parts.push('confirmed team wipes (not available yet)');
   return parts.join(', ');
 }
