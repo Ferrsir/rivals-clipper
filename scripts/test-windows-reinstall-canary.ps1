@@ -165,7 +165,7 @@ try {
   & $exe $harness $asar $library $install $download $full $higherSha
   if ($LASTEXITCODE -ne 0) { throw 'Installed v0.5.1 upgrade fixture failed.' }
 } finally { Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue }
-$deadline = (Get-Date).AddMinutes(3)
+$deadline = (Get-Date).AddSeconds(70)
 do {
   Start-Sleep -Seconds 2
   try {
@@ -173,11 +173,27 @@ do {
         ((Get-FileHash -Algorithm SHA256 -LiteralPath $asar).Hash -notin @($oldAsar,$newAsar))
   } catch { $ready = $false }
 } until ($ready -or (Get-Date) -gt $deadline)
-if (!$ready) { throw 'Native updater did not replace the official ASAR on time.' }
+$directOnly = !$ready
+if ($directOnly) {
+  # A real update did not establish its expected destination. Preserve this as a red
+  # release gate, even if separately installing the exact same bytes to /D succeeds.
+  Write-Output 'RC_NATIVE_PATH_UNPROVEN installed archive did not change after verified updater dispatch.'
+  $staged = Join-Path $download 'RivalsClipper-Setup-0.5.2.exe'
+  $active = @(Get-CimInstance Win32_Process -Filter "Name='RivalsClipper-Setup-0.5.2.exe'" |
+    Where-Object { $_.ExecutablePath -eq $staged })
+  if ($active.Count -gt 0) { throw 'Automatic installer is still running; did not start a parallel installer.' }
+  Assert-Bytes $staged (Get-Item -LiteralPath $full).Length $higherSha
+  Write-Output 'Separately testing the same updater-verified executable at the explicit disposable install path.'
+  Install-Canary $staged
+}
 Run-Probe $true '0.5.2'
 foreach ($f in $files) {
   if ((Get-FileHash -Algorithm SHA256 -LiteralPath $f).Hash -ne $before[$f]) { throw 'Higher-version upgrade did not preserve synthetic local data.' }
 }
 & $ffmpeg -nostdin -v error -i $clipFile -map 0:v:0 -map 0:a:0 -f null NUL
 if ($LASTEXITCODE -ne 0) { throw 'Synthetic video or tone would not decode after upgrade.' }
+if ($directOnly) {
+  Write-Output 'RC_EXPLICIT_HIGHER_INSTALL_PASS official 0.5.1 -> scratch 0.5.2, same checksum-verified installer invoked with explicit /D; media/configuration intact and AI tagging still off.'
+  throw 'Native automatic destination/relaunch remains unverified; explicit upgrade smoke passed.'
+}
 Write-Output "RC_HIGHER_CANARY_PASS official 0.5.1 -> scratch 0.5.2, via installed updater with loopback fixture; temporary installer SHA-256 $higherSha; synthetic media/configuration intact and AI tagging still off. No public latest feed, signing, GUI restart, or public release exercised."
