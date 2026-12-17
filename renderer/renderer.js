@@ -387,17 +387,20 @@ async function saveForm() {
   }
 }
 
-$('save').addEventListener('click', async () => {
-  await saveForm();
-  $('save').textContent = 'Saved';
-  setTimeout(() => ($('save').textContent = 'Save settings'), 1200);
-});
-$('saveDetection').addEventListener('click', async () => {
-  await saveForm();
-  $('saveDetection').textContent = 'Saved';
-  setTimeout(() => ($('saveDetection').textContent = 'Save settings'), 1200);
-  renderStatus(await clipper.status());
-});
+async function saveSettingsWithFeedback(button) {
+  button.disabled = true;
+  const feedback = $('settingsSaveStatus');
+  button.insertAdjacentElement('afterend', feedback);
+  feedback.textContent = 'Saving settings…';
+  try {
+    await saveForm();
+    feedback.textContent = 'Settings saved.';
+  } catch {
+    feedback.textContent = 'Settings could not be saved. Check the library folder is writable and try again.';
+  } finally { button.disabled = false; }
+}
+$('save').addEventListener('click', () => saveSettingsWithFeedback($('save')));
+$('saveDetection').addEventListener('click', () => saveSettingsWithFeedback($('saveDetection')));
 $('pickFolder').addEventListener('click', async () => {
   const p = await clipper.pickFolder();
   if (p) $('rootFolder').value = p;
@@ -462,8 +465,14 @@ function showTab(name) {
   $('pageTitle').textContent = title;
   $('pageSub').textContent = sub;
   document.body.dataset.tab = name;
-  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
+  document.querySelectorAll('.tab').forEach((t) => {
+    const active = t.dataset.tab === name;
+    t.classList.toggle('active', active);
+    if (active) t.setAttribute('aria-current', 'page');
+    else t.removeAttribute('aria-current');
+  });
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('hidden', v.id !== `tab-${name}`));
+  $('pageTitle').focus();
   if (name === 'studio' && !studioMounted) {
     studioMounted = true;
     // The Studio is a separate ES module (renderer/studio/index.js) that owns #studio-root.
@@ -473,6 +482,8 @@ function showTab(name) {
   }
 }
 document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => showTab(t.dataset.tab)));
+
+$('setupRecording').addEventListener('click', () => showTab('settings'));
 
 // ---------- sign-in ----------
 const LABEL = { claude: 'Claude', codex: 'ChatGPT' };
@@ -570,21 +581,30 @@ $('tagAuto').addEventListener('click', async () => {
 function enterApp() {
   $('signin').classList.add('hidden');
   $('app').classList.remove('hidden');
+  $('pageTitle').focus();
 }
 
 $('skipSignin').addEventListener('click', async () => {
   await clipper.ai.use('none');
   enterApp();
-  await refreshAi();
+  void refreshAi().catch(showSigninError);
 });
+
+function showSigninError() {
+  $('signinStatus').textContent = 'AI status is unavailable. You can continue locally or try the account controls again in Settings.';
+  $('signinStatus').classList.remove('hidden');
+}
 
 // ---------- boot ----------
 (async () => {
   buildAccountList();
-  const s = await refreshAi();
-  const signedIn = s.provider !== 'none' && s[s.provider]?.loggedIn;
-  if (s.onboarded && (signedIn || s.provider === 'none')) enterApp();
-  else $('signin').classList.remove('hidden');
+  // A missing provider helper must not block access to local clips.
+  let s;
+  try { s = await refreshAi(); }
+  catch { showSigninError(); }
+  const signedIn = s && s.provider !== 'none' && s[s.provider]?.loggedIn;
+  if (s?.onboarded && (signedIn || s.provider === 'none')) enterApp();
+  else { $('signin').classList.remove('hidden'); $('welcomeTitle').focus(); }
 
   renderStatus(await clipper.status());
   // Keep the kill-detection numbers fresh while Settings is open.

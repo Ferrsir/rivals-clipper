@@ -334,3 +334,13 @@ body[data-tab="studio"] .page-title p { display: none; }
 .capture-rules label:has(input:disabled), .capture-rules label:has(select:disabled) { color: var(--muted); cursor: default; }
 .capture-rules input:disabled, .capture-rules select:disabled { opacity: .55; cursor: default; }
 .capture-rules small[hidden] { display: none; }
+
+/* Setup remains reachable by keyboard and readable at desktop zoom. */
+.getting-started { margin-bottom: 18px; }
+summary { cursor: pointer; }
+summary:focus-visible, [tabindex="-1"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.getting-started ol { padding-left: 22px; }
+.getting-started li + li { margin-top: 6px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

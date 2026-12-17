@@ -6,6 +6,8 @@ The app runs on standard Electron with its own screen detector, GPU replay buffe
 
 **No Overwolf? Local mode.** When Overwolf's packages can't load (an unsigned build, or you'd rather not use it), the app finds kills by watching the screen (KO list, kill feed, streak banners, match bar) and records with your graphics card (NVENC on GeForce, AMF on AMD), with game audio and mic on separate tracks as usual. Screen capture only: it never touches the game. See [docs/local-mode.md](docs/local-mode.md) for how it works and where it falls short of Overwolf.
 
+For the review candidate’s exact lineage, validation limits and hardware/distribution gates, see [release lineage](docs/release/2026-12-17-lineage.md) and [acceptance checklist](docs/release/acceptance.md). The separate SixStack owner pilot remains offline and isolated.
+
 ## Implemented features
 
 Built-in screen detection currently provides KOs, streaks, victim names, and map/result information when recognized. It does not yet provide player hero, ultimate usage or alive-player counts, so filters and tags requiring that metadata remain incomplete. The lists below describe the shared clip format and available editing features, not measured detection accuracy. See [standalone validation](docs/standalone-validation.md).
@@ -16,7 +18,7 @@ Built-in screen detection currently provides KOs, streaks, victim names, and map
 - **Separate audio tracks:** game sound on track 1, mic on track 2 (optional). Per-clip "mic in reels" switch, and one-click exports with or without mic.
 - **Game-only audio** by default, so Discord and Spotify stay out of your clips.
 - **Event sidecar** next to every clip (`<clip>.json`): each kill with victim, victim's hero and role, your hero, teammates alive, enemies alive, ult usage, map, mode, and match result.
-- **Scoring and tags:** double/triple/quad, fast, clutch, healer-hunt, team-wipe, ult, match-winner, plus your 1 to 5 star rating.
+- **Scoring and tags:** double/triple/quad, fast, clutch, healer-hunt, ult, match-winner (where supported by metadata; team wipes require explicit evidence), plus your 1 to 5 star rating.
 - **Raw event log** of everything GEP reports, in `logs/gep-YYYY-MM-DD.jsonl`, so we can tune detection from real matches.
 - Everything is stored under **`F:\RivalsClips`** (changeable in the app). If F: isn't available it falls back to `Videos\RivalsClips` and tells you.
 
@@ -35,7 +37,7 @@ Download `RivalsClipper-Setup-x.y.z.exe` from the [Releases page](../../releases
 
 **Updating:** Settings, Updates, **Check for updates**, then **Update**. The app downloads the newest release's installer from GitHub (checked against GitHub's SHA-256), waits until Marvel Rivals is closed and no clip is saving, closes itself, installs silently into the same folder and reopens. Clips, reels and settings live in your library folder (F:\RivalsClips by default), which the installer never touches. It checks by itself at start and every 6 hours and puts a dot on the Settings tab when there is a new version, but it only installs when you press Update. A Windows permission prompt can appear if you installed for all users.
 
-On first launch it asks you to sign in with **Claude** or **ChatGPT**. That runs through the official Claude Code or Codex app on your PC: you log in on Anthropic's or OpenAI's own page, and Rivals Clipper never sees your password. If the helper app isn't installed yet, the button installs it in a visible PowerShell window. You can skip sign-in; clipping works without it.
+On first launch you can **Continue locally without AI** or optionally sign in with **Claude** or **ChatGPT**. That runs through the official Claude Code or Codex app on your PC: you log in on Anthropic's or OpenAI's own page, and Rivals Clipper never sees your password. If the helper app isn't installed yet, the button installs it in a visible PowerShell window. You can skip sign-in; clipping works without it.
 
 The app has three tabs: **Clipper** (live status and your ranked clips), **Studio** (the reel editor), and **Settings** (recording options and your account).
 
