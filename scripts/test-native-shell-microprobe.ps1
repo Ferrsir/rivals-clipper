@@ -61,6 +61,18 @@ $workspace = Join-Path $parent 'microprobe'
 New-Item -ItemType Directory -Path $workspace | Out-Null
 $env:ELECTRON_RUN_AS_NODE = '1'
 try {
-  & $exe (Join-Path $PSScriptRoot 'test-native-shell-microprobe.cjs') $workspace $asar
-  if ($LASTEXITCODE -ne 0) { throw 'Published Electron process did not complete shell diagnostics.' }
+  $stdout = Join-Path $parent 'electron.stdout'
+  $stderr = Join-Path $parent 'electron.stderr'
+  $harness = Join-Path $PSScriptRoot 'test-native-shell-microprobe.cjs'
+  if ($harness.Contains(' ') -or $workspace.Contains(' ') -or $asar.Contains(' ')) {
+    throw 'A path needs explicit argument quoting.'
+  }
+  $node = Start-Process -FilePath $exe -ArgumentList @($harness,$workspace,$asar) -PassThru -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+  if (!$node.WaitForExit(150000)) { $node.Kill($true); throw 'Published Electron diagnostic timed out.' }
+  Get-Content -LiteralPath $stdout
+  if ((Get-Item -LiteralPath $stderr).Length -gt 0) {
+    Get-Content -LiteralPath $stderr | Select-Object -First 8
+  }
+  Write-Output "RC_ELECTRON_EXIT $($node.ExitCode)"
+  if ($node.ExitCode -ne 0) { throw 'Published Electron process did not complete shell diagnostics.' }
 } finally { Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue }
