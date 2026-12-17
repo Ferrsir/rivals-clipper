@@ -4,7 +4,7 @@ let clips = [];
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 const aiReady = () => !!(ai && ai.provider !== 'none' && ai[ai.provider]?.loggedIn);
 
-const fields = ['resolution', 'fps', 'gameAudio', 'recordMic', 'micDeviceId', 'useMicInReelsByDefault', 'clipAssists', 'clipPractice', 'aiTagging', 'preRollSeconds', 'postRollSeconds', 'chainSeconds', 'manualClipHotkey'];
+const fields = ['resolution', 'fps', 'gameAudio', 'recordMic', 'micDeviceId', 'useMicInReelsByDefault', 'clipAssists', 'clipPractice', 'preRollSeconds', 'postRollSeconds', 'chainSeconds', 'manualClipHotkey'];
 // Kill detection panel (built-in mode).
 fields.push('engine', 'playerName', 'hudScale', 'hudAspect', 'readScreenText', 'detectionFps', 'localEncoder');
 
@@ -47,6 +47,11 @@ function renderDetection(s) {
   el.textContent = lines.join(' ');
 }
 
+const finalHits = (c) => c.events.filter((e) => e.type === 'kill');
+const finalHitLabel = (n) => `${n} final hit${n === 1 ? '' : 's'}`;
+// Keep the stored tag and its filter. It is a scoring heuristic, not a confirmed match outcome.
+const tagLabel = (tag) => tag === 'team-wipe' ? 'Wipe tag (unverified)' : tag;
+
 // This player stays mounted when a background save or tag refreshes the Library.
 function watchClip(c) {
   const dialog = $('clipPlayer'), video = $('clipVideo'), status = $('clipPlaybackStatus');
@@ -55,12 +60,12 @@ function watchClip(c) {
   video.onerror = () => { status.textContent = 'Playback failed. Use Show file to open the original MP4.'; };
   const normalized = c.videoFile.replace(/\\/g, '/');
   video.src = 'file:///' + normalized.split('/').map((part, i) => i === 0 && /^[A-Z]:$/i.test(part) ? part : encodeURIComponent(part)).join('/');
-  const kills = c.events.filter((e) => e.type === 'kill').length;
-  $('clipTitle').textContent = `${c.hero ?? 'Unknown hero'} · ${kills} kill${kills === 1 ? '' : 's'}${c.match.map ? ` · ${c.match.map}` : ''}`;
-  $('clipMarkers').replaceChildren(...c.events.filter(e => e.type === 'kill').map((e, i) => {
+  const hits = finalHits(c);
+  $('clipTitle').textContent = `${c.hero ?? 'Unknown hero'} · ${finalHitLabel(hits.length)}${c.match.map ? ` · ${c.match.map}` : ''}`;
+  $('clipMarkers').replaceChildren(...hits.map((e, i) => {
     const button = document.createElement('button');
     const seconds = Math.max(0, (e.at - c.startTimeEpoch) / 1000);
-    button.textContent = `Kill ${i + 1} · ${seconds.toFixed(1)}s`;
+    button.textContent = `Final hit ${i + 1} · ${seconds.toFixed(1)}s`;
     button.onclick = () => { video.currentTime = Math.max(0, seconds - 0.5); void video.play().catch(() => {}); };
     return button;
   }));
@@ -82,15 +87,17 @@ $('clipPlayer').onclose = () => {
 function clipRow(c) {
   const li = document.createElement('li');
   li.className = 'clip-card';
-  const kills = c.events.filter((e) => e.type === 'kill').length;
+  const kills = finalHits(c).length;
   const when = new Date(c.createdAt).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const tags = c.tags.filter((t) => !t.includes(':'));
   const hasMic = c.audioTracks.length > 1;
   const tier = kills >= 5 ? 'k5' : kills >= 2 ? `k${kills}` : '';
-  const killLabel = kills >= 6 ? 'Team wipe' : kills === 5 ? '5 kills' : kills === 4 ? 'Quad' : kills === 3 ? 'Triple' : kills === 2 ? 'Double' : `${kills} kill${kills === 1 ? '' : 's'}`;
+  const untalliedClip = c.events.some((e) => e.type === 'assist') ? 'Assist clip' : c.trigger === 'manual' ? 'Manual clip' : 'No final hits';
+  const killLabel = kills ? finalHitLabel(kills) : untalliedClip;
+  const clipKind = !kills && untalliedClip === 'Assist clip' ? 'assist clip' : !kills && untalliedClip === 'Manual clip' ? 'manual clip' : 'clip';
   const dur = `${Math.floor(c.durationMs / 60000)}:${String(Math.floor(c.durationMs / 1000) % 60).padStart(2, '0')}`;
   li.innerHTML = `
-    <button class="watch thumb" title="Watch this clip" aria-label="Watch ${kills} kill clip, ${dur}">
+    <button class="watch thumb" title="Watch this clip" aria-label="Watch ${clipKind}, ${finalHitLabel(kills)}, ${dur}">
       <img class="clip-cover" loading="lazy" alt="" src="file:///${esc(c.videoFile.replace(/\\/g, '/').replace(/\.mp4$/i, '.cover.jpg'))}">
       <span class="kills ${tier}">${killLabel}</span>
       <span class="play"><svg><use href="#i-play"/></svg></span>
@@ -102,7 +109,7 @@ function clipRow(c) {
       <div class="clip-when muted">${esc(when)} · ${(c.durationMs / 1000).toFixed(0)}s</div>
       ${c.ai?.summary ? `<p class="summary">“${esc(c.ai.summary)}”${c.ai.hype ? `<span class="hype">hype ${esc(c.ai.hype)}/10</span>` : ''}</p>` : ''}
       ${c.ai?.error ? `<div class="muted small">AI tagging failed: ${esc(c.ai.error)}</div>` : ''}
-      ${tags.length ? `<div class="tags">${tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
+      ${tags.length ? `<div class="tags">${tags.map((t) => `<span class="tag">${esc(tagLabel(t))}</span>`).join('')}</div>` : ''}
       <div class="actions">
         <span class="stars" aria-label="Your rating">${[1, 2, 3, 4, 5].map((n) => `<button data-star="${n}" class="${(c.rating ?? 0) >= n ? 'on' : ''}" aria-label="${n} star${n === 1 ? '' : 's'}">★</button>`).join('')}</span>
         ${hasMic ? `<label class="check" title="Use my mic track when this clip goes in a reel"><input type="checkbox" class="useMic" ${c.useMic ? 'checked' : ''}><span>Mic</span></label>` : '<span class="no-mic muted">No mic track</span>'}
@@ -138,9 +145,15 @@ function clipRow(c) {
   li.querySelector('.exportMic')?.addEventListener('click', () => clipper.exportClip(c.videoFile, true).catch(alert));
   li.querySelector('.show').addEventListener('click', () => clipper.show(c.videoFile));
   li.querySelector('.aiTag')?.addEventListener('click', async (e) => {
+    const label = e.target.textContent;
     e.target.disabled = true;
     e.target.textContent = 'Tagging…';
-    replace(await clipper.aiTag(c.videoFile).catch((err) => (alert(err), undefined)));
+    try { replace(await clipper.aiTag(c.videoFile)); }
+    catch (err) { alert(err); }
+    finally {
+      e.target.disabled = false;
+      e.target.textContent = label;
+    }
   });
   return li;
 }
@@ -191,7 +204,7 @@ async function refreshFacets() {
     ...f.tags.map((t) => {
       const b = document.createElement('button');
       b.className = `chip${activeTags.has(t.value) ? ' on' : ''}`;
-      b.textContent = `${t.value} ${t.count}`;
+      b.textContent = `${tagLabel(t.value)} ${t.count}`;
       b.onclick = () => {
         if (activeTags.has(t.value)) activeTags.delete(t.value);
         else activeTags.add(t.value);
@@ -218,20 +231,23 @@ function queueQuery() {
 function renderClips(total = clips.length) {
   $('clipList').replaceChildren(...clips.map(clipRow));
   $('count').textContent = total === libraryTotal ? `${libraryTotal}` : `${total} of ${libraryTotal}`;
-  $('statKills').textContent = String(clips.reduce((n, c) => n + c.events.filter((e) => e.type === 'kill').length, 0));
+  $('statKills').textContent = String(clips.reduce((n, c) => n + finalHits(c).length, 0));
   $('statBest').textContent = clips.length ? String(Math.max(...clips.map((c) => Number(c.score) || 0))) : '–';
   const empty = $('emptyLibrary');
   empty.classList.toggle('hidden', clips.length > 0);
   $('emptyText').textContent = libraryTotal
     ? 'No clips match these filters.'
-    : 'No clips yet. Play a match and your kills will show up here, ranked.';
+    : 'No clips yet. Play a match or save a clip manually.';
 }
 
 $('q').addEventListener('input', queueQuery);
 for (const id of ['fHero', 'fMap', 'fType', 'fKills', 'fRating']) $(id).addEventListener('change', runQuery);
 $('aiTagAll').addEventListener('click', async () => {
   if (!aiReady()) return alert('Sign in to Claude or ChatGPT first (Settings, Account).');
-  const n = await clipper.aiTagUntagged();
+  let n;
+  try { n = await clipper.aiTagUntagged(); }
+  catch (err) { alert(err); return; }
+  if (n == null) return;
   $('aiTagAll').querySelector('span').textContent = n ? `Tagging ${n} clip${n === 1 ? '' : 's'}…` : 'Every clip is tagged';
   setTimeout(() => ($('aiTagAll').querySelector('span').textContent = 'AI-tag untagged clips'), 4000);
 });
@@ -271,13 +287,21 @@ function readForm() {
   return patch;
 }
 
+async function saveForm() {
+  const saved = await clipper.setSettings(readForm());
+  if (ai) {
+    ai.tagAuto = saved.tagAuto;
+    renderTagAuto();
+  }
+}
+
 $('save').addEventListener('click', async () => {
-  await clipper.setSettings(readForm());
+  await saveForm();
   $('save').textContent = 'Saved';
   setTimeout(() => ($('save').textContent = 'Save settings'), 1200);
 });
 $('saveDetection').addEventListener('click', async () => {
-  await clipper.setSettings(readForm());
+  await saveForm();
   $('saveDetection').textContent = 'Saved';
   setTimeout(() => ($('saveDetection').textContent = 'Save settings'), 1200);
   renderStatus(await clipper.status());
@@ -337,7 +361,7 @@ clipper.onClip(replace);
 // ---------- tabs ----------
 let studioMounted = false;
 const PAGES = {
-  clipper: ['Clips', 'Every kill, saved and ranked automatically.'],
+  clipper: ['Clips', 'Review and rank your saved clips.'],
   studio: ['Studio', 'Turn your best clips into reels, TikToks and videos.'],
   settings: ['Settings', 'Recording, kill detection, updates and your AI account.'],
 };
@@ -428,17 +452,28 @@ async function refreshAi() {
   const active = ai.provider !== 'none' && ai[ai.provider]?.loggedIn ? LABEL[ai.provider] : null;
   const acct = active && ai[ai.provider].account ? ` (${ai[ai.provider].account})` : '';
   $('accountBadge').textContent = active ? `Signed in: ${active}${acct}` : 'Not signed in';
+  renderTagAuto();
   return ai;
 }
 
-function showAutoSigninNotice(provider, st) {
-  const who = st.account ? ` as ${st.account}` : '';
-  const el = $('autoSigninNotice');
-  el.innerHTML = `Signed in automatically with <b>${LABEL[provider]}</b>${who}, using the ${CLI[provider]} login already on this PC. <button class="link" id="openAccount">Change in Settings</button> <button class="link" id="dismissNotice">Dismiss</button>`;
-  el.classList.remove('hidden');
-  $('openAccount').onclick = () => { showTab('settings'); el.classList.add('hidden'); };
-  $('dismissNotice').onclick = () => el.classList.add('hidden');
+function renderTagAuto() {
+  const enabled = !!ai?.tagAuto;
+  $('tagAuto').textContent = enabled ? 'Turn off automatic tagging' : 'Allow automatic tagging';
+  $('tagAuto').disabled = !enabled && !aiReady();
+  $('tagAutoStatus').textContent = enabled ? 'Automatic tagging is on for this AI provider and library.' :
+    aiReady() ? 'Automatic tagging is off.' : 'Choose a signed-in AI provider in Account to enable tagging.';
 }
+
+$('tagAuto').addEventListener('click', async () => {
+  $('tagAuto').disabled = true;
+  try { ai.tagAuto = await clipper.setAutomaticTagging(!ai.tagAuto); }
+  catch (err) {
+    // Make a failed durable opt-out visible. The running app already stopped tag jobs.
+    ai.tagAuto = false;
+    alert(err);
+  }
+  finally { renderTagAuto(); }
+});
 
 function enterApp() {
   $('signin').classList.add('hidden');
@@ -457,14 +492,7 @@ $('skipSignin').addEventListener('click', async () => {
   const s = await refreshAi();
   const signedIn = s.provider !== 'none' && s[s.provider]?.loggedIn;
   if (s.onboarded && (signedIn || s.provider === 'none')) enterApp();
-  else if (!s.onboarded && (s.claude.loggedIn || s.codex.loggedIn)) {
-    // Already signed in from before: pick it automatically ("logs you in" on open), and say so.
-    const picked = s.claude.loggedIn ? 'claude' : 'codex';
-    await clipper.ai.use(picked);
-    await refreshAi();
-    enterApp();
-    showAutoSigninNotice(picked, s[picked]);
-  } else $('signin').classList.remove('hidden');
+  else $('signin').classList.remove('hidden');
 
   renderStatus(await clipper.status());
   // Keep the kill-detection numbers fresh while Settings is open.

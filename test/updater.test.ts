@@ -119,6 +119,31 @@ test('a download that does not match the checksum is thrown away', async () => {
   assert.deepEqual(fs.readdirSync(t.dir), []);
 });
 
+for (const [label, digest] of Object.entries({
+  absent: undefined, null: null, blank: '', unsupported: 'sha512:' + '0'.repeat(128),
+  truncated: 'sha256:abcd', nonhex: 'sha256:' + 'X'.repeat(64), trailing: 'sha256:' + sha + '\n',
+})) {
+  test(`does not download or schedule an update with ${label} checksum metadata`, async () => {
+    const rel = release('0.3.0');
+    if (digest === undefined) delete rel.assets[1].digest;
+    else rel.assets[1].digest = digest;
+    const t = setup({ rel });
+    assert.equal((await t.u.install()).phase, 'error');
+    assert.match(t.u.status.message!, /valid SHA-256 checksum/);
+    assert.equal(t.states.some((s) => s.phase === 'downloading'), false);
+    assert.deepEqual(fs.readdirSync(t.dir), []);
+    assert.equal(t.u.onQuit(), false);
+    assert.equal(t.spawned.length, 0);
+    assert.equal(t.quits(), 0);
+  });
+}
+
+test('accepts valid uppercase SHA-256 metadata with matching inert bytes', async () => {
+  const t = setup({ rel: release('0.3.0', ('sha256:' + sha).toUpperCase()) });
+  assert.equal((await t.u.install()).phase, 'installing');
+  assert.equal(t.spawned.length, 1); // injected recorder, never a process
+});
+
 test('while recording, the install waits and runs once the game closes', async () => {
   const t = setup({ rel: release('0.3.0'), busy: { gameRunning: true, clipping: false } });
   const s = await t.u.install();

@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('clipper', {
   deleteClip: (videoFile: string) => ipcRenderer.invoke('clip:delete', videoFile),
   aiTag: (videoFile: string) => ipcRenderer.invoke('clip:aiTag', videoFile),
   aiTagUntagged: () => ipcRenderer.invoke('clips:aiTagUntagged'),
+  setAutomaticTagging: (enabled: boolean) => ipcRenderer.invoke('ai:tagAuto', enabled),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   setSettings: (patch: unknown) => ipcRenderer.invoke('settings:set', patch),
   listMics: () => ipcRenderer.invoke('mics:list'),

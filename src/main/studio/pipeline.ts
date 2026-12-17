@@ -218,11 +218,13 @@ export async function renderProject(o: PipelineOpts): Promise<string[]> {
     if (!fs.existsSync(font)) fs.copyFileSync(o.fontFile, font);
   }
 
-  // Formats that share size and fps share one render.
+  // Cache cut segments by geometry/FPS, but only share the final assemble
+  // when the timeline, caption safe area and encoder settings agree.
   const groups = new Map<string, ExportFormat[]>();
-  for (const f of req.preview ? formats.slice(0, 1) : formats) {
+  for (const f of new Set(req.preview ? formats.slice(0, 1) : formats)) {
     const size = outputSize(f, req.preview);
-    const key = `${size.width}x${size.height}@${outputFps(project, f, req.preview)}`;
+    const key = JSON.stringify([size.width, size.height, outputFps(project, f, req.preview),
+      f.maxSeconds, f.safe.top, f.safe.bottom, f.safe.left, f.safe.right, f.crf, f.maxrateKbps, f.audioKbps]);
     groups.set(key, [...(groups.get(key) ?? []), f]);
   }
 

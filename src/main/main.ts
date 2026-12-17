@@ -25,6 +25,8 @@ import { StreakTracker } from './streak';
 import { registerStudio } from './studio/register';
 import { findFfmpeg } from './studio/ffmpeg-bin';
 import { AiTagger, untagged } from './ai-tagger';
+import { AiTagConsent, TAG_DATA_NOTICE } from './ai-tag-consent';
+import type { TagConsentScope } from './ai-tag-consent';
 import { installGracefulShutdown, sendIfOpen } from './shutdown';
 import { judgeClip, scanDeathScreen, trimClipFile } from './clip-check';
 import { Updater } from './updater';
@@ -50,6 +52,8 @@ let win: BrowserWindow | undefined;
 // Remembers where the library lives if you move it off F:.
 const rootPointer = path.join(app.getPath('userData'), 'library-root.txt');
 let settings: Settings = loadSettings(readRootPointer());
+const tagConsent = new AiTagConsent(path.join(app.getPath('userData'), 'clip-tagging-consent.json'));
+let tagLifetime = new AbortController();
 
 function readRootPointer(): string {
   try {
@@ -154,7 +158,6 @@ const tagger = new AiTagger({
   },
   save: (videoFile, info) => updateSidecar(videoFile, { ai: info }),
   canRun: () => !quitting && !inMatch && !pending,
-  enabled: () => settings.aiTagging && settings.aiProvider !== 'none',
   onTagged: (clip) => {
     pushClip(clip);
     if (clip.ai?.error) status(`AI tagging failed: ${clip.ai.error}`);
@@ -162,6 +165,45 @@ const tagger = new AiTagger({
   },
   onStatus: (msg) => status(msg),
 });
+
+function tagAccess(): (TagConsentScope & { signal: AbortSignal }) | undefined {
+  const { aiProvider: provider, rootFolder } = settings;
+  if (provider !== 'claude' && provider !== 'codex') return undefined;
+  return { provider, rootFolder, signal: tagLifetime.signal };
+}
+
+function automaticTagging(): boolean {
+  const access = tagAccess();
+  return !!access && tagConsent.allows(access);
+}
+
+function stopTagJobs() {
+  tagLifetime.abort();
+  tagLifetime = new AbortController();
+  tagger.clearPending();
+}
+
+function revokeTagConsent() {
+  stopTagJobs();
+  tagConsent.revoke();
+}
+
+async function confirmTagging(scope: string, action: string) {
+  const access = tagAccess();
+  if (!access) throw new Error('Choose an AI account in Settings first.');
+  if (!win || win.isDestroyed()) return undefined;
+  const recipient = access.provider === 'claude' ? 'Claude' : 'ChatGPT (Codex)';
+  const result = await dialog.showMessageBox(win, {
+    type: 'question',
+    title: 'Clip AI tagging',
+    message: scope + ' using your signed-in ' + recipient + ' account?',
+    detail: TAG_DATA_NOTICE,
+    buttons: ['Cancel', action],
+    defaultId: 0,
+    cancelId: 0,
+  });
+  return result.response === 1 && !access.signal.aborted && !quitting ? access : undefined;
+}
 
 /** Clips saved during the current match, so the match outcome can be added when it ends. */
 let matchClips: string[] = [];
@@ -355,13 +397,17 @@ function onClipSaved(video: SavedVideo, clip: PendingClip) {
   });
   // Listed now, so the match result (which comes a moment after the match ends) reaches it while it is checked.
   if (clip.matchSource === state.context) matchClips.push(saved.videoFile);
+  const access = tagAccess();
+  const approvedAtSave = access && tagConsent.allows(access) ? access : undefined;
   const check = checkSavedClip(saved).then((final) => {
     if (!final) return;
     const k = final.events.filter((e) => e.type === 'kill').length;
     const a = final.events.filter((e) => e.type === 'assist').length;
     status(`Saved ${k}-kill${a ? `, ${a}-assist` : ''} clip (score ${final.score})`);
     pushClip(final);
-    tagger.enqueue(final.videoFile);
+    if (approvedAtSave && !approvedAtSave.signal.aborted && isClipFile(final.videoFile, paths(approvedAtSave.rootFolder).clips)) {
+      tagger.enqueue(final.videoFile, approvedAtSave);
+    }
   }).finally(() => {
     clipChecks.delete(check);
     updater.idle();
@@ -735,9 +781,11 @@ function setupIpc() {
   ipcMain.handle('clips:facets', () => library.facets());
   ipcMain.handle('settings:get', () => settings);
   ipcMain.handle('settings:set', async (_e, patch: Partial<Settings>) => {
-    const rootChanged = patch.rootFolder && patch.rootFolder !== settings.rootFolder;
-    const engineChanged = patch.engine !== undefined && patch.engine !== settings.engine;
-    settings = sanitizeSettings({ ...settings, ...patch }, settings);
+    const next = sanitizeSettings({ ...settings, ...patch, aiProvider: settings.aiProvider, onboarded: settings.onboarded }, settings);
+    const rootChanged = next.rootFolder !== settings.rootFolder;
+    const engineChanged = next.engine !== settings.engine;
+    if (rootChanged) revokeTagConsent();
+    settings = next;
     if (rootChanged) prepareRoot();
     saveSettings(settings);
     fs.mkdirSync(path.dirname(rootPointer), { recursive: true });
@@ -747,7 +795,7 @@ function setupIpc() {
     const engineBefore = engine;
     applyEngine(engineChanged);
     if (gameRunning && engine === engineBefore) await startBuffer(); // apply capture changes
-    return settings;
+    return { ...settings, tagAuto: automaticTagging() };
   });
   ipcMain.handle('mics:list', () => recorder.listMics().catch(() => []));
   // Clip actions only ever touch .mp4 files inside the clips folder, whatever the window sends.
@@ -761,11 +809,27 @@ function setupIpc() {
     if (!(r >= 1 && r <= 5)) throw new Error('Rating must be 1 to 5 stars.');
     return updateSidecar(clipOnly(videoFile), { rating: r });
   });
-  ipcMain.handle('clip:aiTag', (_e, videoFile: string) => tagger.tagNow(clipOnly(videoFile)));
-  ipcMain.handle('clips:aiTagUntagged', () => {
-    const list = untagged(library.query({ limit: 100_000 }).items);
-    for (const c of list) tagger.enqueue(c.videoFile);
+  ipcMain.handle('clip:aiTag', async (_e, videoFile: string) => {
+    const file = clipOnly(videoFile);
+    const access = await confirmTagging('Tag this clip', 'Send frames');
+    return access && !access.signal.aborted ? tagger.tagNow(file, access) : undefined;
+  });
+  ipcMain.handle('clips:aiTagUntagged', async () => {
+    const clipsFolder = paths(settings.rootFolder).clips;
+    const list = untagged(library.query({ limit: 100_000 }).items).filter((clip) => isClipFile(clip.videoFile, clipsFolder));
+    if (!list.length) return 0;
+    const access = await confirmTagging('Tag ' + list.length + ' existing clips', 'Send frames');
+    if (!access || access.signal.aborted) return null;
+    for (const c of list) tagger.enqueue(c.videoFile, access);
     return list.length;
+  });
+  ipcMain.handle('ai:tagAuto', async (_e, enabled: unknown) => {
+    if (enabled === false) revokeTagConsent();
+    else if (enabled === true && !automaticTagging()) {
+      const access = await confirmTagging('Automatically tag new clips after each match', 'Allow automatic tagging');
+      if (access && !access.signal.aborted) tagConsent.enable({ provider: access.provider, rootFolder: access.rootFolder });
+    }
+    return automaticTagging();
   });
   ipcMain.handle('clip:show', (_e, videoFile: string) => shell.showItemInFolder(clipOnly(videoFile)));
   /** Moves the clip and its sidecar to the Recycle Bin, so a mistake can be undone there. */
@@ -794,27 +858,35 @@ function setupIpc() {
   ipcMain.handle('ai:status', async () => ({
     provider: settings.aiProvider,
     onboarded: settings.onboarded,
+    tagAuto: automaticTagging(),
     claude: await checkStatus('claude'),
     codex: await checkStatus('codex'),
   }));
   ipcMain.handle('ai:install', (_e, provider: AiProvider) => openInstaller(provider));
   ipcMain.handle('ai:login', async (_e, provider: AiProvider) => {
+    if (settings.aiProvider === provider) revokeTagConsent();
     const result = await login(provider, s => sendIfOpen(win, 'ai-status', s));
     if (result.loggedIn) {
+      revokeTagConsent();
       settings = { ...settings, aiProvider: provider, onboarded: true };
       saveSettings(settings);
     }
     return result;
   });
   ipcMain.handle('ai:use', (_e, provider: AiProvider | 'none') => {
+    if (provider !== 'claude' && provider !== 'codex' && provider !== 'none') throw new Error('Unknown AI provider.');
+    if (provider !== settings.aiProvider) revokeTagConsent();
     settings = { ...settings, aiProvider: provider, onboarded: true };
     saveSettings(settings);
     return settings;
   });
   ipcMain.handle('ai:logout', async (_e, provider: AiProvider) => {
+    if (settings.aiProvider === provider) {
+      revokeTagConsent();
+      settings = { ...settings, aiProvider: 'none' };
+      saveSettings(settings);
+    }
     await logout(provider);
-    if (settings.aiProvider === provider) settings = { ...settings, aiProvider: 'none' };
-    saveSettings(settings);
     return checkStatus(provider);
   });
   ipcMain.handle('ai:ask', (_e, opts: Parameters<typeof ai.ask>[0]) => ai.ask(opts));
@@ -888,6 +960,7 @@ app.whenReady().then(() => {
 
 installGracefulShutdown(app, async () => {
   quitting = true;
+  stopTagJobs();
   gameRunning = false;
   bufferStarts++;
   captureRecovery.reset();
