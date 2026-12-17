@@ -76,3 +76,9 @@ try {
   Write-Output "RC_ELECTRON_EXIT $($node.ExitCode)"
   if ($node.ExitCode -ne 0) { throw 'Published Electron process did not complete shell diagnostics.' }
 } finally { Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue }
+
+$hostNode = (Get-Command node.exe).Source
+$hostWorkspace = Join-Path $parent 'host-node-microprobe'
+New-Item -ItemType Directory -Path $hostWorkspace | Out-Null
+& $hostNode $harness $hostWorkspace $asar
+if ($LASTEXITCODE -ne 0) { throw 'Host Node control did not complete.' }
