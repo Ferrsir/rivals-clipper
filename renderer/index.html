@@ -127,7 +127,7 @@
           <label class="sort">Sort
             <select id="sort">
               <option value="new">Newest</option><option value="score">Best score</option>
-              <option value="kills">Most logged hits</option><option value="rating">My rating</option>
+              <option value="kills">Most logged hits</option><option value="rating">My rating</option><option value="favorites">Favorites first</option>
             </select>
           </label>
           <button id="aiTagAll" class="ai-all"><svg><use href="#i-spark"/></svg><span>AI-tag untagged clips</span></button>
@@ -288,6 +288,7 @@
     <form id="detailsForm">
       <h2 id="detailsHeading">Title &amp; description</h2>
       <p id="detailsHelp" class="muted small">Your own notes for <span id="detailsClipName"></span>. Stored on this device beside the clip; the video, hit evidence and scores are not changed. Leave both empty to remove them.</p>
+      <button id="restoreDetails" type="button" class="link" hidden>Restore saved text</button>
       <label for="detailsTitle">Title <span id="detailsTitleCount" class="muted small" aria-hidden="true"></span></label>
       <input id="detailsTitle" type="text" maxlength="100" autocomplete="off" placeholder="e.g. Four-hit clutch on Tokyo">
       <label for="detailsDescription">Description <span id="detailsDescriptionCount" class="muted small" aria-hidden="true"></span></label>

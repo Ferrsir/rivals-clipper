@@ -172,3 +172,18 @@ test('summary shows tied heroes and distinguishes stored detections from missing
   assert.equal(lib.query({ trigger: 'manual' }).total, 1);
   for (const [file, content] of original) assert.equal(fs.readFileSync(file, 'utf8'), content, 'legacy data not migrated');
 });
+
+test('favorites sort puts most recently favorited first and composes with filters, rating sort and paging', () => {
+  const a = clip({ score: 50, rating: 5, favoritedAt: 1000 });
+  const b = clip({ score: 10, rating: 1, favoritedAt: 5000 });
+  const c = clip({ score: 90, rating: 3 });
+  const d = clip({ score: 30, rating: 4, favoritedAt: 'bad' as unknown as number });
+  const set = [a, b, c, d];
+  assert.deepEqual(queryClips(set, { sort: 'favorites' }).items.map((x) => x.id), [b.id, a.id, c.id, d.id]);
+  assert.deepEqual(queryClips(set, { sort: 'rating' }).items.map((x) => x.id), [a.id, d.id, c.id, b.id]);
+  assert.deepEqual(queryClips(set, { sort: 'favorites', favoritesOnly: true }).items.map((x) => x.id), [b.id, a.id]);
+  const p = queryClips(set, { sort: 'favorites', offset: 1, limit: 2 });
+  assert.deepEqual(p.items.map((x) => x.id), [a.id, c.id]);
+  assert.equal(p.total, 4);
+  assert.equal(queryClips(set, { sort: 'bogus' as never }).items[0].id, d.id, 'unknown sort falls back to newest');
+});

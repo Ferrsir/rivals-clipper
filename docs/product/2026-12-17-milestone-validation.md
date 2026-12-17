@@ -67,3 +67,12 @@ Dependent draft on the local-match head `603d486`. Contract and behavior:
 [library-details-favorites.md](library-details-favorites.md). Exact-head checks are
 recorded in the PR description; CI for that head is observed separately.
 Synthetic fixtures only; no gameplay, real-library or Windows acceptance is claimed.
+
+## LIBRARY-03 (Library polish)
+
+Draft on main `477f9a7`. Details: [library-details-favorites.md](library-details-favorites.md#library-03-additions).
+Local checks: `npm run typecheck`, `npm run build`, focused `test/library.test.ts`,
+`scripts/test-library-paging.py` (headless Chromium, synthetic disk fixtures, playback
+assertions retained, header layout verified at 400/900/1280/1600 px and shown to fail on the
+pre-fix CSS) and one full `npm test`. Synthetic fixtures only; CI for the pushed head is
+observed separately. package.json stays 0.5.1.
