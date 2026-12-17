@@ -32,8 +32,11 @@ function Install([string] $setup) {
 function Probe([string] $expected, [string] $mode = 'verify') {
   $env:ELECTRON_RUN_AS_NODE = '1'; $env:RC_HOSTED_UPGRADE = '1'
   try {
-    & $exe $probe $asar $library $testProfile $expected $mode
-    if ($LASTEXITCODE -ne 0) { throw 'Installed runtime fixture failed.' }
+    # Electron is a GUI-subsystem exe: piping forces PowerShell to wait for it and
+    # record its exit code; the sentinel fails closed if no code is recorded.
+    $global:LASTEXITCODE = -1
+    & $exe $probe $asar $library $testProfile $expected $mode | Out-Host
+    if ($global:LASTEXITCODE -ne 0) { throw "Installed runtime fixture failed: $global:LASTEXITCODE" }
   } finally {
     Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
     Remove-Item Env:RC_HOSTED_UPGRADE -ErrorAction SilentlyContinue
