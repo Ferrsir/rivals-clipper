@@ -1,0 +1,491 @@
+/* global clipper */
+const $ = (id) => document.getElementById(id);
+let clips = [];
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+
+const fields = ['resolution', 'fps', 'clipAssists', 'clipPractice', 'limitAutoClips', 'minimumFinalHits', 'preRollSeconds', 'postRollSeconds', 'chainSeconds', 'manualClipHotkey'];
+// Kill detection panel (built-in mode).
+fields.push('engine', 'playerName', 'hudScale', 'hudAspect', 'readScreenText', 'detectionFps', 'localEncoder');
+
+function renderStatus(s) {
+  pilotStatus = s;
+  const capture = $('pilotCapture');
+  capture.textContent = s.captureStopping ? 'Stopping…' : s.captureEnabled ? 'Turn off game capture' : 'Enable game capture';
+  capture.setAttribute('aria-pressed', String(!!s.captureEnabled));
+  capture.disabled = !!s.captureStopping || pilotCaptureBusy;
+  $('pilotReplay').disabled = !s.captureEnabled || !s.buffer;
+  const bits = [!s.captureEnabled && !s.captureStopping ? 'Capture is off' : s.msg];
+  if (s.buffer) bits.push(`${s.buffer.width}×${s.buffer.height} @ ${s.buffer.fps}fps${s.buffer.micRecorded ? ' + mic' : ''}`);
+  if (s.clipping) bits.push('● clipping');
+  $('status').textContent = bits.join('  ·  ');
+  $('status').classList.toggle('live', !!s.buffer);
+  $('status').classList.toggle('clipping', !!s.clipping);
+  $('status').title = bits.join('  ·  ');
+  const warn = $('packagesWarning');
+  warn.textContent = s.packagesProblem ?? '';
+  warn.classList.toggle('hidden', !s.packagesProblem);
+  renderDetection(s);
+}
+
+/** The kill-detection panel's live line: which engine is on and how detection is doing. */
+function renderDetection(s) {
+  const el = $('detectionStatus');
+  if (!el) return;
+  const lines = [];
+  if (s.engine === 'overwolf') lines.push('Using Overwolf game events.');
+  else if (s.engine === 'local') {
+    const d = s.detection;
+    if (s.buffer?.encoder) lines.push(`Recording with ${s.buffer.encoder}${s.buffer.gpu ? ` on ${s.buffer.gpu}` : ''}.`);
+    if (d?.running) {
+      lines.push(`Watching a ${d.width}×${d.height} screen at ${d.fps} checks/s (${d.msPerFrame} ms each${d.framesDropped ? `, ${d.framesDropped} skipped` : ''}).`);
+      lines.push(d.inMatch ? 'In a match.' : d.hudVerified ? 'Not in a match (no match bar on screen).' : 'Waiting to see the match bar once.');
+    } else if (d?.problem) lines.push(d.problem);
+    else lines.push(s.captureEnabled ? 'Detection starts when Marvel Rivals opens.' : 'Detection is off until you enable capture.');
+    if (d?.textReading === 'failed') lines.push(`Text reading is off: ${d.textReadingProblem}`);
+    const learned = $('learnedName');
+    if (learned) {
+      const show = d?.playerName && !$('playerName').value.trim();
+      learned.textContent = show ? `Learned from the kill feed: ${d.playerName}` : '';
+      learned.classList.toggle('hidden', !show);
+    }
+  } else lines.push('Checking whether Overwolf is available…');
+  el.textContent = lines.join(' ');
+}
+
+// Older clips record generic kill signals, not proof of a final hit.
+const finalHits = (c) => c.events.filter((e) => e.type === 'kill');
+const hitLabel = (n) => n ? n + (n === 1 ? ' hit' : ' hits') + ' (unverified)' : 'No hits logged';
+// Keep the stored tag and its filter. It is a scoring heuristic, not a confirmed match outcome.
+const tagLabel = (tag) => tag === 'team-wipe' ? 'Wipe tag (unverified)' : tag;
+
+// Library entries are absolute local paths, never external URLs or network shares.
+function localMediaUrl(file) {
+  if (typeof file !== 'string' || /[\x00-\x1f]/.test(file)) return '';
+  const path = file.replace(/\\/g, '/');
+  const drive = /^[A-Za-z]:\//.test(path);
+  if ((!drive && !path.startsWith('/')) || path.startsWith('//') ||
+      path.slice(drive ? 2 : 0).includes(':') || path.split('/').some(p => p === '.' || p === '..')) return '';
+  const parts = path.split('/').map((p,i) => drive && i === 0 ? p : encodeURIComponent(p));
+  return 'file://' + (drive ? '/' : '') + parts.join('/');
+}
+
+// This player stays mounted when a background save or tag refreshes the Library.
+function watchClip(c) {
+  const dialog = $('clipPlayer'), video = $('clipVideo'), status = $('clipPlaybackStatus');
+  status.textContent = 'Loading clip…';
+  video.onloadedmetadata = () => { status.textContent = `Recorded duration: ${video.duration.toFixed(1)} seconds`; };
+  video.onerror = () => { status.textContent = 'Playback failed. Use Show file to open the original MP4.'; };
+  const url = localMediaUrl(c.videoFile);
+  if (url) video.src = url;
+  else { video.removeAttribute('src'); status.textContent = 'This clip has no local video file.'; }
+  const hits = finalHits(c);
+  $('clipTitle').textContent = `${c.hero ?? 'Unknown hero'} · ${hitLabel(hits.length)}${c.match.map ? ` · ${c.match.map}` : ''}`;
+  $('clipMarkers').replaceChildren(...hits.map((e, i) => {
+    const button = document.createElement('button');
+    const seconds = Math.max(0, (e.at - c.startTimeEpoch) / 1000);
+    button.textContent = `Hit ${i + 1} (unverified) · ${seconds.toFixed(1)}s`;
+    button.onclick = () => { video.currentTime = Math.max(0, seconds - 0.5); void video.play().catch(() => {}); };
+    return button;
+  }));
+  dialog.showModal();
+  void video.play().catch(() => { if (!video.error) status.textContent = 'Press play to watch.'; });
+}
+// Only one clip card menu open at a time; a click elsewhere closes it.
+document.addEventListener('click', (e) => {
+  for (const d of document.querySelectorAll('details.more[open]')) if (!d.contains(e.target)) d.open = false;
+});
+$('closeClipPlayer').onclick = () => $('clipPlayer').close();
+$('clipPlayer').onclose = () => {
+  const video = $('clipVideo');
+  video.pause();
+  video.removeAttribute('src');
+  video.load();
+};
+
+function clipRow(c) {
+  const li = document.createElement('li');
+  li.className = 'clip-card';
+  const kills = finalHits(c).length;
+  const when = new Date(c.createdAt).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const tags = c.tags.filter((t) => !t.includes(':'));
+  const hasMic = c.audioTracks.length > 1;
+  const tier = kills >= 5 ? 'k5' : kills >= 2 ? `k${kills}` : '';
+  const untalliedClip = c.events.some((e) => e.type === 'assist') ? 'Assist clip' : c.trigger === 'manual' ? 'Manual clip' : 'No hits logged';
+  const killLabel = kills ? hitLabel(kills) : untalliedClip;
+  const clipKind = !kills && untalliedClip === 'Assist clip' ? 'assist clip' : !kills && untalliedClip === 'Manual clip' ? 'manual clip' : 'clip';
+  const dur = `${Math.floor(c.durationMs / 60000)}:${String(Math.floor(c.durationMs / 1000) % 60).padStart(2, '0')}`;
+  li.innerHTML = `
+    <button class="watch thumb" title="Watch this clip" aria-label="Watch ${clipKind}, ${hitLabel(kills)}, ${dur}">
+      <img class="clip-cover" loading="lazy" alt="">
+      <span class="kills ${tier}">${killLabel}</span>
+      <span class="play"><svg><use href="#i-play"/></svg></span>
+      <span class="score">score <b>${esc(c.score)}</b></span>
+      <span class="dur">${dur}</span>
+    </button>
+    <div class="meta">
+      <div class="clip-title"><strong>${esc(c.hero ?? 'Unknown hero')}</strong>${c.match.map ? `<span class="map">${esc(c.match.map)}</span>` : ''}</div>
+      <div class="clip-when muted">${esc(when)} · ${(c.durationMs / 1000).toFixed(0)}s</div>
+      ${c.ai?.summary ? `<p class="summary">“${esc(c.ai.summary)}”${c.ai.hype ? `<span class="hype">hype ${esc(c.ai.hype)}/10</span>` : ''}</p>` : ''}
+      ${c.ai?.error ? `<div class="muted small">AI tagging failed: ${esc(c.ai.error)}</div>` : ''}
+      ${tags.length ? `<div class="tags">${tags.map((t) => `<span class="tag">${esc(tagLabel(t))}</span>`).join('')}</div>` : ''}
+      <div class="actions">
+        <span class="stars" aria-label="Your rating">${[1, 2, 3, 4, 5].map((n) => `<button data-star="${n}" class="${(c.rating ?? 0) >= n ? 'on' : ''}" aria-label="${n} star${n === 1 ? '' : 's'}">★</button>`).join('')}</span>
+        ${hasMic ? `<label class="check" title="Use my mic track when this clip goes in a reel"><input type="checkbox" class="useMic" ${c.useMic ? 'checked' : ''}><span>Mic</span></label>` : '<span class="no-mic muted">No mic track</span>'}
+        <details class="more">
+          <summary title="More actions" aria-label="More actions"><svg><use href="#i-more"/></svg></summary>
+          <div class="menu">
+            <button class="exportGame">Export game audio</button>
+            ${hasMic ? '<button class="exportMic">Export with mic</button>' : ''}
+            <button class="show">Show file</button>
+            <hr>
+            <button class="delete danger" title="Move to the Recycle Bin">Delete</button>
+          </div>
+        </details>
+      </div>
+    </div>`;
+  const cover = li.querySelector('.clip-cover');
+  cover.addEventListener('error', () => cover.classList.add('missing'));
+  const coverUrl = localMediaUrl(c.videoFile.replace(/\.mp4$/i, '.cover.jpg'));
+  if (coverUrl) cover.src = coverUrl;
+  else cover.classList.add('missing');
+  const more = li.querySelector('.more');
+  more.addEventListener('click', (e) => { if (e.target.closest('.menu button')) more.open = false; });
+  li.querySelector('.watch').addEventListener('click', () => watchClip(c));
+  li.querySelectorAll('[data-star]').forEach((b) =>
+    b.addEventListener('click', async () => replace(await clipper.rate(c.videoFile, Number(b.dataset.star)))),
+  );
+  li.querySelector('.useMic')?.addEventListener('change', async (e) => replace(await clipper.setMic(c.videoFile, e.target.checked)));
+  li.querySelector('.delete').addEventListener('click', async () => {
+    if (!confirm('Move this clip to the Recycle Bin?')) return;
+    await clipper.deleteClip(c.videoFile).catch(alert);
+    await refreshLibrary();
+  });
+  li.querySelector('.exportGame').addEventListener('click', () => clipper.exportClip(c.videoFile, false).catch(alert));
+  li.querySelector('.exportMic')?.addEventListener('click', () => clipper.exportClip(c.videoFile, true).catch(alert));
+  li.querySelector('.show').addEventListener('click', () => clipper.show(c.videoFile));
+
+  return li;
+}
+
+// A clip was saved or changed (rating, mic): refresh counts and re-run the current filters.
+async function replace(updated) {
+  if (!updated) return;
+  await refreshLibrary();
+}
+
+// ---------- library filters ----------
+const activeTags = new Set();
+let facetsGeneration = 0;
+const PAGE_SIZE = 24;
+const lastPageOffset = (total) => Math.max(0, Math.ceil(total / PAGE_SIZE) - 1) * PAGE_SIZE;
+let pageOffset = 0;
+let pageMatches = 0;
+let queryKey = '';
+let queryGeneration = 0;
+
+function currentQuery() {
+  return {
+    text: $('q').value,
+    hero: $('fHero').value || undefined,
+    map: $('fMap').value || undefined,
+    gameType: $('fType').value || undefined,
+    minKills: Number($('fKills').value) || undefined,
+    minRating: Number($('fRating').value) || undefined,
+    tags: [...activeTags],
+    sort: $('sort').value,
+  };
+}
+
+function fillSelect(el, facets, allLabel) {
+  const keep = el.value;
+  el.replaceChildren(new Option(allLabel, ''), ...facets.map((f) => new Option(`${f.value} (${f.count})`, f.value)));
+  el.value = facets.some((f) => f.value === keep) ? keep : '';
+}
+
+async function refreshLibrary() {
+  const generation = ++facetsGeneration;
+  try {
+    const f = await clipper.clipFacets();
+    if (generation !== facetsGeneration) return;
+    renderFacets(f);
+  } catch {
+    // Facets are supplemental. A failed facet read must not prevent loading the clips.
+  }
+  if (generation === facetsGeneration) await runQuery();
+}
+
+function renderFacets(f) {
+  fillSelect($('fHero'), f.heroes, 'All heroes');
+  fillSelect($('fMap'), f.maps, 'All maps');
+  fillSelect($('fType'), f.gameTypes, 'All modes');
+  for (const t of [...activeTags]) if (!f.tags.some((x) => x.value === t)) activeTags.delete(t);
+  $('tagChips').replaceChildren(
+    ...f.tags.map((t) => {
+      const b = document.createElement('button');
+      b.className = `chip${activeTags.has(t.value) ? ' on' : ''}`;
+      b.setAttribute('aria-pressed', String(activeTags.has(t.value)));
+      b.textContent = `${tagLabel(t.value)} ${t.count}`;
+      b.onclick = () => {
+        if (activeTags.has(t.value)) activeTags.delete(t.value);
+        else activeTags.add(t.value);
+        b.classList.toggle('on', activeTags.has(t.value));
+        b.setAttribute('aria-pressed', String(activeTags.has(t.value)));
+        void runQuery();
+      };
+      return b;
+    }),
+  );
+}
+
+// Page the indexed query rather than cutting the library off after its first 200 clips.
+// New filters start on page one; a background save/rating refresh keeps our current page.
+async function runQuery(requestedOffset) {
+  clearTimeout(queryTimer);
+  const q = currentQuery(), key = JSON.stringify(q);
+  const generation = ++queryGeneration;
+  pageOffset = key !== queryKey ? 0 : Number.isSafeInteger(requestedOffset) ? Math.max(0, requestedOffset) : pageOffset;
+  queryKey = key;
+  const list = $('clipList');
+  list.setAttribute('aria-busy', 'true');
+  try {
+    // A deletion can remove the last page while it is open. Fetch its new last page.
+    for (;;) {
+      const result = await clipper.queryClips({ ...q, offset: pageOffset, limit: PAGE_SIZE });
+      if (generation !== queryGeneration) return;
+      const lastOffset = lastPageOffset(result.total);
+      if (pageOffset > lastOffset) { pageOffset = lastOffset; continue; }
+      pageMatches = result.total;
+      clips = result.items;
+      $('retryLibrary').classList.add('hidden');
+      renderClips(pageMatches, result.libraryTotal, result.summary);
+      return;
+    }
+  } catch {
+    if (generation !== queryGeneration) return;
+    clips = [];
+    pageMatches = 0;
+    renderClips(0);
+    $('retryLibrary').classList.remove('hidden');
+  } finally {
+    if (generation === queryGeneration) list.removeAttribute('aria-busy');
+  }
+}
+
+let queryTimer;
+function queueQuery() {
+  clearTimeout(queryTimer);
+  ++queryGeneration; // Invalidate in-flight answers as soon as the user types, even during debounce.
+  queryTimer = setTimeout(runQuery, 150);
+}
+
+function renderPager(total) {
+  const last = lastPageOffset(total);
+  const focused = document.activeElement;
+  $('libraryPager').classList.toggle('hidden', total === 0);
+  $('pageControls').classList.toggle('hidden', total <= PAGE_SIZE);
+  $('pageRange').textContent = total > 0
+    ? `Showing ${pageOffset + 1}–${pageOffset + clips.length} of ${total} matching clip${total === 1 ? '' : 's'}`
+    : '';
+  $('firstClipPage').disabled = $('prevClipPage').disabled = pageOffset === 0;
+  $('lastClipPage').disabled = $('nextClipPage').disabled = pageOffset >= last;
+  // A button disabled at a boundary loses focus in Chromium. Keep keyboard visitors in the pager.
+  if ($('pageControls').contains(focused) && (focused.disabled || total <= PAGE_SIZE)) {
+    (total <= PAGE_SIZE ? $('q') : pageOffset === 0 ? $('nextClipPage') : $('prevClipPage')).focus({ preventScroll: true });
+  }
+}
+
+$('firstClipPage').onclick = () => runQuery(0);
+$('prevClipPage').onclick = () => runQuery(Math.max(0, pageOffset - PAGE_SIZE));
+$('nextClipPage').onclick = () => runQuery(Math.min(pageOffset + PAGE_SIZE, lastPageOffset(pageMatches)));
+$('lastClipPage').onclick = () => runQuery(lastPageOffset(pageMatches));
+$('retryLibrary').onclick = () => runQuery();
+
+function renderSummary(total, libraryTotal, summary) {
+  $('statClips').textContent = libraryTotal === undefined ? '–' : String(total);
+  $('statClipsDetail').textContent = libraryTotal === undefined ? '' :
+    total === libraryTotal ? 'Across all pages' : String(libraryTotal) + ' in library';
+  $('statKills').textContent = String(summary?.hitDetections ?? '–');
+  $('statKillsDetail').textContent = !summary ? '' : summary.hitDetections === null ? 'No detections saved' : 'Unverified clip data';
+  const leaders = summary?.topHeroes ?? [];
+  $('statHero').textContent = leaders.length === 1 ? leaders[0].value : leaders.length > 1 ? 'Tie (' + leaders.length + ')' : '–';
+  $('statHero').title = leaders.map((hero) => hero.value).join(', ');
+  $('statHeroDetail').textContent = leaders.length ? String(leaders[0].count) + (leaders[0].count === 1 ? ' clip' : ' clips') +
+    (leaders.length > 1 ? ' each' : '') : summary ? 'No hero data' : '';
+  $('statBest').textContent = String(summary?.bestRuleScore ?? '–');
+  $('statBestDetail').textContent = !summary ? '' : summary.bestRuleScore === null ? 'Not scored' : 'Clip rules only';
+}
+
+function renderClips(total, libraryTotal, summary) {
+  renderPager(total);
+  $('clipList').replaceChildren(...clips.map(clipRow));
+  $('count').textContent = libraryTotal === undefined ? '' :
+    total === libraryTotal ? String(total) : `${total} of ${libraryTotal}`;
+  renderSummary(total, libraryTotal, summary);
+  const empty = $('emptyLibrary');
+  empty.classList.toggle('hidden', clips.length > 0);
+  $('emptyText').textContent = libraryTotal === undefined
+    ? 'Your clips couldn’t be loaded. Try again to refresh this view.'
+    : libraryTotal ? 'No clips match these filters.' : 'No clips yet. Play a match or save a clip manually.';
+}
+
+$('q').addEventListener('input', queueQuery);
+for (const id of ['fHero', 'fMap', 'fType', 'fKills', 'fRating']) $(id).addEventListener('change', runQuery);
+$('clearFilters').addEventListener('click', () => {
+  $('q').value = '';
+  for (const id of ['fHero', 'fMap', 'fType']) $(id).value = '';
+  $('fKills').value = '0';
+  $('fRating').value = '0';
+  activeTags.clear();
+  for (const b of $('tagChips').querySelectorAll('.chip.on')) {
+    b.classList.remove('on');
+    b.setAttribute('aria-pressed', 'false');
+  }
+  void runQuery(0);
+});
+
+async function loadSettingsForm() {
+  const s = await clipper.getSettings();
+  $('rootFolder').value = s.rootFolder;
+  for (const f of fields) {
+    const el = $(f);
+    if (el.type === 'checkbox') el.checked = !!s[f];
+    else el.value = s[f];
+  }
+  syncHitRule();
+}
+
+function syncHitRule() {
+  const enabled = $('limitAutoClips').checked;
+  $('minimumFinalHits').disabled = !enabled;
+  $('clipAssists').disabled = enabled;
+  $('assistRuleNote').hidden = !enabled;
+}
+$('limitAutoClips').addEventListener('change', syncHitRule);
+
+function readForm() {
+  const patch = {};
+  for (const f of fields) {
+    const el = $(f);
+    patch[f] = el.type === 'checkbox' ? el.checked : el.type === 'number' || f === 'fps' || 'number' in el.dataset ? Number(el.value) : el.value;
+  }
+  patch.rootFolder = $('rootFolder').value;
+  return patch;
+}
+
+async function saveForm() {
+  await clipper.setSettings(readForm());
+}
+
+$('save').addEventListener('click', async () => {
+  await saveForm();
+  $('save').textContent = 'Saved';
+  setTimeout(() => ($('save').textContent = 'Save settings'), 1200);
+});
+$('saveDetection').addEventListener('click', async () => {
+  await saveForm();
+  $('saveDetection').textContent = 'Saved';
+  setTimeout(() => ($('saveDetection').textContent = 'Save settings'), 1200);
+  renderStatus(await clipper.status());
+});
+$('pickFolder').addEventListener('click', async () => {
+  const p = await clipper.pickFolder();
+  if (p) $('rootFolder').value = p;
+});
+$('openFolder').addEventListener('click', () => clipper.openFolder());
+$('sort').addEventListener('change', runQuery);
+
+clipper.onStatus(renderStatus);
+
+// ---------- updates ----------
+function renderUpdate(u) {
+  if (!u) return;
+  const text = $('updateText'), install = $('updateInstall'), check = $('updateCheck'), cancel = $('updateCancel'), bar = $('updateBar');
+  const lines = {
+    idle: `You have version ${u.current}.`,
+    checking: `You have version ${u.current}. Checking GitHub…`,
+    'up-to-date': u.message ? `You have version ${u.current}. ${u.message}` : `You have the latest version (${u.current}).`,
+    available: `Version ${u.latest} is out (you have ${u.current}).`,
+    downloading: `Downloading version ${u.latest}…${u.progress != null ? ` ${Math.round(u.progress * 100)}%` : ''}`,
+    ready: `Version ${u.latest} is downloaded and ready to install.`,
+    waiting: `Version ${u.latest} is ready. ${u.message ?? ''}`,
+    installing: u.message ?? 'Installing…',
+    error: u.message ?? 'Something went wrong.',
+  };
+  text.textContent = lines[u.phase] ?? '';
+  const busy = ['checking', 'downloading', 'installing'].includes(u.phase);
+  check.disabled = busy;
+  const canInstall = ['available', 'ready', 'waiting'].includes(u.phase) || (u.phase === 'error' && u.latest && u.latest !== u.current);
+  install.classList.toggle('hidden', !canInstall);
+  // Waiting on the game or a clip: you can still install right away (e.g. the game is already closed).
+  install.textContent = u.phase === 'waiting' ? 'Install now anyway' : `Update to ${u.latest ?? 'latest'}`;
+  install.dataset.force = u.phase === 'waiting' ? '1' : '';
+  cancel.classList.toggle('hidden', u.phase !== 'waiting');
+  bar.classList.toggle('hidden', u.phase !== 'downloading');
+  bar.firstElementChild.style.width = `${Math.round((u.progress ?? 0) * 100)}%`;
+  // A dot on the Settings tab when there is something new.
+  const tab = document.querySelector('.tab[data-tab="settings"]');
+  const show = ['available', 'ready', 'waiting'].includes(u.phase);
+  let dot = tab.querySelector('.dot');
+  if (show && !dot) { dot = document.createElement('span'); dot.className = 'dot'; dot.title = 'Update available'; tab.append(dot); }
+  if (!show && dot) dot.remove();
+}
+$('updateCheck').addEventListener('click', async () => renderUpdate(await clipper.update.check()));
+$('updateInstall').addEventListener('click', async () => {
+  if (!confirm('Install the update now? Rivals Clipper closes, installs the new version and opens again. Your clips stay where they are. A Studio export that is still running gets stopped.')) return;
+  renderUpdate(await clipper.update.install($('updateInstall').dataset.force === '1'));
+});
+$('updateCancel').addEventListener('click', async () => renderUpdate(await clipper.update.cancel()));
+clipper.update.onStatus(renderUpdate);
+clipper.update.status().then(renderUpdate).catch(() => {});
+clipper.onClip(replace);
+
+// ---------- tabs ----------
+let studioMounted = false;
+const PAGES = {
+  clipper: ['Clips', 'Review and rank your saved clips.'],
+  studio: ['Studio', 'Turn your best clips into reels, TikToks and videos.'],
+  settings: ['Settings', 'Recording and kill detection for the offline pilot.'],
+};
+function showTab(name) {
+  const [title, sub] = PAGES[name] ?? [name, ''];
+  $('pageTitle').textContent = title;
+  $('pageSub').textContent = sub;
+  document.body.dataset.tab = name;
+  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
+  document.querySelectorAll('.view').forEach((v) => v.classList.toggle('hidden', v.id !== `tab-${name}`));
+  if (name === 'studio' && !studioMounted) {
+    studioMounted = true;
+    // The Studio is a separate ES module (renderer/studio/index.js) that owns #studio-root.
+    import('./studio/index.js')
+      .then((m) => m.mount($('studio-root')))
+      .catch((err) => console.warn('Studio not available yet', err));
+  }
+}
+document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => showTab(t.dataset.tab)));
+
+// ---------- game capture ----------
+let pilotStatus;
+let pilotCaptureBusy = false;
+$('pilotCapture').addEventListener('click', async () => {
+  if (pilotCaptureBusy) return;
+  $('pilotCaptureError').textContent = '';
+  pilotCaptureBusy = true;
+  $('pilotCapture').disabled = true;
+  try { renderStatus(await clipper.capture(!pilotStatus?.captureEnabled)); }
+  catch (error) { $('pilotCaptureError').textContent = error.message; }
+  finally { pilotCaptureBusy = false; $('pilotCapture').disabled = !!pilotStatus?.captureStopping; }
+});
+$('pilotReplay').addEventListener('click', async () => {
+  try { await clipper.saveReplay(); }
+  catch (error) { $('pilotCaptureError').textContent = error.message; }
+});
+
+(async () => {
+  renderStatus(await clipper.status());
+  // Keep the kill-detection numbers fresh while Settings is open.
+  setInterval(async () => {
+    if (!$('tab-settings').classList.contains('hidden')) renderDetection(await clipper.status());
+  }, 3000);
+  await loadSettingsForm();
+  await refreshLibrary();
+})();

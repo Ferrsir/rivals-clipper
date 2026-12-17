@@ -1,0 +1,200 @@
+"""Opt-in renderer smoke test; requires a built tree, Python Playwright, Chromium and FFmpeg.
+Run from the repo: python scripts/test-library-paging.py
+TEST_BROWSER and LIBRARY_BACKEND can point to existing dependencies. Optional SCREENSHOT_DIR
+saves screenshots of generated fixtures only. Nothing reads your account, camera or clip library.
+"""
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+BACKEND = Path(os.environ.get("LIBRARY_BACKEND", ROOT / "dist/main/library.js")).resolve()
+BROWSER = os.environ.get("TEST_BROWSER") or shutil.which("chromium")
+MODE = os.environ.get("BASELINE_ONLY") == "1"
+UI = Path(os.environ.get("TEST_RENDERER_HTML", ROOT / "renderer/index.html")).resolve()
+OUTPUT = os.environ.get("SCREENSHOT_DIR")
+assert BACKEND.exists(), "Run npm run build first"
+
+def setup_fixtures(root):
+    # Identical, synthetic visuals are hard-linked; only the fixture IDs and metadata vary.
+    media = root / "fixture.mp4"
+    cover = root / "fixture.cover.jpg"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                    "color=0x132836:s=320x180:d=1:r=12,drawgrid=w=32:h=32:t=1:c=0x25485a,drawbox=x=36:y=72:w=99:h=10:c=0x66b0ab:t=fill",
+                    "-c:v", "libx264", "-pix_fmt", "yuv420p", str(media)], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(media), "-frames:v", "1", str(cover)], check=True)
+    for i in range(201):
+        hero = ["Magik", "Luna Snow", "Storm"][i % 3]
+        when = 1700000000000 + 86400000*i
+        path = root / f"clip-{i:03}.mp4"
+        os.link(media, path)
+        os.link(cover, root / f"clip-{i:03}.cover.jpg")
+        hits = i % 5
+        rule = {"kills":10*hits, "survived":5} if hits else {}
+        data = dict(version=1, id=str(i), videoFile=str(path), createdAt=when, startTimeEpoch=when,
+                    durationMs=1000, trigger="auto", match={"map":f"Arena {i:03}"}, events=[
+                        {"type":"kill","at":when+100} for _ in range(hits)],
+                    hero=hero, tags=["manual-review"], video={"width":320,"height":180,"fps":12},
+                    audioTracks=[{"index":0,"label":"game"}], score=sum(rule.values()), scoreBreakdown=rule, rating=i%6)
+        (root / f"clip-{i:03}.json").write_text(json.dumps(data))
+
+def run(root):
+    captured = []; external = []; errors = []
+    # Use the production filesystem index, sidecar parser, facets and query/sort logic.
+    # Electron's IPC is the seam. No account calls, capture hardware or personal media.
+    js = """const lib=new (require(process.argv[1]).Library)(()=>process.argv[2]);
+console.log(JSON.stringify(process.argv[3]==='facets'?lib.facets():lib.query(JSON.parse(process.argv[4]))));"""
+    def query(kind, q):
+        if kind == "query": captured.append(q.copy())
+        return json.loads(subprocess.check_output(["node", "-e", js, str(BACKEND), str(root), kind, json.dumps(q)]))
+    def delete_fixture(path):
+        media = Path(path).resolve()
+        assert media.parent == root.resolve() and media.name.startswith("clip-") and media.suffix == ".mp4"
+        media.with_suffix(".json").unlink()
+
+    def screenshot(page,name):
+        if OUTPUT:
+            out=Path(OUTPUT); out.mkdir(exist_ok=True)
+            page.screenshot(path=str(out / name))
+    with sync_playwright() as p:
+        with p.chromium.launch(executable_path=BROWSER, headless=True) as browser:
+            ctx = browser.new_context(offline=True, viewport={"width":1280,"height":850}, reduced_motion="reduce")
+            page = ctx.new_page()
+            page.on("pageerror", lambda error: errors.append(str(error)))
+            page.on("request", lambda req: external.append(req.url) if req.url.startswith(("http:", "https:")) else None)
+            page.expose_function("testLibrary", query)
+            page.expose_function("testDeleteFixture", delete_fixture)
+            page.add_init_script("""const noop=()=>{};
+window.clipper = {
+  ai:{status: async()=>({provider:'none',onboarded:true,claude:{provider:'claude'},codex:{provider:'codex'}})},
+  status: async()=>({msg:'Offline fixture',engine:'local'}), update:{onStatus:noop,status:async()=>null},
+  getSettings:async()=>({}),listMics:async()=>[],onStatus:noop,onClip:cb=>window.testChange=cb,
+  deleteClip:path=>testDeleteFixture(path),
+  clipFacets:async()=>{
+    if(window.testFailFacets){window.testFailFacets=false; throw Error('injected facets error');}
+    const f=await testLibrary('facets',{});
+    if(window.testHoldNextFacets){
+      window.testHoldNextFacets=false;
+      await new Promise(resolve=>{window.testReleaseFacets=resolve;document.documentElement.dataset.testFacetsGate='held';});
+    }
+    return f;
+  }, queryClips:async q=>{
+    if(window.testFail){window.testFail=false; throw Error('injected fixture failure');}
+    const r=await testLibrary('query',q);
+    if(window.testHold && q.text===window.testHold) await new Promise(resolve=>{window.testRelease=resolve;document.documentElement.dataset.testGate=q.text;});
+    return r;
+  }
+};""")
+            page.goto(UI.as_uri())
+            cards=page.locator(".clip-card")
+            if MODE:
+                expect(page.locator("#count")).to_have_text("201")
+                expect(cards).to_have_count(200)
+                assert not page.get_by_role("navigation",name="Clip library pages").count()
+                print("Baseline reproduced: 201 indexed, 200 accessible, no page navigation.")
+                return
+            r=page.locator("#pageRange"); q=page.locator("#q"); pager=page.locator("#libraryPager")
+            def shows(a,b,n):
+                expect(r).to_have_text(f"Showing {a}–{b} of {n} matching clip"+("s" if n!=1 else ""))
+                expect(cards).to_have_count(b-a+1)
+            shows(1,24,201); assert captured[-1]["limit"]==24 and captured[-1]["offset"]==0
+            def stats(clips, hits, hero, score):
+                for field, value in zip(("Clips", "Kills", "Hero", "Best"), (clips, hits, hero, score)):
+                    expect(page.locator("#stat"+field)).to_have_text(value)
+            stats("201","400","Tie (3)","45")
+            expect(page.locator("#statKillsDetail")).to_have_text("Unverified clip data")
+            expect(page.locator("#statHero")).to_have_attribute("title","Luna Snow, Magik, Storm")
+            screenshot(page,"library-first-page.png")
+            nextp=page.locator("#nextClipPage"); prev=page.locator("#prevClipPage")
+            expect(prev).to_be_disabled(); nextp.focus(); nextp.press("Enter"); shows(25,48,201)
+            expect(cards.first.locator(".map")).to_have_text("Arena 176")
+            page.locator("#lastClipPage").click(); shows(193,201,201); expect(nextp).to_be_disabled()
+            stats("201","400","Tie (3)","45")
+            expect(cards.last.locator(".map")).to_have_text("Arena 000"); expect(prev).to_be_focused()
+            cards.last.locator(".watch").click(); expect(page.locator("#clipPlayer")).to_be_visible()
+            expect(page.locator("#clipPlaybackStatus")).to_contain_text("Recorded duration: 1.0")
+            page.locator("#closeClipPlayer").click()
+            page.evaluate("testChange({id:'refresh'})"); shows(193,201,201)
+            page.locator("#firstClipPage").click(); shows(1,24,201)
+            # Exactly nine pages, all 201 distinct results and nothing duplicated.
+            names=[]
+            for i in range(9):
+                shows(i*24+1,min((i+1)*24,201),201)
+                names.extend(cards.locator(".map").all_text_contents())
+                if i<8: nextp.click()
+            assert len(names)==len(set(names))==201
+            q.fill("Magik"); shows(1,24,67); nextp.click(); shows(25,48,67)
+            expect(page.locator("#statClipsDetail")).to_have_text("201 in library")
+            stats("67","133","Magik","45")
+            page.locator("#sort").select_option("score"); shows(1,24,67)
+            stats("67","133","Magik","45")
+            score=[int(x) for x in cards.locator(".score b").all_text_contents()]
+            assert score==sorted(score,reverse=True)
+            q.fill("Arena 001"); shows(1,1,1); expect(page.locator("#pageControls")).to_be_hidden()
+            q.fill("not-a-fixture"); expect(page.locator("#emptyText")).to_have_text("No clips match these filters.")
+            expect(pager).to_be_hidden()
+            stats("0","–","–","–")
+            expect(page.locator("#statBestDetail")).to_have_text("Not scored")
+            # A previous IPC response must not replace a newer search when it finally arrives.
+            page.evaluate("window.testHold='Storm'"); q.fill("Storm")
+            expect(page.locator("html")).to_have_attribute("data-test-gate","Storm")
+            q.fill("Arena 002"); shows(1,1,1); page.evaluate("window.testRelease()")
+            expect(cards.first.locator(".map")).to_have_text("Arena 002")
+            page.locator("#clearFilters").click(); shows(1,24,201)
+            page.evaluate("window.testFail=true"); nextp.click()
+            expect(page.locator("#retryLibrary")).to_be_visible(); expect(cards).to_have_count(0)
+            stats("–","–","–","–")
+            page.locator("#retryLibrary").click(); shows(25,48,201)
+            page.locator("#lastClipPage").click(); shows(193,201,201)
+            # Remove nine synthetic sidecars so the current page no longer exists.
+            for i in range(9): (root/f"clip-{i:03}.json").unlink()
+            page.evaluate("testChange({id:'folder-refresh'})"); shows(169,192,192)
+            expect(nextp).to_be_disabled()
+            page.set_viewport_size({"width":900,"height":640})
+            assert page.locator('#libraryPager').evaluate('(e)=>e.scrollWidth<=e.clientWidth')
+            screenshot(page,"library-last-page.png")
+            # External sidecar removal must agree across the visible range, unfiltered total and
+            # filtered header, even when the query did not wait for a separate facets refresh.
+            (root/"clip-200.json").unlink()
+            prev.click(); shows(145,168,191)
+            expect(page.locator("#statClips")).to_have_text("191")
+            expect(page.locator("#count")).to_have_text("191")
+            q.fill("Arena 009"); shows(1,1,1)
+            expect(page.locator("#count")).to_have_text("1 of 191")
+            # Start one old facets read, then delete through the actual UI. The fresh query and
+            # chips must not regress once the held old response is released.
+            page.locator("#clearFilters").click(); shows(1,24,191)
+            page.evaluate("()=>{window.testHoldNextFacets=true; window.testOldRefresh=testChange({id:'old'});}")
+            expect(page.locator("html")).to_have_attribute("data-test-facets-gate","held")
+            page.once("dialog",lambda d:d.accept())
+            cards.first.locator(".more summary").click()
+            cards.first.get_by_role("button",name="Delete").click()
+            shows(1,24,190)
+            expect(page.locator("#tagChips .chip")).to_have_text("manual-review 190")
+            q.fill("Arena 009"); shows(1,1,1)
+            page.evaluate("async()=>{window.testReleaseFacets();await window.testOldRefresh;}")
+            expect(q).to_have_value("Arena 009")
+            expect(page.locator("#count")).to_have_text("1 of 190")
+            expect(page.locator("#statClips")).to_have_text("1")
+            expect(page.locator("#statClipsDetail")).to_have_text("190 in library")
+            expect(page.locator("#tagChips .chip")).to_have_text("manual-review 190")
+            # A rejected optional facets refresh cannot leave old data on the screen.
+            (root/"clip-009.json").unlink()
+            page.evaluate("window.testFailFacets=true; testChange({id:'read-error'})")
+            expect(page.locator("#emptyText")).to_have_text("No clips match these filters.")
+            expect(page.locator("#count")).to_have_text("0 of 189")
+            expect(page.locator("#statClips")).to_have_text("0")
+            expect(page.locator("#statClipsDetail")).to_have_text("189 in library")
+            assert not errors, errors
+            assert not external, external
+            print(f"PASS: Chromium {browser.version}, 201 unique clips across 9 pages, newest and sorted/filter resets, navigation by keyboard, old clip playback, stale IPC ignored, deletion fallback, retry, compact layout, filtered and unfiltered totals after external deletion, stale facets across UI Delete, failed facets recovery, same-scope summaries across pages/filters, tie and no-data display, zero external requests.")
+            print("Queries:",len(captured),"Max items requested:",max(x['limit'] for x in captured))
+
+if __name__=="__main__":
+    with tempfile.TemporaryDirectory(prefix="rivals-paging-fixtures-") as d:
+        root=Path(d); setup_fixtures(root); run(root)

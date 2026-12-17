@@ -1,0 +1,170 @@
+name: SixStack Windows validation (owner-encrypted download)
+
+# One verified orphan branch only. The first push creates the branch and starts one build.
+# No manual, repeat-push, PR, tag or release events. No changes to default branch.
+on:
+  push:
+    branches:
+      - sixstack/pilot-encrypted-validation
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sixstack-public-windows-validation
+  cancel-in-progress: false
+
+jobs:
+  windows-artifact:
+    if: >-
+      github.repository == 'Ferrsir/rivals-clipper' &&
+      github.event.repository.private == false &&
+      github.run_attempt == '1' &&
+      github.actor == github.repository_owner &&
+      github.ref == 'refs/heads/sixstack/pilot-encrypted-validation' &&
+      github.event_name == 'push' &&
+      github.event.created == true &&
+      github.event.deleted == false
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      CI: 'true'
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0, node24
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Require exactly one native age public recipient before building
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $file = Get-Item -LiteralPath 'PILOT-RECIPIENT.pub' -ErrorAction Stop
+          if ($file.Length -gt 2300 -or $file.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) { throw 'Invalid public recipient file.' }
+          $recipient = [IO.File]::ReadAllText($file.FullName).TrimEnd([char]13,[char]10)
+          if ($recipient -cnotmatch '\Aage1(?:pq1)?[023456789acdefghjklmnpqrstuvwxyz]{58,2200}\z') {
+            throw 'Missing or invalid native age public recipient. No build or upload was attempted.'
+          }
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0, node24
+        with:
+          node-version: '22.x'
+          package-manager-cache: false
+      - name: Verify exact checkout and pinned dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          if ($env:GITHUB_SHA -ne (git rev-parse HEAD)) { throw 'Dispatch and checkout commit do not match.' }
+          if ((git status --porcelain) -ne $null) { throw 'Checkout is not clean.' }
+          node --version
+          npm --version
+          npm ci --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to resolve the locked dependency tree.' }
+      - name: Prepare checksum-verified FFmpeg for tests and packaging
+        shell: pwsh
+        env:
+          SIXSTACK_PINNED_FFPROBE: '1'
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          ./scripts/prepare-window-capture.ps1
+          (Resolve-Path 'native/bin').Path >> $env:GITHUB_PATH
+      - name: Typecheck, tests, local app smoke
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          npm run typecheck
+          npm test
+          npm run build
+          node scripts/verify-private-pilot.cjs
+          node scripts/verify-pilot-capture-renderer.cjs
+      - name: Build and verify portable ZIP inside disposable runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          npm run build:native
+          node scripts/verify-audio-policy.cjs
+          npm run dist -- --win zip --x64
+          node scripts/verify-package.cjs
+          ./scripts/verify-private-pilot-windows.ps1
+      - name: Record commit, versions and checksums for the verified artifact
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          $zip = @(Get-ChildItem release -File -Filter 'SixStack-Pilot-*-x64.zip')
+          if ($zip.Count -ne 1) { throw 'Expected exactly one verified pilot ZIP.' }
+          $app = 'release/win-unpacked/SixStack Pilot.exe'
+          [ordered]@{
+            sha = $env:GITHUB_SHA
+            source_tree = (git rev-parse 'HEAD^{tree}')
+            repository = $env:GITHUB_REPOSITORY
+            run_id = $env:GITHUB_RUN_ID
+            runner = $env:RUNNER_OS
+            arch = $env:RUNNER_ARCH
+            runner_image_version = $env:ImageVersion
+            node = (node --version)
+            npm = (npm --version)
+            version = (node -p "require('./package.json').version")
+            zip = $zip[0].Name
+            zip_bytes = $zip[0].Length
+            zip_sha256 = (Get-FileHash $zip[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            app_sha256 = (Get-FileHash $app -Algorithm SHA256).Hash.ToLowerInvariant()
+            ffmpeg_sha256 = (Get-FileHash 'release/win-unpacked/resources/native/ffmpeg.exe' -Algorithm SHA256).Hash.ToLowerInvariant()
+            audio_helper_sha256 = (Get-FileHash 'release/win-unpacked/resources/native/rc-audio.exe' -Algorithm SHA256).Hash.ToLowerInvariant()
+            app_signature_status = (Get-AuthenticodeSignature $app).Status.ToString()
+            verified = @('unit/integration','mocked capture consent and local Studio','packaged OCR','extract and launch a disposable Windows profile','no physical game capture')
+          } | ConvertTo-Json | Set-Content release/build-receipt.json -Encoding utf8
+      - name: Encrypt the only downloadable package for the owner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$true
+          $file = Get-Item -LiteralPath 'PILOT-RECIPIENT.pub' -ErrorAction Stop
+          if ($file.Length -gt 2300 -or $file.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) { throw 'Invalid public recipient file.' }
+          $recipient = [IO.File]::ReadAllText($file.FullName).TrimEnd([char]13,[char]10)
+          if ($recipient -cnotmatch '\Aage1(?:pq1)?[023456789acdefghjklmnpqrstuvwxyz]{58,2200}\z') { throw 'Invalid recipient.' }
+          $zip = @(Get-ChildItem release -File -Filter 'SixStack-Pilot-*-x64.zip')
+          if ($zip.Count -ne 1) { throw 'Expected one successfully verified ZIP.' }
+          $proof = Get-Content -LiteralPath release/build-receipt.json -Raw | ConvertFrom-Json
+          if ($proof.zip -cne $zip[0].Name -or $proof.zip_sha256 -ne (Get-FileHash $zip[0].FullName -Algorithm SHA256).Hash) {
+            throw 'Plaintext artifact changed after Windows validation.'
+          }
+          $tool = Join-Path $env:RUNNER_TEMP 'sixstack-age-v1.4.0'
+          if (Test-Path -LiteralPath $tool) { throw 'Unexpected pre-existing encryption tool directory.' }
+          New-Item -ItemType Directory -Path $tool | Out-Null
+          $archive = Join-Path $tool 'age-v1.4.0-windows-amd64.zip'
+          Invoke-WebRequest -UseBasicParsing -TimeoutSec 60 -Uri 'https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-windows-amd64.zip' -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne '127128b0b996b289f83515cf623665c720260cbfbb3546fbf5954e5f50b7b45f') { throw 'age archive digest mismatch.' }
+          Expand-Archive -LiteralPath $archive -DestinationPath $tool
+          $ageTool = @(Get-ChildItem -LiteralPath $tool -Filter 'age.exe' -Recurse -File)
+          if ($ageTool.Count -ne 1 -or ((& $ageTool[0].FullName --version).Trim()) -ne 'v1.4.0') { throw 'Unexpected age command.' }
+          $out = Join-Path $env:RUNNER_TEMP 'sixstack-encrypted-only'
+          if (Test-Path -LiteralPath $out) { throw 'Unexpected pre-existing upload staging directory.' }
+          New-Item -ItemType Directory -Path $out | Out-Null
+          $encrypted = Join-Path $out 'SixStack-Windows-x64.zip.age'
+          & $ageTool[0].FullName --encrypt --recipient $recipient --output $encrypted $zip[0].FullName
+          $expected = "age-encryption.org/v1`n"
+          $stream = [IO.File]::OpenRead($encrypted)
+          try {
+            $h = [byte[]]::new($expected.Length)
+            if ($stream.Read($h, 0, $h.Length) -ne $h.Length -or [Text.Encoding]::ASCII.GetString($h) -cne $expected) {
+              throw 'Refusing to upload bytes without an age-encrypted header.'
+            }
+          } finally { $stream.Dispose() }
+          $proof | Add-Member -NotePropertyName encrypted_file -NotePropertyValue 'SixStack-Windows-x64.zip.age'
+          $proof | Add-Member -NotePropertyName encrypted_sha256 -NotePropertyValue (Get-FileHash $encrypted -Algorithm SHA256).Hash.ToLowerInvariant()
+          $proof | Add-Member -NotePropertyName encryption_tool -NotePropertyValue 'age v1.4.0'
+          $proof | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $out 'build-receipt.json') -Encoding utf8
+          if (@(Get-ChildItem -LiteralPath $out -File).Count -ne 2) { throw 'Unexpected upload staging content.' }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0, node24
+        with:
+          name: SixStack-Windows-encrypted-for-owner
+          path: |
+            ${{ runner.temp }}/sixstack-encrypted-only/SixStack-Windows-x64.zip.age
+            ${{ runner.temp }}/sixstack-encrypted-only/build-receipt.json
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0

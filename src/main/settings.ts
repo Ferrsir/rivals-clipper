@@ -1,0 +1,224 @@
+// User settings, stored as JSON in the clips root so they travel with the library.
+// Default root is F:\RivalsClips as Ferris asked.
+
+import fs from 'node:fs';
+import path from 'node:path';
+
+export interface Settings {
+  /** Everything lives under here: clips, logs, settings. */
+  rootFolder: string;
+  /** Seconds the replay buffer keeps in memory. Must be >= preRoll + a bit. */
+  bufferSeconds: number;
+  preRollSeconds: number;
+  postRollSeconds: number;
+  maxClipSeconds: number;
+  /** Kills at most this many seconds apart land in one clip (a double/triple), even with a short post-roll. */
+  chainSeconds: number;
+  /** 'native' = your monitor's resolution, which is what Marvel Rivals renders at. */
+  resolution: 'native' | '1080p' | '1440p' | '2160p';
+  fps: 60 | 120;
+  /** Video bitrate in kbps. 0 = pick from resolution. */
+  bitrateKbps: number;
+  /** Record your mic onto its own track (track 2). The game track never contains the mic. */
+  recordMic: boolean;
+  /** Mic device id from the recorder's device list, or 'default'. */
+  micDeviceId: string;
+  /** 'game-only' records only Marvel Rivals' sound (no Discord/Spotify). 'desktop' records everything you hear. */
+  gameAudio: 'game-only' | 'desktop';
+  /** New clips start with their mic track switched on for reels. You can flip it per clip. */
+  useMicInReelsByDefault: boolean;
+  manualClipHotkey: string;
+  /** Your assists start (and keep alive) a clip too, not just your final hits. */
+  clipAssists: boolean;
+  /** Only auto-save after a single sequence reaches the inclusive minimum; manual clips bypass this. */
+  limitAutoClips: boolean;
+  minimumFinalHits: number;
+  /** Auto-clip kills in the Practice Range too. Off by default; the manual hotkey always works. */
+  clipPractice: boolean;
+  /** Legacy setting. Always false: a signed-in account or an old default is not consent. */
+  aiTagging: boolean;
+  /** Which AI you signed in with. 'none' = skipped the sign-in screen. */
+  aiProvider: 'claude' | 'codex' | 'none';
+  /** Set once the first-launch sign-in screen has been completed or skipped. */
+  onboarded: boolean;
+  /**
+   * How kills are detected and clips recorded.
+   * 'local': screen detection + the built-in recorder (no Overwolf). 'overwolf': Overwolf's game events and recorder.
+   * 'auto': Overwolf when its packages load, otherwise local.
+   */
+  engine: 'auto' | 'overwolf' | 'local';
+  /** Local recorder: which monitor to record, counted on the graphics card that drives the main monitor (0 = main). */
+  captureMonitor: number;
+  /** Local recorder: video encoder. 'auto' picks the one on the card your monitor is plugged into. */
+  localEncoder: 'auto' | 'nvenc' | 'amf' | 'qsv' | 'x264';
+  /** Your in-game name, so the kill feed can tell your kills from your deaths. Empty = learn it from the feed. */
+  playerName: string;
+  /** In-game HUD scale (1 = default). */
+  hudScale: number;
+  hudAspect: number;
+  /** Screen detection checks this many frames per second. */
+  detectionFps: number;
+  /** Read names, streak counts, map and match result from the screen (text recognition). */
+  readScreenText: boolean;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  rootFolder: 'F:\\RivalsClips',
+  bufferSeconds: 60,
+  preRollSeconds: 3,
+  postRollSeconds: 4,
+  // A penta can span 40 s (2026-11-09: 5 kills with gaps up to 13.7 s), so a streak needs room.
+  maxClipSeconds: 60,
+  // The game kept counting that penta across 13.7 s gaps, so kills that far apart are one streak.
+  chainSeconds: 15,
+  resolution: 'native',
+  fps: 60,
+  bitrateKbps: 0,
+  recordMic: true,
+  micDeviceId: 'default',
+  gameAudio: 'game-only',
+  useMicInReelsByDefault: false,
+  manualClipHotkey: 'F9',
+  clipAssists: true,
+  limitAutoClips: false,
+  minimumFinalHits: 3,
+  clipPractice: false,
+  aiTagging: false,
+  aiProvider: 'none',
+  onboarded: false,
+  engine: 'local',
+  captureMonitor: 0,
+  localEncoder: 'auto',
+  playerName: '',
+  hudScale: 1,
+  hudAspect: 0,
+  detectionFps: 10,
+  readScreenText: true,
+};
+
+export const paths = (root: string) => ({
+  root,
+  clips: path.join(root, 'clips'),
+  logs: path.join(root, 'logs'),
+  exports: path.join(root, 'exports'),
+  reels: path.join(root, 'exports', 'reels'),
+  studio: path.join(root, 'studio'),
+  music: path.join(root, 'music'),
+  settings: path.join(root, 'settings.json'),
+  heroRoles: path.join(root, 'hero-roles.json'),
+});
+
+const clampInt = (v: unknown, min: number, max: number, fallback: number) => {
+  const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
+  return typeof n === 'number' && Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback;
+};
+const oneOf = <T extends string | number>(v: unknown, options: readonly T[], fallback: T): T =>
+  options.includes(v as T) ? (v as T) : options.includes(Number(v) as T) ? (Number(v) as T) : fallback;
+const bool = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback);
+const str = (v: unknown, fallback: string) => (typeof v === 'string' && v.trim() ? v.trim() : fallback);
+
+/**
+ * Turn anything (a settings file someone edited, a form with an empty box) into valid settings.
+ * Keys not in DEFAULT_SETTINGS are dropped, wrong types fall back to `base`, numbers are kept in sane ranges.
+ */
+export function sanitizeSettings(raw: unknown, base: Settings = DEFAULT_SETTINGS): Settings {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  // Any setting without a rule below still survives if it has the same type as its default,
+  // so settings added elsewhere are never silently dropped.
+  const passthrough: Record<string, unknown> = {};
+  for (const [k, def] of Object.entries(DEFAULT_SETTINGS)) {
+    const v = k in r ? r[k] : (base as unknown as Record<string, unknown>)[k];
+    passthrough[k] = v !== null && typeof v === typeof def && Array.isArray(v) === Array.isArray(def) ? v : def;
+  }
+  const postRollSeconds = clampInt(r.postRollSeconds, 3, 4, base.postRollSeconds);
+  // Never below 60: the old 20 s cap cut multi-kills in half (and older settings files still say 20).
+  const maxClipSeconds = clampInt(r.maxClipSeconds, 60, 300, base.maxClipSeconds);
+  const preRollSeconds = Math.min(clampInt(r.preRollSeconds, 3, 4, base.preRollSeconds), Math.max(0, maxClipSeconds - postRollSeconds));
+  const s: Settings = {
+    ...(passthrough as unknown as Settings),
+    rootFolder: str(r.rootFolder, base.rootFolder),
+    preRollSeconds,
+    postRollSeconds,
+    maxClipSeconds,
+    chainSeconds: clampInt(r.chainSeconds, 4, 20, base.chainSeconds),
+    // The buffer has to hold the whole pre-roll plus a margin, or clips come out short.
+    bufferSeconds: Math.max(clampInt(r.bufferSeconds, 20, 300, base.bufferSeconds), preRollSeconds + 10),
+    resolution: oneOf(r.resolution, ['native', '1080p', '1440p', '2160p'] as const, base.resolution),
+    fps: oneOf(r.fps, [60, 120] as const, base.fps),
+    bitrateKbps: clampInt(r.bitrateKbps, 0, 200_000, base.bitrateKbps),
+    recordMic: bool(r.recordMic, base.recordMic),
+    micDeviceId: str(r.micDeviceId, base.micDeviceId),
+    gameAudio: oneOf(r.gameAudio, ['game-only', 'desktop'] as const, base.gameAudio),
+    useMicInReelsByDefault: bool(r.useMicInReelsByDefault, base.useMicInReelsByDefault),
+    manualClipHotkey: typeof r.manualClipHotkey === 'string' ? r.manualClipHotkey.trim().slice(0, 40) : base.manualClipHotkey,
+    clipAssists: bool(r.clipAssists, base.clipAssists),
+    // Keep unavailable until the HUD adapter is validated on labeled Windows footage.
+    limitAutoClips: false,
+    minimumFinalHits: clampInt(r.minimumFinalHits, 2, 6, base.minimumFinalHits),
+    clipPractice: bool(r.clipPractice, base.clipPractice),
+    aiTagging: false,
+    aiProvider: oneOf(r.aiProvider, ['claude', 'codex', 'none'] as const, base.aiProvider),
+    onboarded: bool(r.onboarded, base.onboarded),
+  };
+  return s;
+}
+
+export function loadSettings(root = DEFAULT_SETTINGS.rootFolder): Settings {
+  const p = paths(root);
+  try {
+    const raw = JSON.parse(fs.readFileSync(p.settings, 'utf8'));
+    return sanitizeSettings(raw, { ...DEFAULT_SETTINGS, rootFolder: root });
+  } catch {
+    return { ...DEFAULT_SETTINGS, rootFolder: root };
+  }
+}
+
+/** Write a file so a crash or power cut mid-write never leaves it half-written. */
+export function writeFileAtomic(file: string, data: string): void {
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, data);
+  fs.renameSync(tmp, file);
+}
+
+export function saveSettings(s: Settings): void {
+  const p = paths(s.rootFolder);
+  fs.mkdirSync(p.root, { recursive: true });
+  writeFileAtomic(p.settings, JSON.stringify(s, null, 2));
+}
+
+export function ensureFolders(root: string): void {
+  const p = paths(root);
+  for (const dir of [p.root, p.clips, p.logs, p.exports, p.reels, p.studio, p.music]) fs.mkdirSync(dir, { recursive: true });
+}
+
+/** Bitrate that keeps enough detail for a 9:16 crop and re-encode later. */
+export function defaultBitrate(height: number, fps: number): number {
+  const base = height >= 2160 ? 60000 : height >= 1440 ? 35000 : 20000;
+  return fps > 60 ? Math.round(base * 1.5) : base;
+}
+
+export function resolveResolution(setting: Settings['resolution'], native: { width: number; height: number }) {
+  if (setting === 'native') return native;
+  const h = setting === '1080p' ? 1080 : setting === '1440p' ? 1440 : 2160;
+  const aspect = native.width / native.height || 16 / 9;
+  return { width: Math.round((h * aspect) / 2) * 2, height: h };
+}
+
+/** Local-mode settings with bad values (an empty box, a hand-edited file) replaced by safe ones. */
+export function localOptions(s: Partial<Settings>) {
+  const num = (v: unknown, min: number, max: number, fallback: number) => {
+    const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
+    return typeof n === 'number' && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+  };
+  const encoders = ['auto', 'nvenc', 'amf', 'qsv', 'x264'] as const;
+  return {
+    engine: (['auto', 'overwolf', 'local'] as const).includes(s.engine as never) ? (s.engine as Settings['engine']) : 'local',
+    captureMonitor: Math.round(num(s.captureMonitor, 0, 7, 0)),
+    localEncoder: encoders.includes(s.localEncoder as never) ? (s.localEncoder as Settings['localEncoder']) : 'auto',
+    playerName: typeof s.playerName === 'string' ? s.playerName.trim().slice(0, 40) : '',
+    hudAspect: num(s.hudAspect, 0, 5, 0),
+    hudScale: Math.round(num(s.hudScale, 0.5, 1.5, 1) * 100) / 100,
+    detectionFps: Math.round(num(s.detectionFps, 4, 20, 10)),
+    readScreenText: typeof s.readScreenText === 'boolean' ? s.readScreenText : true,
+  };
+}

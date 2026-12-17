@@ -1,0 +1,89 @@
+{
+  "name": "sixstack-private-pilot",
+  "productName": "SixStack Pilot",
+  "version": "0.5.1-pilot.2",
+  "description": "Auto-clips Marvel Rivals kills and streaks, stores and ranks highlights, and (soon) turns them into reels.",
+  "author": {
+    "name": "Ferris"
+  },
+  "license": "MIT",
+  "main": "dist/main/pilot-entry.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "start": "npm run build && electron .",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node -e \"require('fs').rmSync('dist-test',{recursive:true,force:true})\" && tsc -p tsconfig.test.json && node --test dist-test/test/*.test.js",
+    "dist": "npm run build && electron-builder --publish=never",
+    "harness": "npm run build && node dist/tools/harness.js",
+    "build:native": "pwsh -NoProfile -File scripts/build-native.ps1",
+    "predist": "pwsh -NoProfile -File scripts/prepare-window-capture.ps1"
+  },
+  "build": {
+    "appId": "com.ferris.sixstack.privatepilot",
+    "productName": "SixStack Pilot",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "!dist/tools/**",
+      "renderer/**/*",
+      "package.json",
+      "!node_modules/@tesseract.js-data/eng/4.0.0/**",
+      "!node_modules/ffmpeg-static/ffmpeg.exe",
+      "!dist/main/ai-auth.*",
+      "!dist/main/ai-tagger.*",
+      "!dist/main/ai-tag-consent.*",
+      "!dist/main/updater.*",
+      "!dist/main/studio/publish/**",
+      "!dist/main/studio/openverse.*"
+    ],
+    "win": {
+      "target": "zip",
+      "executableName": "SixStack Pilot",
+      "artifactName": "SixStack-Pilot-${version}-x64.${ext}"
+    },
+    "asarUnpack": [
+      "node_modules/**",
+      "node_modules/tesseract.js-core/**"
+    ],
+    "extraResources": [
+      {
+        "from": "native/bin",
+        "to": "native",
+        "filter": [
+          "rc-audio.exe",
+          "ffmpeg.exe",
+          "ffmpeg-LICENSE.txt"
+        ]
+      },
+      {
+        "from": "LICENSE",
+        "to": "APP-LICENSE.txt"
+      },
+      {
+        "from": "PRIVATE-PILOT.txt",
+        "to": "PRIVATE-PILOT.txt"
+      }
+    ],
+    "npmRebuild": false
+  },
+  "dependencies": {
+    "@tesseract.js-data/eng": "1.0.0",
+    "ffmpeg-static": "5.3.0",
+    "tesseract.js": "7.0.0"
+  },
+  "devDependencies": {
+    "@overwolf/ow-electron": "44.9.0",
+    "@overwolf/ow-electron-packages-types": "1.1.14",
+    "@types/node": "22.15.0",
+    "electron": "45.2.2",
+    "electron-builder": "26.18.0",
+    "typescript": "5.8.3"
+  },
+  "overrides": {
+    "glob@>=9.0.0 <=14.0.1": "14.0.2",
+    "minimatch@>=7.0.0 <11.0.1": "11.0.1"
+  },
+  "private": true
+}

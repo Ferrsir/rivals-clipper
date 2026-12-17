@@ -1,0 +1,13 @@
+SixStack 0.5.1-pilot.2 — owner validation, Windows x64
+
+No installation, sign-in, payment, updater, or upload. Do not redistribute this
+validation artifact. Do not override SmartScreen or any signature warning.
+Capture starts off. Enable it only to capture the Marvel Rivals window and game
+audio. No microphone, desktop recording, or cloud clips. The regular Rivals
+Clipper library is never imported. Use only your own authorized test clips.
+
+The app is MIT-licensed (APP-LICENSE.txt). Electron includes its own notices.
+The separately bundled FFmpeg executable is the pinned Gyan 9.0.2 full build;
+its own license is in native/ffmpeg-LICENSE.txt. Verify corresponding source
+and all required notices before any wider redistribution, including testers.
+This app is unofficial and is not affiliated with Marvel or NetEase.
