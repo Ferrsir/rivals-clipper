@@ -26,10 +26,12 @@ async function main() {
 
   const unpacked = path.resolve(__dirname, '../release/win-unpacked');
   const resources = path.join(unpacked, 'resources');
-  for (const file of ['native/rc-audio.exe', 'native/ffmpeg.exe',
+  for (const file of ['native/rc-audio.exe', 'native/ffmpeg.exe', 'native/ffmpeg-LICENSE.txt', 'THIRD_PARTY_NOTICES.md', 'LICENSE.txt',
     'app.asar.unpacked/node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz']) {
     assert.ok(fs.existsSync(path.join(resources, file)), `Missing packaged dependency: ${file}`);
   }
+  assert.ok(fs.existsSync(path.join(unpacked, 'LICENSES.chromium.html')), 'Missing Chromium notices (LICENSES.chromium.html)');
+  assert.ok(['LICENSE.electron.txt', 'LICENSE'].some(f => fs.existsSync(path.join(unpacked, f))), 'Missing Electron license');
   const help = spawnSync(path.join(resources, 'native/ffmpeg.exe'), ['-hide_banner', '-h', 'filter=gfxcapture'], { encoding: 'utf8', windowsHide: true });
   assert.equal(help.status, 0);
   assert.match(help.stdout, /window_exe/);
