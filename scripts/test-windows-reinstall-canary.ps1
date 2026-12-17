@@ -36,10 +36,10 @@ function Install-Canary([string] $setup) {
     throw 'Installer did not populate the disposable destination.'
   }
 }
-function Run-Probe([bool] $isCandidate) {
+function Run-Probe([bool] $isCandidate, [string] $version) {
   $env:ELECTRON_RUN_AS_NODE = '1'
   try {
-    & $exe $probe $asar $library $profile ($isCandidate.ToString().ToLowerInvariant())
+    & $exe $probe $asar $library $profile ($isCandidate.ToString().ToLowerInvariant()) $version
     if ($LASTEXITCODE -ne 0) { throw "Installed package probe failed with exit code $LASTEXITCODE." }
   } finally { Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue }
 }
@@ -83,9 +83,9 @@ Write-Output "Verified release installer SHA-256 $oldSha and candidate extracted
 const path = require('node:path');
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
-const [asar, library, profile, candidate] = process.argv.slice(2);
+const [asar, library, profile, candidate, version] = process.argv.slice(2);
 const pkg = require(path.join(asar, 'package.json'));
-assert.equal(pkg.version, '0.5.1');
+assert.equal(pkg.version, version);
 const pointer = fs.readFileSync(path.join(profile, 'library-root.txt'), 'utf8').trim();
 assert.equal(pointer, library);
 const settings = require(path.join(asar, 'dist/main/settings.js')).loadSettings(pointer);
@@ -107,7 +107,7 @@ if (candidate === 'true') {
 } else {
   assert.equal(fs.existsSync(path.join(asar, 'dist/main/ai-tag-consent.js')), false);
 }
-console.log('Packaged v0.5.1 reads the fixture settings, local clip, and expected consent behavior.');
+console.log('Packaged '+version+' reads the fixture settings, local clip, and expected consent behavior.');
 '@ | Set-Content -LiteralPath $probe -Encoding utf8
 
 # Probe the fixture through production modules, no gameplay, provider login, telemetry or real media.
@@ -128,10 +128,10 @@ if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $clipFile -PathType Leaf)) 
 $before = @{}
 foreach ($f in $files) { $before[$f] = (Get-FileHash -Algorithm SHA256 -LiteralPath $f).Hash }
 
-Run-Probe $false
+Run-Probe $false '0.5.1'
 $oldAsar = (Get-FileHash -Algorithm SHA256 -LiteralPath $asar).Hash
 Install-Canary $new
-Run-Probe $true
+Run-Probe $true '0.5.1'
 $newAsar = (Get-FileHash -Algorithm SHA256 -LiteralPath $asar).Hash
 if ($newAsar -eq $oldAsar) { throw 'Reinstall did not replace the packaged application.' }
 foreach ($f in $files) {
@@ -141,3 +141,43 @@ foreach ($f in $files) {
 if ($LASTEXITCODE -ne 0) { throw 'Synthetic video or tone would not decode after reinstall.' }
 Write-Output "RC_CANARY_PASS exact published v0.5.1 -> PR #46 v0.5.1 reinstall; installed app.asar changed, packaged runtime probes passed, byte-identical synthetic settings, clip, metadata and profile pointer, and no AI consent granted."
 Write-Output 'This was a same-version reinstall. It did not invoke the GUI or higher-version auto-update path and is not approval to publish.'
+
+# Restore the official old build so the actual higher-version test starts with the released updater.
+$higher = $env:RC_HIGHER_INSTALLER
+$higherSha = $env:RC_HIGHER_SHA
+if (!$higher -or !$higherSha -or !(Test-Path -LiteralPath $higher -PathType Leaf)) {
+  throw 'Canary-only higher-version installer is missing.'
+}
+$full = [IO.Path]::GetFullPath($higher)
+$prefix = [IO.Path]::GetFullPath($env:RUNNER_TEMP).TrimEnd('\') + '\rc-higher-'
+if (!$full.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase) -or
+    !($full -like '*\release\RivalsClipper-Setup-0.5.2.exe') -or $higherSha -notmatch '^[a-f0-9]{64}$') {
+  throw 'Higher-version installer is not a checksum-pinned hosted-runner build.'
+}
+Assert-Bytes $full (Get-Item -LiteralPath $full).Length $higherSha
+Install-Canary $old
+Run-Probe $false '0.5.1'
+if ((Get-FileHash -Algorithm SHA256 -LiteralPath $asar).Hash -ne $oldAsar) { throw 'Exact published package was not restored.' }
+$download = Join-Path $parent 'update-download'
+$harness = Join-Path $PSScriptRoot 'test-windows-upgrade-fixture.cjs'
+$env:ELECTRON_RUN_AS_NODE = '1'
+try {
+  & $exe $harness $asar $library $install $download $full $higherSha
+  if ($LASTEXITCODE -ne 0) { throw 'Installed v0.5.1 upgrade fixture failed.' }
+} finally { Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue }
+$deadline = (Get-Date).AddMinutes(3)
+do {
+  Start-Sleep -Seconds 2
+  try {
+    $ready = (Test-Path -LiteralPath $exe -PathType Leaf) -and
+        ((Get-FileHash -Algorithm SHA256 -LiteralPath $asar).Hash -notin @($oldAsar,$newAsar))
+  } catch { $ready = $false }
+} until ($ready -or (Get-Date) -gt $deadline)
+if (!$ready) { throw 'Native updater did not replace the official ASAR on time.' }
+Run-Probe $true '0.5.2'
+foreach ($f in $files) {
+  if ((Get-FileHash -Algorithm SHA256 -LiteralPath $f).Hash -ne $before[$f]) { throw 'Higher-version upgrade did not preserve synthetic local data.' }
+}
+& $ffmpeg -nostdin -v error -i $clipFile -map 0:v:0 -map 0:a:0 -f null NUL
+if ($LASTEXITCODE -ne 0) { throw 'Synthetic video or tone would not decode after upgrade.' }
+Write-Output "RC_HIGHER_CANARY_PASS official 0.5.1 -> scratch 0.5.2, via installed updater with loopback fixture; temporary installer SHA-256 $higherSha; synthetic media/configuration intact and AI tagging still off. No public latest feed, signing, GUI restart, or public release exercised."
