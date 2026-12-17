@@ -23,5 +23,5 @@ $receipt = @{ created_utc=[DateTime]::UtcNow.ToString('o'); source_commit='FILL_
   windows=@{version=$os.Version; build=$os.BuildNumber}; gpu=$gpu;
   installer=@{name=$file.Name; bytes=$file.Length; sha256=(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant(); signature=$signature.Status.ToString()};
   checks=$checks; note='Hardware results must be filled from actual observation. Pending is not a pass. Review machine metadata before sharing.' }
-$receipt | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Output -Encoding utf8 -NoClobber
+$receipt | ConvertTo-Json -Depth 8 | Out-File -LiteralPath $Output -Encoding utf8 -NoClobber
 Write-Output 'Receipt created with pending acceptance fields. No installer was executed.'
