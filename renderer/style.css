@@ -344,3 +344,11 @@ summary:focus-visible, [tabindex="-1"]:focus-visible { outline: 2px solid var(--
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+/* Personal match grouping uses the existing Library, without a separate empty destination. */
+#localMatchEditor { max-width: min(540px, calc(100vw - 32px)); padding: 24px; background: var(--panel); color: var(--text); border: 1px solid var(--line-2); border-radius: var(--radius); }
+#localMatchEditor::backdrop { background: rgba(4, 5, 12, 0.78); }
+#localMatchEditor p { margin: 12px 0; }
+#rawMatchReference:empty { display: none; }
+#localMatchEditor p, .local-match { overflow-wrap: anywhere; }
+#localMatchReference { display: block; width: 100%; margin-top: 8px; }
+#localMatchStatus { min-height: 1.5em; }

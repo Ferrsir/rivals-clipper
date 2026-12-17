@@ -58,6 +58,13 @@ console.log(JSON.stringify(process.argv[3]==='facets'?lib.facets():lib.query(JSO
         assert media.parent == root.resolve() and media.name.startswith("clip-") and media.suffix == ".mp4"
         media.with_suffix(".json").unlink()
 
+    def set_match(path, reference):
+        # Same function invoked by main-process clip:setLocalMatch. Writes actual fixture sidecars.
+        js = """const {setLocalMatchReference}=require(process.argv[1]);
+console.log(JSON.stringify(setLocalMatchReference(process.argv[2],process.argv[3],process.argv[4])));"""
+        return json.loads(subprocess.check_output(["node", "-e", js,
+            str(BACKEND.parent / "local-match.js"), path, str(root), reference]))
+
     def screenshot(page,name):
         if OUTPUT:
             out=Path(OUTPUT); out.mkdir(exist_ok=True)
@@ -71,12 +78,18 @@ console.log(JSON.stringify(process.argv[3]==='facets'?lib.facets():lib.query(JSO
             page.on("request", lambda req: external.append(req.url) if req.url.startswith(("http:", "https:")) else None)
             page.expose_function("testLibrary", query)
             page.expose_function("testDeleteFixture", delete_fixture)
+            page.expose_function("testSetMatch", set_match)
             page.add_init_script("""const noop=()=>{};
 window.clipper = {
   ai:{status: async()=>({provider:'none',onboarded:true,claude:{provider:'claude'},codex:{provider:'codex'}})},
   status: async()=>({msg:'Offline fixture',engine:'local'}), update:{onStatus:noop,status:async()=>null},
   getSettings:async()=>({}),listMics:async()=>[],onStatus:noop,onClip:cb=>window.testChange=cb,
   deleteClip:path=>testDeleteFixture(path),
+  setLocalMatch:async(path,reference)=>{
+    if(window.testFailMatch){window.testFailMatch=false;throw Error('injected save failure');}
+    if(window.testHoldMatch) await new Promise(resolve=>{window.testReleaseMatch=resolve;document.documentElement.dataset.testMatchGate='held';});
+    return testSetMatch(path,reference);
+  },
   clipFacets:async()=>{
     if(window.testFailFacets){window.testFailFacets=false; throw Error('injected facets error');}
     const f=await testLibrary('facets',{});
@@ -206,10 +219,65 @@ window.clipper = {
             expect(page.locator("#count")).to_have_text("0 of 189")
             expect(page.locator("#statClips")).to_have_text("0")
             expect(page.locator("#statClipsDetail")).to_have_text("189 in library")
+            # Assign two real local sidecars, retry a failed save, filter, reload and remove.
+            page.locator("#clearFilters").click(); shows(1,24,189)
+            page.locator("#sort").select_option("new")
+            expect(cards.first.locator(".map")).to_have_text("Arena 198")
+            page.set_viewport_size({"width":1280,"height":850})
+            match_ref = 'Friday <squad> & friends'
+            original = (root/"clip-198.json").read_bytes()
+            def edit_first():
+                cards.first.locator(".more summary").click()
+                cards.first.locator(".editLocalMatch").click()
+                expect(page.locator("#localMatchEditor")).to_be_visible()
+                expect(page.locator("#localMatchReference")).to_be_focused()
+            edit_first()
+            page.locator("#localMatchReference").fill(match_ref)
+            page.set_viewport_size({"width":900,"height":640})
+            assert page.locator('#localMatchEditor').evaluate('(e)=>e.scrollWidth<=e.clientWidth')
+            screenshot(page,"library-match-reference.png")
+            page.evaluate("window.testFailMatch=true")
+            page.locator("#saveLocalMatch").click()
+            expect(page.locator("#localMatchStatus")).to_contain_text("could not be saved")
+            expect(page.locator("#localMatchReference")).to_have_value(match_ref)
+            assert (root/"clip-198.json").read_bytes() == original
+            page.evaluate("window.testHoldMatch=true")
+            page.locator("#saveLocalMatch").click()
+            expect(page.locator("html")).to_have_attribute("data-test-match-gate","held")
+            expect(page.locator("#saveLocalMatch")).to_be_disabled()
+            page.keyboard.press("Escape"); expect(page.locator("#localMatchEditor")).to_be_visible()
+            page.evaluate("window.testHoldMatch=false;window.testReleaseMatch()")
+            expect(page.locator("#localMatchEditor")).to_be_hidden()
+            expect(cards.first.locator(".local-match")).to_have_text("Match reference (user-provided): "+match_ref)
+            expect(cards.first.locator(".local-match squad")).to_have_count(0)
+            expect(page.locator("#fLocalMatch")).to_be_focused()
+            changed=json.loads((root/"clip-198.json").read_text())
+            assert changed.pop("localMatch")["source"] == "user"
+            assert changed == json.loads(original)
+            q.fill("Arena 197"); shows(1,1,1); edit_first()
+            page.locator("#localMatchReference").fill(match_ref)
+            page.locator("#saveLocalMatch").click()
+            expect(page.locator("#localMatchEditor")).to_be_hidden()
+            page.locator("#clearFilters").click(); shows(1,24,189)
+            page.locator("#fLocalMatch").select_option(match_ref); shows(1,2,2)
+            expect(page.locator("#statClipsDetail")).to_have_text("189 in library")
+            page.reload(); shows(1,24,189)
+            page.locator("#fLocalMatch").select_option(match_ref); shows(1,2,2)
+            edit_first(); expect(page.locator("#localMatchReference")).to_have_value(match_ref)
+            page.locator("#localMatchReference").fill("")
+            page.locator("#saveLocalMatch").click(); expect(page.locator("#localMatchEditor")).to_be_hidden()
+            shows(1,1,1)
+            edit_first(); page.locator("#localMatchReference").fill("")
+            page.locator("#saveLocalMatch").click(); expect(page.locator("#localMatchEditor")).to_be_hidden()
+            shows(1,24,189)
+            expect(page.locator("#fLocalMatch")).to_have_value("")
+            assert "localMatch" not in json.loads((root/"clip-198.json").read_text())
+            assert "localMatch" not in json.loads((root/"clip-197.json").read_text())
             assert not errors, errors
             assert not external, external
             print(f"PASS: Chromium {browser.version}, 201 unique clips across 9 pages, newest and sorted/filter resets, navigation by keyboard, old clip playback, stale IPC ignored, deletion fallback, retry, compact layout, filtered and unfiltered totals after external deletion, stale facets across UI Delete, failed facets recovery, same-scope summaries across pages/filters, tie and no-data display, zero external requests.")
             print("Queries:",len(captured),"Max items requested:",max(x['limit'] for x in captured))
+            print("PASS: local match reference assign/retry/busy/Escape/filter/reload/remove through production disk writes; escaped text; raw metadata preserved; zero external requests.")
 
 if __name__=="__main__":
     with tempfile.TemporaryDirectory(prefix="rivals-paging-fixtures-") as d:

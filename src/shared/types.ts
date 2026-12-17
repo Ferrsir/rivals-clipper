@@ -39,6 +39,13 @@ export interface MatchContext {
   outcome?: 'Victory' | 'Defeat' | 'Draw';
 }
 
+/** A personal grouping label, never proof of an official match or player identity. */
+export interface LocalMatchReference {
+  reference: string;
+  source: 'user';
+  assignedAt: number;
+}
+
 /** Written next to every clip as <clip>.json. The Library and Reel Maker read this. */
 export interface ClipSidecar {
   version: 1;
@@ -51,6 +58,8 @@ export interface ClipSidecar {
   trigger: 'auto' | 'manual';
   hero?: string;
   match: MatchContext;
+  /** Separate from raw game metadata so manual grouping cannot upgrade its provenance. */
+  localMatch?: LocalMatchReference;
   events: ClipEvent[];
   /** Your ult went from full to used within a few seconds of the first kill. */
   ultUsedBeforeKills: boolean;
