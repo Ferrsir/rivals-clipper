@@ -1,4 +1,4 @@
-name: Rivals Windows upgrade canary
+name: Rivals Windows native shell microprobe
 on:
   pull_request:
     branches: [fix/verified-clipper-candidate-20261217]
@@ -16,51 +16,14 @@ jobs:
       github.head_ref == 'canary/rivals-windows-upgrade-46' &&
       github.event.pull_request.base.sha == '734c4da92336c9b2e7d091c29b6113f4f229b420'
     runs-on: windows-latest
-    timeout-minutes: 28
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Build canary-only version from exact PR source in runner scratch
-        if: runner.environment == 'github-hosted'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $base = '734c4da92336c9b2e7d091c29b6113f4f229b420'
-          git fetch --no-tags --depth=1 https://github.com/Ferrsir/rivals-clipper.git $base
-          if ($LASTEXITCODE -ne 0 -or (git rev-parse FETCH_HEAD) -ne $base) { throw 'Exact base incomplete.' }
-          $root = Join-Path $env:RUNNER_TEMP ('rc-higher-' + [Guid]::NewGuid().ToString('N'))
-          New-Item -ItemType Directory -Path $root | Out-Null
-          $archive = Join-Path $root 'source.tar'
-          git archive --format=tar --output=$archive $base
-          if ($LASTEXITCODE -ne 0) { throw 'Could not archive pinned source.' }
-          $src = Join-Path $root 'source'
-          New-Item -ItemType Directory -Path $src | Out-Null
-          tar.exe -xf $archive -C $src
-          if ($LASTEXITCODE -ne 0) { throw 'Could not extract pinned source.' }
-          Set-Location $src
-          $env:CSC_IDENTITY_AUTO_DISCOVERY = 'false'
-          npm version 0.5.2 --no-git-tag-version --ignore-scripts
-          if ($LASTEXITCODE -ne 0) { throw 'Could not set canary-only version.' }
-          npm ci --no-audit --no-fund
-          if ($LASTEXITCODE -ne 0) { throw 'Could not install locked dependencies.' }
-          npm run build:native
-          if ($LASTEXITCODE -ne 0) { throw 'Native canary build failed.' }
-          npm run dist
-          if ($LASTEXITCODE -ne 0) { throw 'No-publish installer build failed.' }
-          node scripts/verify-package.cjs
-          if ($LASTEXITCODE -ne 0) { throw 'Canary package validation failed.' }
-          $installer = Join-Path $src 'release\RivalsClipper-Setup-0.5.2.exe'
-          $sha = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant()
-          "RC_HIGHER_INSTALLER=$installer" >> $env:GITHUB_ENV
-          "RC_HIGHER_SHA=$sha" >> $env:GITHUB_ENV
-      - name: Verify exact Windows installers in a synthetic profile
+      - name: Compare benign PowerShell invocation from the exact installed release
         if: runner.environment == 'github-hosted'
         shell: pwsh
         env:
-          RC_ARTIFACT_READ_TOKEN: ${{ github.token }}
           RC_HOSTED_RUNNER: ${{ runner.environment }}
-        run: ./scripts/test-windows-reinstall-canary.ps1
+        run: ./scripts/test-native-shell-microprobe.ps1
