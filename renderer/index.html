@@ -72,11 +72,27 @@
       <div id="packagesWarning" class="notice error hidden" role="alert"></div>
 
       <section id="tab-clipper" class="view">
-        <div class="stats" aria-label="Library at a glance">
-          <div class="stat gold"><span class="stat-label">Clips</span><span id="statClips" class="stat-value">0</span></div>
-          <div class="stat pink"><span class="stat-label" title="Final-hit events in the clips shown. Assists aren’t counted.">Final hits shown</span><span id="statKills" class="stat-value">0</span></div>
-          <div class="stat blue"><span class="stat-label">Most played</span><span id="statHero" class="stat-value">–</span></div>
-          <div class="stat green"><span class="stat-label">Best score shown</span><span id="statBest" class="stat-value">–</span></div>
+        <div class="stats" aria-label="Matching clips across all pages">
+          <div class="stat gold">
+            <span class="stat-label">Clips</span>
+            <span id="statClips" class="stat-value">–</span>
+            <span id="statClipsDetail" class="muted small"></span>
+          </div>
+          <div class="stat pink" title="Counts events stored as kills in matching clips, not verified final hits. Assists are excluded; overlapping clips may count an event twice.">
+            <span class="stat-label">Hit detections</span>
+            <span id="statKills" class="stat-value">–</span>
+            <span id="statKillsDetail" class="muted small"></span>
+          </div>
+          <div class="stat blue" title="Based on hero metadata in the matching clips, not matches played. Clips without a recognized hero don’t count.">
+            <span class="stat-label">Most clipped hero</span>
+            <span id="statHero" class="stat-value">–</span>
+            <span id="statHeroDetail" class="muted small"></span>
+          </div>
+          <div class="stat green" title="Highest score from saved clip rules, not a verified gameplay rating. Star ratings and AI hype aren’t included.">
+            <span class="stat-label">Best rule score</span>
+            <span id="statBest" class="stat-value">–</span>
+            <span id="statBestDetail" class="muted small"></span>
+          </div>
         </div>
 
         <div class="toolbar">
@@ -84,9 +100,9 @@
           <select id="fHero" aria-label="Hero"><option value="">All heroes</option></select>
           <select id="fMap" aria-label="Map"><option value="">All maps</option></select>
           <select id="fType" aria-label="Mode"><option value="">All modes</option></select>
-          <select id="fKills" aria-label="Recorded final hits">
-            <option value="0">Any final-hit count</option><option value="2">2+ final hits</option><option value="3">3+ final hits</option>
-            <option value="4">4+ final hits</option><option value="5">5+ final hits</option><option value="6">6+ final hits</option>
+          <select id="fKills" aria-label="Unverified hit detections">
+            <option value="0">Any hit count</option><option value="2">2+ logged hits</option><option value="3">3+ logged hits</option>
+            <option value="4">4+ logged hits</option><option value="5">5+ logged hits</option><option value="6">6+ logged hits</option>
           </select>
           <select id="fRating" aria-label="Rating">
             <option value="0">Any rating</option><option value="3">3★ and up</option><option value="4">4★ and up</option><option value="5">5★ only</option>
@@ -100,7 +116,7 @@
           <label class="sort">Sort
             <select id="sort">
               <option value="new">Newest</option><option value="score">Best score</option>
-              <option value="kills">Most final hits</option><option value="rating">My rating</option>
+              <option value="kills">Most logged hits</option><option value="rating">My rating</option>
             </select>
           </label>
           <button id="aiTagAll" class="ai-all"><svg><use href="#i-spark"/></svg><span>AI-tag untagged clips</span></button>
@@ -169,11 +185,11 @@
 
               <div class="capture-rules">
               <h3 class="group"><svg><use href="#i-target"/></svg>What gets clipped</h3>
-              <label class="check"><input type="checkbox" id="limitAutoClips" aria-describedby="hitRuleHint"><span>Only auto-clip multikills</span></label>
+              <label class="check"><input type="checkbox" id="limitAutoClips" disabled aria-describedby="hitRuleHint"><span>Only auto-clip multikills</span></label>
               <label class="field">Minimum final hits per sequence
                 <select id="minimumFinalHits" data-number disabled aria-describedby="hitRuleHint"><option value="2">2 or more</option><option value="3">3 or more</option><option value="4">4 or more</option><option value="5">5 or more</option><option value="6">6 or more</option></select>
               </label>
-              <p id="hitRuleHint" class="muted small">Uses the kill spacing under Timing. Assists never qualify or extend a multikill. The manual hotkey always saves.</p>
+              <p id="hitRuleHint" class="muted small">Not available yet. We’re testing whether the game’s kill feed can reliably distinguish your final hits from assists. Normal auto-clipping and the manual hotkey still work.</p>
               <label class="check"><input type="checkbox" id="clipAssists"><span>Clip my assists too, not just my final hits<small class="muted" id="assistRuleNote" hidden>Paused while multikill-only capture is on.</small></span></label>
               <label class="check"><input type="checkbox" id="clipPractice"><span>Also auto-clip in the Practice Range</span></label>
               </div>
@@ -263,7 +279,7 @@
     </div>
     <video id="clipVideo" controls preload="metadata"></video>
     <p id="clipPlaybackStatus" role="status"></p>
-    <div id="clipMarkers" aria-label="Recorded final hits"></div>
+    <div id="clipMarkers" aria-label="Unverified hit markers"></div>
   </dialog>
   <script src="renderer.js"></script>
 </body>

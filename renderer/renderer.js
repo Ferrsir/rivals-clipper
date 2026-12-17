@@ -47,8 +47,9 @@ function renderDetection(s) {
   el.textContent = lines.join(' ');
 }
 
+// Older clips record generic kill signals, not proof of a final hit.
 const finalHits = (c) => c.events.filter((e) => e.type === 'kill');
-const finalHitLabel = (n) => `${n} final hit${n === 1 ? '' : 's'}`;
+const hitLabel = (n) => n ? n + (n === 1 ? ' hit' : ' hits') + ' (unverified)' : 'No hits logged';
 // Keep the stored tag and its filter. It is a scoring heuristic, not a confirmed match outcome.
 const tagLabel = (tag) => tag === 'team-wipe' ? 'Wipe tag (unverified)' : tag;
 
@@ -61,11 +62,11 @@ function watchClip(c) {
   const normalized = c.videoFile.replace(/\\/g, '/');
   video.src = 'file:///' + normalized.split('/').map((part, i) => i === 0 && /^[A-Z]:$/i.test(part) ? part : encodeURIComponent(part)).join('/');
   const hits = finalHits(c);
-  $('clipTitle').textContent = `${c.hero ?? 'Unknown hero'} · ${finalHitLabel(hits.length)}${c.match.map ? ` · ${c.match.map}` : ''}`;
+  $('clipTitle').textContent = `${c.hero ?? 'Unknown hero'} · ${hitLabel(hits.length)}${c.match.map ? ` · ${c.match.map}` : ''}`;
   $('clipMarkers').replaceChildren(...hits.map((e, i) => {
     const button = document.createElement('button');
     const seconds = Math.max(0, (e.at - c.startTimeEpoch) / 1000);
-    button.textContent = `Final hit ${i + 1} · ${seconds.toFixed(1)}s`;
+    button.textContent = `Hit ${i + 1} (unverified) · ${seconds.toFixed(1)}s`;
     button.onclick = () => { video.currentTime = Math.max(0, seconds - 0.5); void video.play().catch(() => {}); };
     return button;
   }));
@@ -92,12 +93,12 @@ function clipRow(c) {
   const tags = c.tags.filter((t) => !t.includes(':'));
   const hasMic = c.audioTracks.length > 1;
   const tier = kills >= 5 ? 'k5' : kills >= 2 ? `k${kills}` : '';
-  const untalliedClip = c.events.some((e) => e.type === 'assist') ? 'Assist clip' : c.trigger === 'manual' ? 'Manual clip' : 'No final hits';
-  const killLabel = kills ? finalHitLabel(kills) : untalliedClip;
+  const untalliedClip = c.events.some((e) => e.type === 'assist') ? 'Assist clip' : c.trigger === 'manual' ? 'Manual clip' : 'No hits logged';
+  const killLabel = kills ? hitLabel(kills) : untalliedClip;
   const clipKind = !kills && untalliedClip === 'Assist clip' ? 'assist clip' : !kills && untalliedClip === 'Manual clip' ? 'manual clip' : 'clip';
   const dur = `${Math.floor(c.durationMs / 60000)}:${String(Math.floor(c.durationMs / 1000) % 60).padStart(2, '0')}`;
   li.innerHTML = `
-    <button class="watch thumb" title="Watch this clip" aria-label="Watch ${clipKind}, ${finalHitLabel(kills)}, ${dur}">
+    <button class="watch thumb" title="Watch this clip" aria-label="Watch ${clipKind}, ${hitLabel(kills)}, ${dur}">
       <img class="clip-cover" loading="lazy" alt="" src="file:///${esc(c.videoFile.replace(/\\/g, '/').replace(/\.mp4$/i, '.cover.jpg'))}">
       <span class="kills ${tier}">${killLabel}</span>
       <span class="play"><svg><use href="#i-play"/></svg></span>
@@ -205,9 +206,6 @@ async function refreshLibrary() {
 }
 
 function renderFacets(f) {
-  const top = [...f.heroes].sort((a, b) => b.count - a.count)[0];
-  $('statHero').textContent = top ? top.value : '–';
-  $('statHero').title = top ? `${top.value}: ${top.count} clip${top.count === 1 ? '' : 's'}` : '';
   fillSelect($('fHero'), f.heroes, 'All heroes');
   fillSelect($('fMap'), f.maps, 'All maps');
   fillSelect($('fType'), f.gameTypes, 'All modes');
@@ -250,7 +248,7 @@ async function runQuery(requestedOffset) {
       pageMatches = result.total;
       clips = result.items;
       $('retryLibrary').classList.add('hidden');
-      renderClips(pageMatches, result.libraryTotal);
+      renderClips(pageMatches, result.libraryTotal, result.summary);
       return;
     }
   } catch {
@@ -293,14 +291,27 @@ $('nextClipPage').onclick = () => runQuery(Math.min(pageOffset + PAGE_SIZE, last
 $('lastClipPage').onclick = () => runQuery(lastPageOffset(pageMatches));
 $('retryLibrary').onclick = () => runQuery();
 
-function renderClips(total, libraryTotal) {
+function renderSummary(total, libraryTotal, summary) {
+  $('statClips').textContent = libraryTotal === undefined ? '–' : String(total);
+  $('statClipsDetail').textContent = libraryTotal === undefined ? '' :
+    total === libraryTotal ? 'Across all pages' : String(libraryTotal) + ' in library';
+  $('statKills').textContent = String(summary?.hitDetections ?? '–');
+  $('statKillsDetail').textContent = !summary ? '' : summary.hitDetections === null ? 'No detections saved' : 'Unverified clip data';
+  const leaders = summary?.topHeroes ?? [];
+  $('statHero').textContent = leaders.length === 1 ? leaders[0].value : leaders.length > 1 ? 'Tie (' + leaders.length + ')' : '–';
+  $('statHero').title = leaders.map((hero) => hero.value).join(', ');
+  $('statHeroDetail').textContent = leaders.length ? String(leaders[0].count) + (leaders[0].count === 1 ? ' clip' : ' clips') +
+    (leaders.length > 1 ? ' each' : '') : summary ? 'No hero data' : '';
+  $('statBest').textContent = String(summary?.bestRuleScore ?? '–');
+  $('statBestDetail').textContent = !summary ? '' : summary.bestRuleScore === null ? 'Not scored' : 'Clip rules only';
+}
+
+function renderClips(total, libraryTotal, summary) {
   renderPager(total);
   $('clipList').replaceChildren(...clips.map(clipRow));
   $('count').textContent = libraryTotal === undefined ? '' :
     total === libraryTotal ? String(total) : `${total} of ${libraryTotal}`;
-  $('statClips').textContent = String(libraryTotal ?? '–');
-  $('statKills').textContent = libraryTotal === undefined ? '–' : String(clips.reduce((n, c) => n + finalHits(c).length, 0));
-  $('statBest').textContent = clips.length ? String(Math.max(...clips.map((c) => Number(c.score) || 0))) : '–';
+  renderSummary(total, libraryTotal, summary);
   const empty = $('emptyLibrary');
   empty.classList.toggle('hidden', clips.length > 0);
   $('emptyText').textContent = libraryTotal === undefined

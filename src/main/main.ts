@@ -6,7 +6,7 @@
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ClipEvent, ClipSidecar, HeroRole } from '../shared/types';
+import type { ClipEvent, ClipSidecar, FinalHitEvidence, HeroRole } from '../shared/types';
 import { AiProvider, checkStatus, createAiClient, login, logout, openInstaller } from './ai-auth';
 import { clipFileName, isClipFile, sidecarPath, updateSidecar, writeSidecar } from './clip-store';
 import { Library, type ClipQuery } from './library';
@@ -22,7 +22,7 @@ import { chooseEngine, lateBy, type Engine } from './engine';
 import { ScreenDetector } from './vision/screen-detector';
 import { DEFAULT_SETTINGS, Settings, ensureFolders, loadSettings, localOptions, paths, sanitizeSettings, saveSettings } from './settings';
 import { StreakTracker } from './streak';
-import { FinalHitGate, requiredReplaySeconds, DETECTION_SLACK_MS } from './highlight-rule';
+import { FinalHitGate, isVerifiedFinalHit, requiredReplaySeconds, DETECTION_SLACK_MS } from './highlight-rule';
 import { registerStudio } from './studio/register';
 import { findFfmpeg } from './studio/ffmpeg-bin';
 import { AiTagger, untagged } from './ai-tagger';
@@ -95,7 +95,7 @@ const detector = new ScreenDetector({
   log: (msg, extra) => status(msg, extra),
   dataDir: () => app.getPath('userData'),
   sink: {
-    gameEvent: (key, value, at) => engine === 'local' && onGameEvent('screen', key, value, at),
+    gameEvent: (key, value, at, finalHit) => engine === 'local' && onGameEvent('screen', key, value, at, finalHit),
     infoUpdate: (feature, key, value) => engine === 'local' && onInfoUpdate(feature, key, value),
   },
 });
@@ -485,7 +485,7 @@ async function checkSavedClip(clip: ClipSidecar, capture: PendingClip): Promise<
     // Startup, a shortened capture or a recorder interruption can leave an event outside the actual file.
     const end = clip.startTimeEpoch + clip.durationMs;
     clip = { ...clip, events: clip.events.filter(e => e.at >= clip.startTimeEpoch && e.at <= end) };
-    if (clip.events.filter(e => e.type === 'kill').length < rule.minimum)
+    if (clip.events.filter(e => e.type === 'kill' && isVerifiedFinalHit(e.finalHit)).length < rule.minimum)
       return dropBelowMinimum('too few detected final hits in the saved footage.');
   }
   if (clip.trigger !== 'auto' || (rule ? rule.engine : engine) !== 'local') return clip;
@@ -503,7 +503,7 @@ async function checkSavedClip(clip: ClipSidecar, capture: PendingClip): Promise<
         const t = (e.at - clip.startTimeEpoch) / 1000;
         return t <= end && (e.type !== 'kill' || !killWhileDead(t, spans));
       });
-      if (supported.filter(e => e.type === 'kill').length < rule.minimum)
+      if (supported.filter(e => e.type === 'kill' && isVerifiedFinalHit(e.finalHit)).length < rule.minimum)
         return dropBelowMinimum('too few final hits survive the death-screen check.');
       clip = { ...clip, events: supported };
     }
@@ -536,13 +536,8 @@ const hitGate = new FinalHitGate();
 let practiceNoticeShown = false;
 
 /** Wait for the minimum before requesting a file; keep the buildup to the first qualifying hit. */
-function handleFilteredKill(at: number, total: number) {
-  const event = state.describeKill(total, at);
-  // A late feed row can fill missing metadata. Do not erase evidence already consumed by describeKill.
-  if (!event.victim) setTimeout(() => {
-    const detail = state.describeKill(total, at);
-    if (detail.victim) Object.assign(event, detail);
-  }, 400);
+function handleFilteredKill(at: number, total: number, finalHit: FinalHitEvidence) {
+  const event = { ...state.describeKill(total, at), victim: finalHit.victim, finalHit };
   const rule = pending?.hitRule;
   if (rule) {
     if (at - rule.lastAt <= rule.chainMs && pending?.hudBreakAt === undefined) {
@@ -573,12 +568,12 @@ function handleFilteredKill(at: number, total: number) {
   }
 }
 
-function handleKill(now: number, total?: number) {
-  handleMoment('kill', now, total);
+function handleKill(now: number, total?: number, finalHit?: FinalHitEvidence) {
+  handleMoment('kill', now, total, undefined, finalHit);
 }
 
 /** One of your final hits or (when clipAssists is on) assists: starts or extends a clip. */
-function handleMoment(type: 'kill' | 'assist', now: number, total?: number, victim?: string) {
+function handleMoment(type: 'kill' | 'assist', now: number, total?: number, victim?: string, finalHit?: FinalHitEvidence) {
   const notPlaying = state.notPlaying(now);
   if (notPlaying) {
     // Dead and watching a teammate, spectating or a replay: that KO isn't yours.
@@ -587,11 +582,12 @@ function handleMoment(type: 'kill' | 'assist', now: number, total?: number, vict
   }
   // A final observed during a manual clip is already spent. Remember its source counter without
   // offering it to an automatic candidate or changing manual event collection.
-  if (settings.limitAutoClips && pending?.trigger === 'manual' && type === 'kill') hitGate.accept(now, total);
+  if (settings.limitAutoClips && pending?.trigger === 'manual' && type === 'kill') hitGate.accept(now, total, finalHit);
   if (settings.limitAutoClips && pending?.trigger !== 'manual') {
     if (!settings.clipPractice && isPracticeMode(state.context)) return;
-    if (type !== 'kill' || !recorder.info || Date.now() - now > DETECTION_SLACK_MS || !hitGate.accept(now, total)) return;
-    handleFilteredKill(now, total!);
+    if (type !== 'kill' || !recorder.info || Date.now() - now > DETECTION_SLACK_MS ||
+      !isVerifiedFinalHit(finalHit) || !hitGate.accept(now, total, finalHit)) return;
+    handleFilteredKill(now, total!, finalHit);
     return;
   }
   const autoClip = type === 'kill' || settings.clipAssists;
@@ -647,13 +643,14 @@ function handleManualClip() {
 // ---------- GEP ----------
 
 /** `at` is when it happened: screen detection reports events a moment after they showed on screen. */
-function onGameEvent(feature: string, key: string, value: unknown, at = Date.now()) {
+function onGameEvent(feature: string, key: string, value: unknown, at = Date.now(), finalHit?: FinalHitEvidence) {
   if (quitting) return;
   const now = at;
   log.write('event', { feature, key, value, ...(feature === 'screen' ? { at, lateMs: Date.now() - at } : {}) });
   switch (key) {
     case 'kill':
-      handleKill(now, Number(parseMaybeJson(value)) || undefined);
+      // The fifth argument is internal to our real screen detector; SDK and legacy counters have no proof.
+      handleKill(now, Number(parseMaybeJson(value)) || undefined, engine === 'local' && feature === 'screen' ? finalHit : undefined);
       break;
     case 'assist': {
       const v = parseMaybeJson<{ victim?: string }>(value);

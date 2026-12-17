@@ -78,7 +78,7 @@ export function scoreClip(clip: Scorable, w: Weights = DEFAULT_WEIGHTS): { score
     tags.add('clutch');
   }
 
-  if (kills.some((k) => k.enemiesAlive === 0) || new Set(kills.map((k) => k.victim).filter(Boolean)).size >= 6) {
+  if (clip.events.some(e => e.teamWipeEvidence === 'explicit-hud' || e.teamWipeEvidence === 'permitted-event')) {
     add('teamWipe', w.teamWipe);
     tags.add('team-wipe');
   }
@@ -101,7 +101,7 @@ export function scoreClip(clip: Scorable, w: Weights = DEFAULT_WEIGHTS): { score
   if (clip.rating !== undefined) add('rating', (clip.rating - 3) * w.perStar);
 
   if (clip.ai && !clip.ai.error) {
-    for (const t of clip.ai.tags) tags.add(t);
+    for (const t of clip.ai.tags) if (t !== 'team-wipe') tags.add(t);
     if (clip.ai.hype) add('aiHype', (clip.ai.hype - 5) * w.perHype);
   }
 

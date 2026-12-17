@@ -3,6 +3,13 @@
 export type HeroRole = 'Vanguard' | 'Duelist' | 'Strategist' | 'Unknown';
 
 /** One kill, assist or death that happened inside a clip. */
+export interface FinalHitEvidence {
+  source: 'local-hud-kill-feed';
+  /** Observation ID of the live HUD row, not the match counter or an imported ID. */
+  rowId: number;
+  victim: string;
+}
+
 export interface ClipEvent {
   type: 'kill' | 'assist' | 'death';
   /** Epoch ms when GEP reported it. */
@@ -11,6 +18,9 @@ export interface ClipEvent {
   total?: number;
   victim?: string;
   victimHero?: string;
+  finalHit?: FinalHitEvidence;
+  /** Reserved for an explicit HUD announcement or a supported atomic event, never inferred from a count. */
+  teamWipeEvidence?: 'explicit-hud' | 'permitted-event';
   victimRole?: HeroRole;
   /** Hero you were playing at the time. */
   myHero?: string;

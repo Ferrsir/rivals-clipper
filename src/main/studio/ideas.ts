@@ -94,22 +94,22 @@ export function quickIdeas(clips: ClipSidecar[], tracks: MusicTrack[], format: E
     );
   }
 
-  // Team wipes and multi-kills, fast cuts.
-  const big = byScore(usable.filter((c) => c.tags.some((t) => ['team-wipe', 'triple', 'quad', 'penta', 'hexa'].includes(t)) || kills(c) >= 3));
+  // Montage for clips with multiple recorded hits; don't turn an old tag into a verified wipe.
+  const big = byScore(usable.filter((c) => c.tags.some((t) => ['triple', 'quad', 'penta', 'hexa'].includes(t)) || kills(c) >= 3));
   if (big.length >= 2) {
     ideas.push(
       base({
-        title: 'Team wipe montage',
-        concept: 'Only the multi-kills and team wipes, cut hard on every beat.',
+        title: 'Multikill montage',
+        concept: 'Build around the clips with the most recorded hits, with sharp cuts on the beat.',
         hook: 'POV: the enemy team queued into me',
         endText: 'Rate it 1-10',
         imageIdea: 'shocked or crying reaction face',
         imageSearch: 'shocked face reaction',
-        captions: ['Warm up', 'Getting started', 'Okay now it counts', 'Team wipe'],
+        captions: ['Warm up', 'Getting started', 'Okay now it counts', 'The last clip'],
         clipIds: buildUp(big.slice(0, n)),
         styleId: 'velocity',
         music: { mood: 'aggressive, fast', bpm: [135, 170], search: 'aggressive electronic', trackId: pickTrack(tracks, [135, 170], 0.5) },
-        why: `${big.length} clips with 3 or more kills. Fast edits with constant payoff keep people watching to the end.`,
+        why: `${big.length} clips with at least three recorded hits. Start with the shortest plays and end on the strongest clip.`,
       }),
     );
   }

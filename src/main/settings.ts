@@ -152,7 +152,8 @@ export function sanitizeSettings(raw: unknown, base: Settings = DEFAULT_SETTINGS
     useMicInReelsByDefault: bool(r.useMicInReelsByDefault, base.useMicInReelsByDefault),
     manualClipHotkey: typeof r.manualClipHotkey === 'string' ? r.manualClipHotkey.trim().slice(0, 40) : base.manualClipHotkey,
     clipAssists: bool(r.clipAssists, base.clipAssists),
-    limitAutoClips: bool(r.limitAutoClips, base.limitAutoClips),
+    // Keep unavailable until the HUD adapter is validated on labeled Windows footage.
+    limitAutoClips: false,
     minimumFinalHits: clampInt(r.minimumFinalHits, 2, 6, base.minimumFinalHits),
     clipPractice: bool(r.clipPractice, base.clipPractice),
     aiTagging: false,
