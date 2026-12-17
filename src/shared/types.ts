@@ -46,6 +46,13 @@ export interface LocalMatchReference {
   assignedAt: number;
 }
 
+/** Manual text; separate from captured and AI-generated fields so it never masquerades as evidence. */
+export interface ClipUserDetails {
+  title?: string;
+  description?: string;
+  updatedAt: number;
+}
+
 /** Written next to every clip as <clip>.json. The Library and Reel Maker read this. */
 export interface ClipSidecar {
   version: 1;
@@ -60,6 +67,10 @@ export interface ClipSidecar {
   match: MatchContext;
   /** Separate from raw game metadata so manual grouping cannot upgrade its provenance. */
   localMatch?: LocalMatchReference;
+  /** User-entered title/description. Never used for scoring. */
+  userDetails?: ClipUserDetails;
+  /** Epoch ms when the user favorited this clip; absent when not a favorite. */
+  favoritedAt?: number;
   events: ClipEvent[];
   /** Your ult went from full to used within a few seconds of the first kill. */
   ultUsedBeforeKills: boolean;

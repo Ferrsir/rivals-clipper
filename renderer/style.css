@@ -352,3 +352,19 @@ summary:focus-visible, [tabindex="-1"]:focus-visible { outline: 2px solid var(--
 #localMatchEditor p, .local-match { overflow-wrap: anywhere; }
 #localMatchReference { display: block; width: 100%; margin-top: 8px; }
 #localMatchStatus { min-height: 1.5em; }
+
+/* Manual title/description and favorites. */
+#detailsEditor { width: min(540px, calc(100vw - 32px)); padding: 24px; background: var(--panel); color: var(--text); border: 1px solid var(--line-2); border-radius: var(--radius); }
+#detailsEditor::backdrop { background: rgba(4, 5, 12, 0.78); }
+#detailsEditor p, .user-description, .user-title, .clip-sub, .card-error { overflow-wrap: anywhere; }
+#detailsEditor label { display: flex; justify-content: space-between; margin-top: 12px; }
+#detailsEditor input, #detailsEditor textarea { display: block; width: 100%; margin-top: 6px; box-sizing: border-box; font: inherit; resize: vertical; }
+#detailsStatus { min-height: 1.5em; }
+.user-description { margin: 0; font-size: 13px; white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.card-error { margin: 0; color: var(--pink); }
+.clip-title .user-title { flex: 1 1 auto; }
+.clip-title .fav { margin-left: auto; flex: none; width: 32px; height: 32px; min-height: 0; padding: 0; display: grid; place-items: center; border: 0; background: none; color: var(--muted); border-radius: 50%; }
+.fav svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; }
+.fav.on { color: var(--pink); }
+.fav.on svg { fill: currentColor; }
+.fav-filter[aria-pressed="true"] { color: #1a1200; background: var(--grad); border-color: transparent; font-weight: 700; }

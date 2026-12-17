@@ -65,6 +65,19 @@ console.log(JSON.stringify(setLocalMatchReference(process.argv[2],process.argv[3
         return json.loads(subprocess.check_output(["node", "-e", js,
             str(BACKEND.parent / "local-match.js"), path, str(root), reference]))
 
+    def set_details(path, title, description):
+        # Same function invoked by main-process clip:setDetails; invalid input exits non-zero.
+        js = """const {setClipDetails}=require(process.argv[1]);
+console.log(JSON.stringify(setClipDetails(process.argv[2],process.argv[3],process.argv[4],process.argv[5])));"""
+        return json.loads(subprocess.check_output(["node", "-e", js,
+            str(BACKEND.parent / "clip-details.js"), path, str(root), title, description], stderr=subprocess.DEVNULL))
+
+    def set_favorite(path, favorite):
+        js = """const {setClipFavorite}=require(process.argv[1]);
+console.log(JSON.stringify(setClipFavorite(process.argv[2],process.argv[3],process.argv[4]==='true')));"""
+        return json.loads(subprocess.check_output(["node", "-e", js,
+            str(BACKEND.parent / "clip-details.js"), path, str(root), "true" if favorite else "false"]))
+
     def screenshot(page,name):
         if OUTPUT:
             out=Path(OUTPUT); out.mkdir(exist_ok=True)
@@ -79,6 +92,8 @@ console.log(JSON.stringify(setLocalMatchReference(process.argv[2],process.argv[3
             page.expose_function("testLibrary", query)
             page.expose_function("testDeleteFixture", delete_fixture)
             page.expose_function("testSetMatch", set_match)
+            page.expose_function("testSetDetails", set_details)
+            page.expose_function("testSetFavorite", set_favorite)
             page.add_init_script("""const noop=()=>{};
 window.clipper = {
   ai:{status: async()=>({provider:'none',onboarded:true,claude:{provider:'claude'},codex:{provider:'codex'}})},
@@ -89,6 +104,15 @@ window.clipper = {
     if(window.testFailMatch){window.testFailMatch=false;throw Error('injected save failure');}
     if(window.testHoldMatch) await new Promise(resolve=>{window.testReleaseMatch=resolve;document.documentElement.dataset.testMatchGate='held';});
     return testSetMatch(path,reference);
+  },
+  setDetails:async(path,title,description)=>{
+    if(window.testFailDetails){window.testFailDetails=false;throw Error('injected details failure');}
+    if(window.testHoldDetails) await new Promise(resolve=>{window.testReleaseDetails=resolve;document.documentElement.dataset.testDetailsGate='held';});
+    return testSetDetails(path,title,description);
+  },
+  setFavorite:async(path,favorite)=>{
+    if(window.testFailFavorite){window.testFailFavorite=false;throw Error('injected favorite failure');}
+    return testSetFavorite(path,favorite);
   },
   clipFacets:async()=>{
     if(window.testFailFacets){window.testFailFacets=false; throw Error('injected facets error');}
@@ -273,8 +297,98 @@ window.clipper = {
             expect(page.locator("#fLocalMatch")).to_have_value("")
             assert "localMatch" not in json.loads((root/"clip-198.json").read_text())
             assert "localMatch" not in json.loads((root/"clip-197.json").read_text())
+            # ---- LIBRARY-02: manual title/description and favorites through real sidecars ----
+            import hashlib
+            digest=lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest()
+            media198=root/"clip-198.mp4"; media_hash=digest(media198); sidecar198=root/"clip-198.json"
+            untouched=(root/"clip-150.json").read_bytes()
+            before=json.loads(sidecar198.read_text()); raw_before=sidecar198.read_bytes()
+            title='<img src=x onerror="window.pwned=1"> Four-hit clutch'
+            note='Line one & <b>bold</b>\nLine two '+'long-unbroken-word-'*8
+            page.set_viewport_size({"width":1280,"height":850})
+            def open_details(first=True):
+                cards.first.locator(".more summary").click()
+                cards.first.get_by_role("button",name="title & description").click()
+                expect(page.locator("#detailsEditor")).to_be_visible()
+                expect(page.locator("#detailsTitle")).to_be_focused()
+            open_details()
+            page.locator("#detailsTitle").fill(title); page.locator("#detailsDescription").fill(note)
+            expect(page.locator("#detailsTitleCount")).to_have_text(f"{len(title)}/100")
+            # Over-limit text is refused by the production validator; the entry stays and nothing is written.
+            page.locator("#detailsTitle").evaluate("e=>{e.value='x'.repeat(101)}"); page.locator("#saveDetails").click()
+            expect(page.locator("#detailsStatus")).to_contain_text("could not be saved")
+            assert sidecar198.read_bytes()==raw_before
+            page.locator("#detailsTitle").fill(title)
+            page.evaluate("window.testFailDetails=true"); page.locator("#saveDetails").click()
+            expect(page.locator("#detailsStatus")).to_contain_text("could not be saved")
+            expect(page.locator("#detailsTitle")).to_have_value(title)
+            expect(page.locator("#detailsDescription")).to_have_value(note)
+            expect(page.locator("#saveDetails")).to_be_focused()
+            assert sidecar198.read_bytes()==raw_before
+            page.set_viewport_size({"width":400,"height":700})
+            assert page.locator('#detailsEditor').evaluate('(e)=>e.scrollWidth<=e.clientWidth')
+            screenshot(page,"library-details-editor-compact.png")
+            page.set_viewport_size({"width":1280,"height":850})
+            page.evaluate("window.testHoldDetails=true"); page.locator("#detailsDescription").press("Control+Enter")
+            expect(page.locator("html")).to_have_attribute("data-test-details-gate","held")
+            expect(page.locator("#saveDetails")).to_be_disabled(); expect(page.locator("#detailsEditor")).to_have_attribute("aria-busy","true")
+            page.keyboard.press("Escape"); expect(page.locator("#detailsEditor")).to_be_visible()
+            page.evaluate("window.testHoldDetails=false;window.testReleaseDetails()")
+            expect(page.locator("#detailsEditor")).to_be_hidden()
+            card=cards.first
+            expect(card.locator(".user-title")).to_have_text(title)
+            expect(card.locator(".clip-title img, .user-title img")).to_have_count(0)
+            expect(card.locator(".user-description")).to_contain_text("Line one & <b>bold</b>")
+            expect(card.locator(".user-description b")).to_have_count(0)
+            expect(card.locator(".clip-sub")).to_contain_text("Arena 198")
+            expect(card.locator(".more summary")).to_be_focused()
+            assert page.evaluate("window.pwned")==None
+            assert page.evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth")
+            screenshot(page,"library-card-details.png")
+            after=json.loads(sidecar198.read_text()); details=after.pop("userDetails")
+            assert details["title"]==title and details["description"]==note.strip() and details["updatedAt"]>0
+            assert after==before, "captured evidence, scores, tags, raw match and rating are unchanged"
+            assert digest(media198)==media_hash and (root/"clip-150.json").read_bytes()==untouched
+            # Favorites: failed write is retryable; success is on disk, filterable and persistent.
+            fav=card.locator(".fav"); expect(fav).to_have_attribute("aria-pressed","false")
+            page.evaluate("window.testFailFavorite=true"); fav.click()
+            expect(card.locator(".card-error")).to_be_visible(); expect(fav).to_be_enabled(); expect(fav).to_be_focused()
+            assert "favoritedAt" not in json.loads(sidecar198.read_text())
+            fav.click(); expect(cards.first.locator(".fav")).to_have_attribute("aria-pressed","true")
+            expect(cards.first.locator(".fav")).to_be_focused()
+            stamp=json.loads(sidecar198.read_text())["favoritedAt"]; assert stamp>0
+            expect(page.locator("#fFavoritesCount")).to_have_text("1")
+            q.fill("Arena 197"); shows(1,1,1); cards.first.locator(".fav").click()
+            expect(page.locator("#fFavoritesCount")).to_have_text("2")
+            page.locator("#clearFilters").click(); shows(1,24,189)
+            page.locator("#fFavorites").click(); expect(page.locator("#fFavorites")).to_have_attribute("aria-pressed","true")
+            shows(1,2,2); expect(page.locator("#statClipsDetail")).to_have_text("189 in library")
+            expect(page.locator("#count")).to_have_text("2 of 189")
+            q.fill("clutch"); shows(1,1,1)     # title search composes with favorites filter
+            page.reload(); shows(1,24,189)     # filters reset on reload; data is on disk
+            page.locator("#fFavorites").click(); shows(1,2,2)
+            q.fill("squad-not-present"); expect(page.locator("#emptyText")).to_be_visible(); q.fill("")
+            shows(1,2,2)
+            page.set_viewport_size({"width":900,"height":640}); screenshot(page,"library-favorites-compact.png")
+            assert page.evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth")
+            # Unfavorite while filtered: card leaves, summary updates, focus moves to the filter.
+            cards.first.locator(".fav").click(); shows(1,1,1); expect(page.locator("#fFavorites")).to_be_focused()
+            assert "favoritedAt" not in json.loads(sidecar198.read_text()) or json.loads(sidecar198.read_text())["favoritedAt"]==stamp
+            page.locator("#clearFilters").click(); expect(page.locator("#fFavorites")).to_have_attribute("aria-pressed","false")
+            shows(1,24,189)
+            # Clearing text removes the record entirely and restores the original bytes' fields.
+            page.set_viewport_size({"width":1280,"height":850})
+            q.fill("Arena 198"); shows(1,1,1)
+            if json.loads(sidecar198.read_text()).get("favoritedAt"): cards.first.locator(".fav").click(); expect(cards.first.locator(".fav")).to_have_attribute("aria-pressed","false")
+            open_details(); expect(page.locator("#detailsTitle")).to_have_value(title)
+            page.locator("#detailsTitle").fill(""); page.locator("#detailsDescription").fill("")
+            page.locator("#saveDetails").click(); expect(page.locator("#detailsEditor")).to_be_hidden()
+            assert json.loads(sidecar198.read_text())==before
+            expect(cards.first.locator(".user-title")).to_have_count(0)
+            assert digest(media198)==media_hash and (root/"clip-150.json").read_bytes()==untouched
             assert not errors, errors
             assert not external, external
+            print("PASS: manual title/description and favorites through production disk writes; validation/save-error retry/busy/Escape/Ctrl+Enter; escaped text; search+filter+reload persistence; unchanged evidence/media; compact layout; zero external requests.")
             print(f"PASS: Chromium {browser.version}, 201 unique clips across 9 pages, newest and sorted/filter resets, navigation by keyboard, old clip playback, stale IPC ignored, deletion fallback, retry, compact layout, filtered and unfiltered totals after external deletion, stale facets across UI Delete, failed facets recovery, same-scope summaries across pages/filters, tie and no-data display, zero external requests.")
             print("Queries:",len(captured),"Max items requested:",max(x['limit'] for x in captured))
             print("PASS: local match reference assign/retry/busy/Escape/filter/reload/remove through production disk writes; escaped text; raw metadata preserved; zero external requests.")

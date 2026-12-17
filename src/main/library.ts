@@ -7,6 +7,7 @@ import path from 'node:path';
 import type { ClipSidecar } from '../shared/types';
 import { heroOf } from './studio/clip-rules';
 import { readLocalMatch } from '../shared/local-match';
+import { readFavoritedAt, readUserDetails } from '../shared/clip-details';
 
 export type ClipSort = 'new' | 'score' | 'kills' | 'rating';
 
@@ -18,6 +19,8 @@ export interface ClipQuery {
   gameType?: string;
   /** Exact user-provided local reference; never matched against unverified raw matchId. */
   localMatchReference?: string;
+  /** Only clips the user marked as favorites. */
+  favoritesOnly?: boolean;
   /** Every tag listed must be on the clip. */
   tags?: string[];
   minKills?: number;
@@ -63,6 +66,8 @@ export interface LibraryFacets {
   maps: Facet[];
   gameTypes: Facet[];
   localMatches: Facet[];
+  /** Clips the user marked as favorites. */
+  favorites: number;
   tags: Facet[];
   total: number;
 }
@@ -74,7 +79,7 @@ const norm = (s: string | undefined) => (s ?? '').trim().toLowerCase();
 function haystack(c: ClipSidecar): string {
   const victims = c.events.map((e) => e.victimHero ?? '').join(' ');
   return [c.hero, c.match.map, c.match.gameMode, c.match.gameType, c.endedMatch, victims, c.ai?.summary,
-    readLocalMatch(c.localMatch)?.reference, ...c.tags].map(norm).join(' ');
+    readLocalMatch(c.localMatch)?.reference, c.userDetails?.title, c.userDetails?.description, ...c.tags].map(norm).join(' ');
 }
 
 function filterClips(clips: ClipSidecar[], q: ClipQuery): ClipSidecar[] {
@@ -85,6 +90,7 @@ function filterClips(clips: ClipSidecar[], q: ClipQuery): ClipSidecar[] {
     if (q.map && norm(c.match.map) !== norm(q.map)) return false;
     if (q.gameType && norm(c.match.gameType) !== norm(q.gameType)) return false;
     if (typeof q.localMatchReference === 'string' && readLocalMatch(c.localMatch)?.reference !== q.localMatchReference) return false;
+    if (q.favoritesOnly === true && readFavoritedAt(c.favoritedAt) === undefined) return false;
     if (q.trigger && c.trigger !== q.trigger) return false;
     if (q.minKills && killCount(c) < q.minKills) return false;
     if (q.minRating && (c.rating ?? 0) < q.minRating) return false;
@@ -168,6 +174,7 @@ export function facetsOf(clips: ClipSidecar[]): LibraryFacets {
     maps: count(clips.map((c) => c.match.map)),
     gameTypes: count(clips.map((c) => c.match.gameType)),
     localMatches: count(clips.map((c) => readLocalMatch(c.localMatch)?.reference)),
+    favorites: clips.filter((c) => readFavoritedAt(c.favoritedAt) !== undefined).length,
     tags: count(clips.flatMap((c) => c.tags.filter((t) => !t.includes(':')))),
     total: clips.length,
   };
@@ -186,6 +193,10 @@ function readSidecar(file: string): ClipSidecar | undefined {
     const localMatch = readLocalMatch(c.localMatch);
     if (localMatch) c.localMatch = localMatch;
     else delete c.localMatch;
+    const userDetails = readUserDetails(c.userDetails);
+    if (userDetails) c.userDetails = userDetails;
+    else delete c.userDetails;
+    if (readFavoritedAt(c.favoritedAt) === undefined) delete c.favoritedAt;
     // Older clips kept the raw text read off the screen ("CBSBEADPOOL"); show the real hero name.
     const hero = heroOf(c);
     if (hero) c.hero = hero;
