@@ -12,6 +12,8 @@ dependent draft feature, not a stable release or a change to the owner pilot.
   scores/events/AI fields/media; no inferred identity or automatic association.
 - Full authoritative product brief copied byte-for-byte, SHA-256
   `95229c52c8ff218255e93c14c5dd739ce08b3ef9a6cf4cad75a3fd8dc4dc9e03`.
+  A file-specific Git whitespace attribute preserves the source's original trailing
+  space without weakening whitespace checks for code or other documents.
 - Master phase 0–6 gap matrix, executable backlog, design/data contract and dated
   primary-source research. New work can proceed independently of unavailable
   hardware/data without introducing a placeholder community backend.

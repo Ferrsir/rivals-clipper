@@ -1,1 +1,3 @@
 test/fixtures/*.mpegts binary
+# Preserve the authoritative brief byte-for-byte, including its original trailing space.
+docs/product/master-product-brief.md whitespace=-blank-at-eol
