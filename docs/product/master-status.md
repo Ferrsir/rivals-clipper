@@ -7,7 +7,8 @@ and [candidate lineage](../release/2026-12-17-lineage.md), not another initial a
 ## Evidence and release boundaries
 
 - Shipping stable remains `main` / v0.5.1, base `20cd7a7`.
-- This milestone starts at PR #54's committed `4142e58`; its changes remain draft,
+- This milestone starts at PR #54's committed `4142e58` plus CI playback repair
+  `e52799c`; its changes remain draft,
   not released. #54 owns capture/provenance/consent/paging/updater fixes,
   local onboarding/accessibility and hosted upgrade acceptance.
 - The orphan offline owner pilot `0a57154` remains separate. Its encrypted artifact
