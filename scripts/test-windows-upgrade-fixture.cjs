@@ -59,15 +59,32 @@ async function main() {
     },
     quit() { quits++; },
     spawn(cmd,args) {
-      // Validate the exact argv produced by the old app. The runner does not open the GUI
-      // or let it try the live latest-release URL: omit only the NSIS force-run UI switch.
+      // Validate the exact argv produced by the old app. The Windows driver verifies a
+      // scoped outbound firewall rule for the installed test app before permitting GUI relaunch.
       assert.equal(++launches,1);
       assert.equal(cmd,'powershell.exe');
       assert.deepEqual(args, ['-NoProfile','-NonInteractive','-WindowStyle','Hidden','-Command',
         installerCommand(process.pid, stagedFile)]);
-      assert.match(args[5], /'-*\/S','--updated','--force-run'$/);
-      const canaryArgs = [...args.slice(0,5),args[5].replace(/,'--force-run'$/,'')];
-      dispatch = spawn(cmd, canaryArgs, {detached:true,stdio:'ignore',windowsHide:true});
+      assert.match(args[5], /'\/S','--updated','--force-run'$/);
+      const receipt = process.env.RC_NATIVE_RECEIPT;
+      assert.equal(path.dirname(receipt),path.dirname(downloadDir), 'Receipt must stay in trusted scratch.');
+      const quote = (s) => "'" + s.replaceAll("'","''") + "'";
+      const [wait, delay, command] = args[5].split(';').map(s=>s.trim());
+      assert.match(command, /^Start-Process /);
+      const q = quote(receipt);
+      // Keep the real Wait-Process and installer /S/--updated/--force-run arguments.
+      // Synchronously observe the NSIS exit in this wrapper, without changing updater code.
+      const traced = [
+        "$ErrorActionPreference='Stop'",
+        `Set-Content -LiteralPath ${q} -Value TRACE_START`,
+        wait, delay,
+        `Add-Content -LiteralPath ${q} -Value WAIT_COMPLETE`,
+        `$native = ${command} -PassThru -Wait`,
+        `Add-Content -LiteralPath ${q} -Value ('NSIS_EXIT=' + $native.ExitCode)`,
+      ].join('; ');
+      const env = {...process.env};
+      delete env.ELECTRON_RUN_AS_NODE;
+      dispatch = spawn(cmd, [...args.slice(0,5),traced], {detached:true,stdio:'ignore',windowsHide:true,env});
       dispatch.on('error',error => {dispatchError=error});
       dispatch.unref();
       return once(dispatch,'spawn').then(()=>undefined);

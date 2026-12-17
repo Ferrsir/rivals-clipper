@@ -27,12 +27,13 @@ function Assert-Bytes([string] $file, [long] $size, [string] $sha) {
   $got = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant()
   if ($got -ne $sha) { throw 'Unexpected artifact SHA-256.' }
 }
-function Install-Canary([string] $setup) {
+function Install-Canary([string] $setup, [switch] $DefaultFolder) {
   # NSIS requires /D as the last argument and unquoted. Do not request auto-launch or elevation.
-  $proc = Start-Process -FilePath $setup -ArgumentList @('/S', "/D=$install") -PassThru
+  $nativeArgs = if ($DefaultFolder) { @('/S') } else { @('/S', "/D=$install") }
+  $proc = Start-Process -FilePath $setup -ArgumentList $nativeArgs -PassThru -WindowStyle Hidden
   if (!$proc.WaitForExit(180000)) { $proc.Kill($true); throw 'Canary installer timed out.' }
   if ($proc.ExitCode -ne 0) { throw "Canary installer failed with exit code $($proc.ExitCode)." }
-  if (!(Test-Path -LiteralPath $exe -PathType Leaf) -or !(Test-Path -LiteralPath $asar -PathType Leaf)) {
+  if (!$DefaultFolder -and (!(Test-Path -LiteralPath $exe -PathType Leaf) -or !(Test-Path -LiteralPath $asar -PathType Leaf))) {
     throw 'Installer did not populate the disposable destination.'
   }
 }
@@ -158,42 +159,114 @@ Assert-Bytes $full (Get-Item -LiteralPath $full).Length $higherSha
 Install-Canary $old
 Run-Probe $false '0.5.1'
 if ((Get-FileHash -Algorithm SHA256 -LiteralPath $asar).Hash -ne $oldAsar) { throw 'Exact published package was not restored.' }
-$download = Join-Path $parent 'update-download'
-$harness = Join-Path $PSScriptRoot 'test-windows-upgrade-fixture.cjs'
-$env:ELECTRON_RUN_AS_NODE = '1'
-try {
-  & $exe $harness $asar $library $install $download $full $higherSha
-  if ($LASTEXITCODE -ne 0) { throw 'Installed v0.5.1 upgrade fixture failed.' }
-} finally { Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue }
-$deadline = (Get-Date).AddSeconds(70)
-do {
-  Start-Sleep -Seconds 2
+
+function Check-Files {
+  foreach ($f in $files) {
+    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $f).Hash -ne $before[$f]) { throw 'Higher-version upgrade changed synthetic local data.' }
+  }
+  $codec = Join-Path $install 'resources\native\ffmpeg.exe'
+  & $codec -nostdin -v error -i $clipFile -map 0:v:0 -map 0:a:0 -f null NUL
+  if ($LASTEXITCODE -ne 0) { throw 'Synthetic video or tone would not decode after upgrade.' }
+}
+
+# Disposable hosted profile only; never reuse real login/settings.
+$profiles = @(
+  (Join-Path $env:APPDATA 'Rivals Clipper'),
+  (Join-Path $env:APPDATA 'rivals-clipper')
+)
+foreach ($appProfile in $profiles) {
+  $target = Join-Path $appProfile 'library-root.txt'
+  $grant = Join-Path $appProfile 'clip-tagging-consent.json'
+  if ((Test-Path -LiteralPath $target) -or (Test-Path -LiteralPath $grant)) {
+    throw 'Unexpected pre-existing Rivals profile on disposable runner.'
+  }
+  New-Item -Force -ItemType Directory -Path $appProfile | Out-Null
+  [IO.File]::WriteAllText($target, $library)
+}
+
+function Test-NativeRoute([string] $label) {
+  $download = Join-Path $parent ("download-" + $label)
+  $receipt = Join-Path $parent ("native-" + $label + ".txt")
+  $harness = Join-Path $PSScriptRoot 'test-windows-upgrade-fixture.cjs'
+  $ruleName = "Rivals-ephemeral-" + [Guid]::NewGuid().ToString('N')
+  $rule = New-NetFirewallRule -Name $ruleName -DisplayName $ruleName -Direction Outbound -Program $exe -RemoteAddress Internet -Action Block -Enabled True -ErrorAction Stop
+  if ($rule.Action -ne 'Block') { throw 'Could not isolate disposable GUI from the real feed.' }
   try {
-    $ready = (Test-Path -LiteralPath $exe -PathType Leaf) -and
-        ((Get-FileHash -Algorithm SHA256 -LiteralPath $asar).Hash -notin @($oldAsar,$newAsar))
-  } catch { $ready = $false }
-} until ($ready -or (Get-Date) -gt $deadline)
-$directOnly = !$ready
-if ($directOnly) {
-  # A real update did not establish its expected destination. Preserve this as a red
-  # release gate, even if separately installing the exact same bytes to /D succeeds.
-  Write-Output 'RC_NATIVE_PATH_UNPROVEN installed archive did not change after verified updater dispatch.'
-  $staged = Join-Path $download 'RivalsClipper-Setup-0.5.2.exe'
-  $active = @(Get-CimInstance Win32_Process -Filter "Name='RivalsClipper-Setup-0.5.2.exe'" |
-    Where-Object { $_.ExecutablePath -eq $staged })
-  if ($active.Count -gt 0) { throw 'Automatic installer is still running; did not start a parallel installer.' }
-  Assert-Bytes $staged (Get-Item -LiteralPath $full).Length $higherSha
-  Write-Output 'Separately testing the same updater-verified executable at the explicit disposable install path.'
-  Install-Canary $staged
+    $isolate = Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $rule
+    if ($isolate.Program -ne $exe) { throw 'Firewall isolation scoped to wrong executable.' }
+    $env:RC_NATIVE_RECEIPT = $receipt
+    $env:ELECTRON_RUN_AS_NODE = '1'
+    try {
+      & $exe $harness $asar $library $install $download $full $higherSha | Out-Host
+      if ($LASTEXITCODE -ne 0) { throw 'Installed v0.5.1 updater fixture failed.' }
+    } finally {
+      Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
+      Remove-Item Env:RC_NATIVE_RECEIPT -ErrorAction SilentlyContinue
+    }
+    $until = (Get-Date).AddSeconds(195)
+    $nsis = -1
+    $sawRelaunch = $false
+    $newInstalled = $false
+    do {
+      Start-Sleep -Milliseconds 650
+      $nativeApp = @(Get-CimInstance Win32_Process -Filter "Name='Rivals Clipper.exe'" |
+        Where-Object { $_.ExecutablePath -eq $exe -and $_.CommandLine -match '(?i)(?:^|\s)--updated(?:\s|$)' })
+      if ($nativeApp.Count -gt 0) { $sawRelaunch = $true }
+      try {
+        $newInstalled = (Test-Path -LiteralPath $exe -PathType Leaf) -and
+            ((Get-FileHash -Algorithm SHA256 -LiteralPath $asar).Hash -notin @($oldAsar,$newAsar))
+      } catch { $newInstalled = $false }
+      if (Test-Path -LiteralPath $receipt) {
+        $lastLine = Get-Content -LiteralPath $receipt -Tail 1
+        if ($lastLine -match '^NSIS_EXIT=(\d+)$') { $nsis = [int]$Matches[1] }
+      }
+    } until (($newInstalled -and $sawRelaunch -and $nsis -eq 0) -or ($nsis -gt 0) -or ((Get-Date) -gt $until))
+    $stage = if (Test-Path -LiteralPath $receipt) { (Get-Content -LiteralPath $receipt -Tail 1) } else { 'no PowerShell receipt' }
+    Write-Host "RC_NATIVE_DIAGNOSTIC mode=$label receipt=$stage changed=$newInstalled relaunched=$sawRelaunch NSISExit=$nsis"
+    if ($newInstalled) {
+      Run-Probe $true '0.5.2' | Out-Host
+      Check-Files | Out-Host
+    }
+    foreach ($appProfile in $profiles) {
+      if ((Get-Content -Raw -LiteralPath (Join-Path $appProfile 'library-root.txt')) -ne $library -or
+          (Test-Path -LiteralPath (Join-Path $appProfile 'clip-tagging-consent.json'))) {
+        throw 'Real canary profile was changed or gained a grant.'
+      }
+    }
+    return ($newInstalled -and $sawRelaunch -and $nsis -eq 0)
+  } finally {
+    # Only stop canary executables with the exact verified path. No user PC is involved.
+    @(Get-CimInstance Win32_Process -Filter "Name='Rivals Clipper.exe'" |
+      Where-Object { $_.ExecutablePath -eq $exe }) | ForEach-Object { Stop-Process -Id $_.ProcessId -ErrorAction SilentlyContinue }
+    Remove-NetFirewallRule -Name $ruleName
+  }
 }
-Run-Probe $true '0.5.2'
-foreach ($f in $files) {
-  if ((Get-FileHash -Algorithm SHA256 -LiteralPath $f).Hash -ne $before[$f]) { throw 'Higher-version upgrade did not preserve synthetic local data.' }
+
+$custom = Test-NativeRoute 'custom'
+# Announce via stdout, then uninstall only this exact scratch copy; the default case
+# requires no remembered previous NSIS destination. The external fixture is retained.
+if (!(($install + '\').StartsWith($parent + '\',[StringComparison]::OrdinalIgnoreCase))) {
+  throw 'Scope guard: custom package is not inside disposable scratch.'
 }
-& $ffmpeg -nostdin -v error -i $clipFile -map 0:v:0 -map 0:a:0 -f null NUL
-if ($LASTEXITCODE -ne 0) { throw 'Synthetic video or tone would not decode after upgrade.' }
-if ($directOnly) {
-  Write-Output 'RC_EXPLICIT_HIGHER_INSTALL_PASS official 0.5.1 -> scratch 0.5.2, same checksum-verified installer invoked with explicit /D; media/configuration intact and AI tagging still off.'
-  throw 'Native automatic destination/relaunch remains unverified; explicit upgrade smoke passed.'
-}
-Write-Output "RC_HIGHER_CANARY_PASS official 0.5.1 -> scratch 0.5.2, via installed updater with loopback fixture; temporary installer SHA-256 $higherSha; synthetic media/configuration intact and AI tagging still off. No public latest feed, signing, GUI restart, or public release exercised."
+$uninstaller = Join-Path $install 'Uninstall Rivals Clipper.exe'
+if (!(Test-Path -LiteralPath $uninstaller -PathType Leaf)) { throw 'Expected disposable uninstaller missing.' }
+$u = Start-Process -FilePath $uninstaller -ArgumentList @('/S','--updated') -WindowStyle Hidden -PassThru
+if (!$u.WaitForExit(90000) -or $u.ExitCode -ne 0) { throw 'Could not reset custom install before testing the default destination.' }
+for ($i=0; $i -lt 20 -and (Test-Path -LiteralPath $exe); $i++) { Start-Sleep -Milliseconds 500 }
+if (Test-Path -LiteralPath $exe) { throw 'Custom Windows canary remained after uninstall.' }
+Install-Canary $old -DefaultFolder
+$roots = @(
+ (Join-Path $env:LOCALAPPDATA 'Programs\Rivals Clipper'),
+ (Join-Path $env:LOCALAPPDATA 'Programs\rivals-clipper'),
+ (Join-Path $env:ProgramFiles 'Rivals Clipper')
+)
+$detected = @($roots | Where-Object { Test-Path -LiteralPath (Join-Path $_ 'Rivals Clipper.exe') -PathType Leaf })
+if ($detected.Count -ne 1) { throw 'Default installer did not select exactly one known Rivals destination.' }
+$install = $detected[0]
+$exe = Join-Path $install 'Rivals Clipper.exe'
+$asar = Join-Path $install 'resources\app.asar'
+Run-Probe $false '0.5.1'
+if ((Get-FileHash -Algorithm SHA256 -LiteralPath $asar).Hash -ne $oldAsar) { throw 'Incorrect default package.' }
+$default = Test-NativeRoute 'default'
+Write-Output ('RC_NATIVE_AB custom={0} default={1} scratchSHA={2}' -f $custom,$default,$higherSha)
+if (!$custom -or !$default) { throw 'At least one automatic destination or GUI relaunch remains unverified.' }
