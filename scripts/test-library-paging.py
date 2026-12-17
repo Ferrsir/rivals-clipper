@@ -5,7 +5,6 @@ saves screenshots of generated fixtures only. Nothing reads your account, camera
 """
 import json
 import os
-import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -14,7 +13,9 @@ from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 BACKEND = Path(os.environ.get("LIBRARY_BACKEND", ROOT / "dist/main/library.js")).resolve()
-BROWSER = os.environ.get("TEST_BROWSER") or shutil.which("chromium")
+# Use Playwright's installed browser by default. Runner-image Chromium snapshots
+# can lack H.264 support even when Playwright's Chrome was just installed.
+BROWSER = os.environ.get("TEST_BROWSER")
 MODE = os.environ.get("BASELINE_ONLY") == "1"
 UI = Path(os.environ.get("TEST_RENDERER_HTML", ROOT / "renderer/index.html")).resolve()
 OUTPUT = os.environ.get("SCREENSHOT_DIR")
@@ -63,6 +64,7 @@ console.log(JSON.stringify(process.argv[3]==='facets'?lib.facets():lib.query(JSO
             page.screenshot(path=str(out / name))
     with sync_playwright() as p:
         with p.chromium.launch(executable_path=BROWSER, headless=True) as browser:
+            print(f"Browser: {browser.version} ({BROWSER or 'Playwright default'})", flush=True)
             ctx = browser.new_context(offline=True, viewport={"width":1280,"height":850}, reduced_motion="reduce")
             page = ctx.new_page()
             page.on("pageerror", lambda error: errors.append(str(error)))
@@ -117,7 +119,21 @@ window.clipper = {
             stats("201","400","Tie (3)","45")
             expect(cards.last.locator(".map")).to_have_text("Arena 000"); expect(prev).to_be_focused()
             cards.last.locator(".watch").click(); expect(page.locator("#clipPlayer")).to_be_visible()
-            expect(page.locator("#clipPlaybackStatus")).to_contain_text("Recorded duration: 1.0")
+            try:
+                expect(page.locator("#clipPlaybackStatus")).to_contain_text("Recorded duration: 1.0")
+                # Metadata alone does not prove the original H.264 MP4 played.
+                page.wait_for_function("""() => {
+                    const v = document.querySelector('#clipVideo');
+                    return !v.error && v.currentTime >= 0.25 && v.videoWidth === 320
+                        && v.videoHeight === 180 && v.getVideoPlaybackQuality().totalVideoFrames >= 2;
+                }""", timeout=5000)
+            finally:
+                print("Playback:", page.locator("#clipVideo").evaluate("""v => ({
+                    error: v.error && {code: v.error.code, message: v.error.message},
+                    readyState: v.readyState, currentTime: v.currentTime,
+                    decodedFrames: v.getVideoPlaybackQuality().totalVideoFrames,
+                    h264: v.canPlayType('video/mp4; codecs="avc1.64000c"')
+                })"""), flush=True)
             page.locator("#closeClipPlayer").click()
             page.evaluate("testChange({id:'refresh'})"); shows(193,201,201)
             page.locator("#firstClipPage").click(); shows(1,24,201)
