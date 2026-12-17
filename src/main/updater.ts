@@ -15,7 +15,7 @@ export interface ReleaseAsset {
   name: string;
   size: number;
   browser_download_url: string;
-  /** GitHub's own checksum of the upload, "sha256:<hex>". Older releases may not have it. */
+  /** GitHub's own checksum of the upload, "sha256:<hex>". An installer without a valid digest must not be downloaded. */
   digest?: string | null;
 }
 export interface Release {
@@ -284,6 +284,12 @@ export class Updater {
 
   private async downloadNow(): Promise<void> {
     const asset = this.asset!;
+    // The API may omit digest on older releases. A size match is not an integrity check.
+    const digest = asset.digest;
+    if (typeof digest !== 'string' || digest.length !== 71 || !/^sha256:[0-9a-f]{64}$/i.test(digest)) {
+      throw new Error('this release has no valid SHA-256 checksum; update not downloaded');
+    }
+    const want = digest.slice(7).toLowerCase();
     fs.mkdirSync(this.deps.downloadDir, { recursive: true });
     const final = path.join(this.deps.downloadDir, asset.name);
     const part = `${final}.part`;
@@ -322,8 +328,7 @@ export class Updater {
       fs.rmSync(part, { force: true });
       throw new Error(`got ${got} bytes, expected ${asset.size}`);
     }
-    const want = asset.digest?.match(/^sha256:([0-9a-f]{64})$/i)?.[1]?.toLowerCase();
-    if (want && hash.digest('hex') !== want) {
+    if (hash.digest('hex') !== want) {
       fs.rmSync(part, { force: true });
       throw new Error('the file does not match GitHub\'s checksum');
     }

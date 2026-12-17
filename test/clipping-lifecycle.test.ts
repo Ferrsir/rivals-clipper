@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import os from 'node:os';
+import { randomUUID } from 'node:crypto';
+import { AiTagConsent } from '../src/main/ai-tag-consent';
 import ts from 'typescript';
 import { StreakTracker } from '../src/main/streak';
 import { DEFAULT_SETTINGS } from '../src/main/settings';
@@ -15,6 +18,9 @@ function harness() {
   const timers: Array<{ fn: () => void; due: number; cancelled: boolean }> = [];
   const starts: Array<{ file: string; cb: (video: any) => void }> = [];
   const saved: any[] = [];
+  const taggingQueue: string[] = [];
+  // No writes or user profile reads: the simulated app has a unique, nonexistent profile.
+  const profile = path.join(os.tmpdir(), `rc-lifecycle-${randomUUID()}`);
   const state = new MatchState();
   const recorder = {
     info: { width: 320, height: 180, fps: 30, micRecorded: false },
@@ -32,20 +38,36 @@ function harness() {
     setTimeout: (fn: () => void, ms: number) => { const t = { fn, due: now + ms, cancelled: false }; timers.push(t); return t; },
     clearTimeout: (t: typeof timers[number]) => { t.cancelled = true; },
     isPracticeMode, parseMaybeJson, log: { write() {} }, status() {}, writeSidecar: (c: any) => { saved.push(c); return { ...c, score: 0 }; },
-    matchClips: [], pushClip() {}, tagger: { enqueue() {}, kick() {} }, updater: { idle() {} }, inMatch: false,
+    app: { getPath: (key: string) => { assert.equal(key, 'userData'); return profile; } }, AiTagConsent, AbortController,
+    matchClips: [], pushClip() {}, tagger: { enqueue: (file: string) => taggingQueue.push(file), kick() {} }, updater: { idle() {} }, inMatch: false,
     lastDeathAt: -Infinity, hudGoneAt: undefined, engine: 'overwolf',
     fs, paths: () => ({ heroRoles: path.join(require('node:os').tmpdir(), 'rc-test-hero-roles.json') }), sidecarPath: (f: string) => f, updateSidecar: () => undefined,
   });
   const source = fs.readFileSync(path.join(__dirname, '../../src/main/main.ts'), 'utf8');
-  const code = source.slice(source.indexOf('async function beginClip'), source.indexOf('function setupGep'));
+  // Load the same consent initialization and scope lookup that onClipSaved uses in the app.
+  const code = [
+    source.slice(source.indexOf('const tagConsent ='), source.indexOf('function readRootPointer')),
+    source.slice(source.indexOf('function tagAccess()'), source.indexOf('function automaticTagging()')),
+    source.slice(source.indexOf('async function beginClip'), source.indexOf('function setupGep')),
+  ].join('\n');
   vm.runInContext(ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, ctx);
   const advance = (to: number) => {
     now = to;
     for (const t of timers) if (!t.cancelled && t.due <= now) { t.cancelled = true; t.fn(); }
   };
   const complete = (i: number) => starts[i].cb({ filePath: `${starts[i].file}.mp4`, duration: 17000, startTimeEpoch: 88000 });
-  return { ctx, starts, saved, advance, complete };
+  return { ctx, starts, saved, taggingQueue, advance, complete };
 }
+
+test('saving a clip with a selected provider but no consent keeps the clip local', async () => {
+  const h = harness();
+  h.ctx.settings.aiProvider = 'codex';
+  h.ctx.handleManualClip(); await Promise.resolve();
+  h.ctx.stopCapture(); h.complete(0);
+  await vm.runInContext('Promise.all([...clipChecks])', h.ctx);
+  assert.equal(h.saved.length, 1);
+  assert.deepEqual(h.taggingQueue, []);
+});
 
 test('new kills record while a previous mux saves; out-of-order callbacks keep ownership', async () => {
   const h = harness();

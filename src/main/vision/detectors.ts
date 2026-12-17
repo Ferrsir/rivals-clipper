@@ -49,8 +49,16 @@ interface Track {
   /** Seen bright at least once. Lines that are only ever seen faded were on screen before we looked. */
   strong: boolean;
   reported: boolean;
-  /** Sightings where the candidate had `assist` set. */
+  /** Bright KO-list sightings where the icon was classified. */
+  badgeVotes: number;
   assistVotes: number;
+}
+
+function voteBadge(tr: Track, c: Candidate): void {
+  // Pale rows keep a track alive, but have no icon reading. They cannot vote for a KO.
+  if (c.strong === false || c.assist === undefined) return;
+  tr.badgeVotes++;
+  if (c.assist) tr.assistVotes++;
 }
 
 export interface TrackerOptions {
@@ -111,7 +119,7 @@ export class LineTracker {
       tr.box = c.box;
       tr.sig = c.sig;
       if (c.strong !== false) tr.strong = true;
-      if (c.assist) tr.assistVotes++;
+      voteBadge(tr, c);
       if (!tr.confirmed && tr.still >= this.o.confirmFrames) tr.confirmed = true;
       // Report once it has settled and been bright; a line that fades in may settle first.
       if (tr.confirmed && tr.strong && !tr.reported && t - tr.firstSeen <= REPORT_WINDOW_MS) {
@@ -122,7 +130,8 @@ export class LineTracker {
     for (const c of cands) {
       if (usedC.has(c)) continue;
       const strong = c.strong !== false;
-      const tr: Track = { id: nextId++, sig: c.sig, box: c.box, firstSeen: t, lastSeen: t, seen: 1, still: 1, confirmed: false, strong, reported: false, assistVotes: c.assist ? 1 : 0 };
+      const tr: Track = { id: nextId++, sig: c.sig, box: c.box, firstSeen: t, lastSeen: t, seen: 1, still: 1, confirmed: false, strong, reported: false, badgeVotes: 0, assistVotes: 0 };
+      voteBadge(tr, c);
       this.tracks.push(tr);
       if (this.o.confirmFrames <= 1) {
         tr.confirmed = true;
@@ -421,7 +430,7 @@ export class HudAnalyzer {
 
     const koView = viewFor(frame, this.layout, 'ko');
     for (const tr of this.ko.update(koCandidates(koView, { columnX: this.opts.koColumnX }), t, koView.u, frameMs))
-      out.push({ kind: 'ko-line', t: tr.firstSeen, id: tr.id, box: tr.box, crop: cropLuma(koView, tr.box), assist: tr.assistVotes * 2 > tr.seen });
+      out.push({ kind: 'ko-line', t: tr.firstSeen, id: tr.id, box: tr.box, crop: cropLuma(koView, tr.box), assist: tr.assistVotes * 2 > tr.badgeVotes });
 
     const bannerView = viewFor(frame, this.layout, 'banner');
     for (const tr of this.banner.update(bannerCandidates(bannerView), t, bannerView.u, frameMs))
