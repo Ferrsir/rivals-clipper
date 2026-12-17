@@ -105,10 +105,11 @@
         </div>
 
         <div class="toolbar">
-          <label class="search"><svg><use href="#i-search"/></svg><input id="q" type="search" placeholder="Search hero, map, tag…" aria-label="Search clips"></label>
+          <label class="search"><svg><use href="#i-search"/></svg><input id="q" type="search" placeholder="Search hero, map, tag, title…" aria-label="Search clips"></label>
           <select id="fHero" aria-label="Hero"><option value="">All heroes</option></select>
           <select id="fMap" aria-label="Map"><option value="">All maps</option></select>
           <select id="fLocalMatch" aria-label="Local match reference"><option value="">All local match references</option></select>
+          <button id="fFavorites" type="button" class="fav-filter" aria-pressed="false" title="Show only favorite clips">♥ Favorites <span id="fFavoritesCount">0</span></button>
           <select id="fType" aria-label="Mode"><option value="">All modes</option></select>
           <select id="fKills" aria-label="Unverified hit detections">
             <option value="0">Any hit count</option><option value="2">2+ logged hits</option><option value="3">3+ logged hits</option>
@@ -283,6 +284,18 @@
     </main>
   </div>
 
+  <dialog id="detailsEditor" aria-labelledby="detailsHeading" aria-describedby="detailsHelp">
+    <form id="detailsForm">
+      <h2 id="detailsHeading">Title &amp; description</h2>
+      <p id="detailsHelp" class="muted small">Your own notes for <span id="detailsClipName"></span>. Stored on this device beside the clip; the video, hit evidence and scores are not changed. Leave both empty to remove them.</p>
+      <label for="detailsTitle">Title <span id="detailsTitleCount" class="muted small" aria-hidden="true"></span></label>
+      <input id="detailsTitle" type="text" maxlength="100" autocomplete="off" placeholder="e.g. Four-hit clutch on Tokyo">
+      <label for="detailsDescription">Description <span id="detailsDescriptionCount" class="muted small" aria-hidden="true"></span></label>
+      <textarea id="detailsDescription" rows="5" maxlength="1000" placeholder="What happened? Ctrl+Enter saves."></textarea>
+      <p id="detailsStatus" role="status" aria-live="polite"></p>
+      <div class="actions"><button id="saveDetails" type="submit">Save</button><button id="closeDetails" type="button">Cancel</button></div>
+    </form>
+  </dialog>
   <dialog id="localMatchEditor" aria-labelledby="localMatchHeading" aria-describedby="localMatchHelp">
     <form id="localMatchForm">
       <h2 id="localMatchHeading">Group clips by match</h2>

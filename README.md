@@ -4,6 +4,8 @@ Development source of truth: [full product brief](docs/product/master-product-br
 [verified gap matrix and prioritized backlog](docs/product/master-status.md).
 New: [local match references](docs/product/local-match-references.md) organize private
 clips with user-provided labels; they do not verify match or player identities.
+New: [titles, descriptions and favorites](docs/product/library-details-favorites.md) are local
+Library notes and shortcuts; they never change captured evidence, scores or media.
 
 Auto-clips your Marvel Rivals kills and streaks, keeps a ranked highlight library, and turns clips into TikTok, Reels, Shorts and YouTube edits. This is a working prototype undergoing gameplay validation.
 

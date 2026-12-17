@@ -62,7 +62,8 @@ function watchClip(c) {
   const normalized = c.videoFile.replace(/\\/g, '/');
   video.src = 'file:///' + normalized.split('/').map((part, i) => i === 0 && /^[A-Z]:$/i.test(part) ? part : encodeURIComponent(part)).join('/');
   const hits = finalHits(c);
-  $('clipTitle').textContent = `${c.hero ?? 'Unknown hero'} · ${hitLabel(hits.length)}${c.match.map ? ` · ${c.match.map}` : ''}`;
+  const manualTitle = c.userDetails?.title ? `${c.userDetails.title} — ` : '';
+  $('clipTitle').textContent = `${manualTitle}${c.hero ?? 'Unknown hero'} · ${hitLabel(hits.length)}${c.match.map ? ` · ${c.match.map}` : ''}`;
   $('clipMarkers').replaceChildren(...hits.map((e, i) => {
     const button = document.createElement('button');
     const seconds = Math.max(0, (e.at - c.startTimeEpoch) / 1000);
@@ -117,9 +118,65 @@ $('localMatchForm').onsubmit = async (e) => {
   }
 };
 
+// Focus survives a Library re-render by locating the same clip's control again.
+function focusClipControl(videoFile, selector, fallbackId) {
+  const card = [...document.querySelectorAll('.clip-card')].find((el) => el.dataset.videoFile === videoFile);
+  (card?.querySelector(selector) ?? $(fallbackId)).focus();
+}
+
+let editingDetailsClip;
+let savingDetails = false;
+const DETAIL_CONTROLS = ['saveDetails', 'closeDetails', 'detailsTitle', 'detailsDescription'];
+function updateDetailsCounts() {
+  $('detailsTitleCount').textContent = `${$('detailsTitle').value.length}/${$('detailsTitle').maxLength}`;
+  $('detailsDescriptionCount').textContent = `${$('detailsDescription').value.length}/${$('detailsDescription').maxLength}`;
+}
+function editDetails(c) {
+  editingDetailsClip = c;
+  $('detailsTitle').value = c.userDetails?.title ?? '';
+  $('detailsDescription').value = c.userDetails?.description ?? '';
+  $('detailsClipName').textContent = `${c.hero ?? 'Unknown hero'}${c.match.map ? ` · ${c.match.map}` : ''}`;
+  $('detailsStatus').textContent = '';
+  updateDetailsCounts();
+  $('detailsEditor').showModal();
+  $('detailsTitle').focus();
+}
+$('detailsTitle').addEventListener('input', updateDetailsCounts);
+$('detailsDescription').addEventListener('input', updateDetailsCounts);
+$('closeDetails').onclick = () => $('detailsEditor').close();
+$('detailsEditor').addEventListener('cancel', (e) => { if (savingDetails) e.preventDefault(); });
+$('detailsEditor').onclose = () => { editingDetailsClip = undefined; };
+$('detailsForm').onsubmit = async (e) => {
+  e.preventDefault();
+  if (savingDetails || !editingDetailsClip) return;
+  const clip = editingDetailsClip;
+  savingDetails = true;
+  for (const id of DETAIL_CONTROLS) $(id).disabled = true;
+  $('detailsEditor').setAttribute('aria-busy', 'true');
+  $('detailsStatus').textContent = 'Saving…';
+  try {
+    await clipper.setDetails(clip.videoFile, $('detailsTitle').value, $('detailsDescription').value);
+    $('detailsEditor').close();
+    await refreshLibrary();
+    focusClipControl(clip.videoFile, '.more summary', 'q');
+  } catch {
+    $('detailsStatus').textContent = 'Your changes could not be saved. They are still here. Try again.';
+  } finally {
+    savingDetails = false;
+    $('detailsEditor').removeAttribute('aria-busy');
+    for (const id of DETAIL_CONTROLS) $(id).disabled = false;
+    if ($('detailsEditor').open && $('detailsStatus').textContent.startsWith('Your changes')) $('saveDetails').focus();
+  }
+};
+// Ctrl/Cmd+Enter saves from the multi-line field without leaving the keyboard.
+$('detailsDescription').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('detailsForm').requestSubmit(); }
+});
+
 function clipRow(c) {
   const li = document.createElement('li');
   li.className = 'clip-card';
+  li.dataset.videoFile = c.videoFile;
   const kills = finalHits(c).length;
   const when = new Date(c.createdAt).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const tags = c.tags.filter((t) => !t.includes(':'));
@@ -138,7 +195,13 @@ function clipRow(c) {
       <span class="dur">${dur}</span>
     </button>
     <div class="meta">
-      <div class="clip-title"><strong>${esc(c.hero ?? 'Unknown hero')}</strong>${c.match.map ? `<span class="map">${esc(c.match.map)}</span>` : ''}</div>
+      <div class="clip-title">${c.userDetails?.title
+        ? `<strong class="user-title" title="${esc(c.userDetails.title)}">${esc(c.userDetails.title)}</strong>`
+        : `<strong>${esc(c.hero ?? 'Unknown hero')}</strong>${c.match.map ? `<span class="map">${esc(c.match.map)}</span>` : ''}`}
+        <button class="fav${c.favoritedAt ? ' on' : ''}" aria-pressed="${c.favoritedAt ? 'true' : 'false'}" aria-label="Favorite" title="${c.favoritedAt ? 'Remove from favorites' : 'Add to favorites'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-8-5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 6-8 11-8 11z"/></svg></button></div>
+      ${c.userDetails?.title ? `<div class="clip-sub muted small">${esc(c.hero ?? 'Unknown hero')}${c.match.map ? ` · ${esc(c.match.map)}` : ''}</div>` : ''}
+      ${c.userDetails?.description ? `<p class="user-description">${esc(c.userDetails.description)}</p>` : ''}
+      <p class="card-error small" role="alert" hidden></p>
       <div class="clip-when muted">${esc(when)} · ${(c.durationMs / 1000).toFixed(0)}s</div>
       ${c.localMatch?.source === 'user' ? `<p class="local-match small">Match reference (user-provided): ${esc(c.localMatch.reference)}</p>` : ''}
       ${c.ai?.summary ? `<p class="summary">“${esc(c.ai.summary)}”${c.ai.hype ? `<span class="hype">hype ${esc(c.ai.hype)}/10</span>` : ''}</p>` : ''}
@@ -154,6 +217,7 @@ function clipRow(c) {
             <button class="exportGame">Export game audio</button>
             ${hasMic ? '<button class="exportMic">Export with mic</button>' : ''}
             <button class="show">Show file</button>
+            <button class="editDetails">${c.userDetails ? 'Edit' : 'Add'} title &amp; description</button>
             <button class="editLocalMatch">${c.localMatch ? 'Edit' : 'Add'} match reference</button>
             <hr>
             <button class="delete danger" title="Move to the Recycle Bin">Delete</button>
@@ -178,6 +242,25 @@ function clipRow(c) {
   li.querySelector('.exportGame').addEventListener('click', () => clipper.exportClip(c.videoFile, false).catch(alert));
   li.querySelector('.exportMic')?.addEventListener('click', () => clipper.exportClip(c.videoFile, true).catch(alert));
   li.querySelector('.show').addEventListener('click', () => clipper.show(c.videoFile));
+  li.querySelector('.editDetails').addEventListener('click', () => editDetails(c));
+  const fav = li.querySelector('.fav');
+  fav.setAttribute('aria-label', `Favorite ${c.userDetails?.title ?? c.hero ?? 'clip'}`);
+  fav.addEventListener('click', async () => {
+    const error = li.querySelector('.card-error');
+    fav.disabled = true;
+    error.hidden = true;
+    try {
+      await clipper.setFavorite(c.videoFile, !c.favoritedAt);
+    } catch {
+      error.textContent = 'Could not update favorite. Select the heart to try again.';
+      error.hidden = false;
+      fav.disabled = false;
+      fav.focus();
+      return;
+    }
+    await refreshLibrary();
+    focusClipControl(c.videoFile, '.fav', 'fFavorites');
+  });
   li.querySelector('.editLocalMatch').addEventListener('click', () => editLocalMatch(c));
   li.querySelector('.aiTag')?.addEventListener('click', async (e) => {
     const label = e.target.textContent;
@@ -216,6 +299,7 @@ function currentQuery() {
     map: $('fMap').value || undefined,
     gameType: $('fType').value || undefined,
     localMatchReference: $('fLocalMatch').value || undefined,
+    favoritesOnly: $('fFavorites').getAttribute('aria-pressed') === 'true' || undefined,
     minKills: Number($('fKills').value) || undefined,
     minRating: Number($('fRating').value) || undefined,
     tags: [...activeTags],
@@ -246,6 +330,7 @@ function renderFacets(f) {
   fillSelect($('fMap'), f.maps, 'All maps');
   fillSelect($('fType'), f.gameTypes, 'All modes');
   fillSelect($('fLocalMatch'), f.localMatches ?? [], 'All local match references');
+  $('fFavoritesCount').textContent = String(f.favorites ?? 0);
   for (const t of [...activeTags]) if (!f.tags.some((x) => x.value === t)) activeTags.delete(t);
   $('tagChips').replaceChildren(
     ...f.tags.map((t) => {
@@ -357,6 +442,10 @@ function renderClips(total, libraryTotal, summary) {
 }
 
 $('q').addEventListener('input', queueQuery);
+$('fFavorites').addEventListener('click', () => {
+  $('fFavorites').setAttribute('aria-pressed', String($('fFavorites').getAttribute('aria-pressed') !== 'true'));
+  void runQuery();
+});
 for (const id of ['fHero', 'fMap', 'fType', 'fLocalMatch', 'fKills', 'fRating']) $(id).addEventListener('change', runQuery);
 $('aiTagAll').addEventListener('click', async () => {
   if (!aiReady()) return alert('Sign in to Claude or ChatGPT first (Settings, Account).');
@@ -371,6 +460,7 @@ $('clearFilters').addEventListener('click', () => {
   $('q').value = '';
   for (const id of ['fHero', 'fMap', 'fType', 'fLocalMatch']) $(id).value = '';
   $('fKills').value = '0';
+  $('fFavorites').setAttribute('aria-pressed', 'false');
   $('fRating').value = '0';
   activeTags.clear();
   for (const b of $('tagChips').querySelectorAll('.chip.on')) {

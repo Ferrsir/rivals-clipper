@@ -60,3 +60,10 @@ and pricing decisions remain gated as documented in `master-status.md`.
 
 No subagents, merge, release, deployment, expenses, third-party messages, user
 footage upload, pilot decryption or global account switch occurred.
+
+## LIBRARY-02 (titles, descriptions, favorites)
+
+Dependent draft on the local-match head `603d486`. Contract and behavior:
+[library-details-favorites.md](library-details-favorites.md). Exact-head checks are
+recorded in the PR description; CI for that head is observed separately.
+Synthetic fixtures only; no gameplay, real-library or Windows acceptance is claimed.
