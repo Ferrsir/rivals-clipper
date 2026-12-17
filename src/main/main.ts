@@ -135,6 +135,7 @@ const updater = new Updater({
   // retry or a start races the game closing, and an update then waits forever.
   busy: () => ({ gameRunning: gameRunning && (engine !== 'local' || !!gameWatcher.game), clipping: !!pending || clipChecks.size > 0 }),
   quit: () => app.quit(),
+  sessionEnding: () => sessionEnding,
   // Into the app's event log (in the library's logs folder), with everything else worth diagnosing.
   log: (line) => log?.write('update', { line }),
   onChange: (s) => sendIfOpen(win, 'update-status', s),
@@ -959,6 +960,8 @@ app.whenReady().then(() => {
 });
 
 installGracefulShutdown(app, async () => {
+  // The updater must remember whether Marvel Rivals was open before cleanup clears its flags.
+  updater.beginShutdown();
   quitting = true;
   stopTagJobs();
   gameRunning = false;
@@ -974,7 +977,7 @@ installGracefulShutdown(app, async () => {
   await Promise.race([Promise.allSettled([...clipChecks]), new Promise((r) => setTimeout(r, 15_000))]);
   for (const result of results) if (result.status === 'rejected') log?.write('shutdown-error', String(result.reason));
   // An update that was waiting for the game or a clip installs now that everything has stopped.
-  updater.onQuit({ sessionEnding });
+  await updater.onQuit({ sessionEnding });
   log?.flushSync();
 }, error => {
   log?.write('shutdown-error', String(error));
