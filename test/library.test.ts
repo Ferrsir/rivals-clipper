@@ -106,3 +106,15 @@ test('library index picks up new, changed and deleted sidecars', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('indexed query reports the current library total independently of its matching page', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'library-query-total-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const c of all) fs.writeFileSync(path.join(dir, `${c.id}.json`), JSON.stringify(c));
+  const lib = new Library(() => dir);
+  assert.deepEqual(lib.query({ hero: 'Magik', offset: 1, limit: 1 }), {
+    items: [magik], total: 2, libraryTotal: 3,
+  });
+  fs.unlinkSync(path.join(dir, `${luna.id}.json`));
+  assert.deepEqual(lib.query({ hero: 'Luna Snow' }), { items: [], total: 0, libraryTotal: 2 });
+});
