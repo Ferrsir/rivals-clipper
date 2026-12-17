@@ -324,3 +324,7 @@ body[data-tab="studio"] .page-title p { display: none; }
 .list-head .sort, .list-head .ai-all { flex: none; }
 .clip-title strong { flex: none; max-width: 75%; }
 @media (max-width: 860px) { .list-head { flex-wrap: wrap; } }
+
+.capture-rules label:has(input:disabled), .capture-rules label:has(select:disabled) { color: var(--muted); cursor: default; }
+.capture-rules input:disabled, .capture-rules select:disabled { opacity: .55; cursor: default; }
+.capture-rules small[hidden] { display: none; }

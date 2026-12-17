@@ -4,7 +4,7 @@ let clips = [];
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 const aiReady = () => !!(ai && ai.provider !== 'none' && ai[ai.provider]?.loggedIn);
 
-const fields = ['resolution', 'fps', 'gameAudio', 'recordMic', 'micDeviceId', 'useMicInReelsByDefault', 'clipAssists', 'clipPractice', 'preRollSeconds', 'postRollSeconds', 'chainSeconds', 'manualClipHotkey'];
+const fields = ['resolution', 'fps', 'gameAudio', 'recordMic', 'micDeviceId', 'useMicInReelsByDefault', 'clipAssists', 'clipPractice', 'limitAutoClips', 'minimumFinalHits', 'preRollSeconds', 'postRollSeconds', 'chainSeconds', 'manualClipHotkey'];
 // Kill detection panel (built-in mode).
 fields.push('engine', 'playerName', 'hudScale', 'hudAspect', 'readScreenText', 'detectionFps', 'localEncoder');
 
@@ -275,7 +275,16 @@ async function loadSettingsForm() {
     if (el.type === 'checkbox') el.checked = !!s[f];
     else el.value = s[f];
   }
+  syncHitRule();
 }
+
+function syncHitRule() {
+  const enabled = $('limitAutoClips').checked;
+  $('minimumFinalHits').disabled = !enabled;
+  $('clipAssists').disabled = enabled;
+  $('assistRuleNote').hidden = !enabled;
+}
+$('limitAutoClips').addEventListener('change', syncHitRule);
 
 function readForm() {
   const patch = {};
