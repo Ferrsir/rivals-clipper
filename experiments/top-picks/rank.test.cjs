@@ -1,0 +1,37 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {preview,windowFor}=require('./rank.cjs');
+const at=Date.UTC(2026,11,14,12), D=86400000;
+const day=Date.UTC(2026,11,13),wk=Date.UTC(2026,11,7);
+const opts={enabled:true,ownerId:'p',limit:3,cadence:'daily'};
+const rec=(id='a',hits=4,t=day+3000)=>({id,ownerId:'p',revision:'r1',createdAt:t,finalHits:hits,finalHitsVerified:true,audience:'public',available:true,blocked:false});
+const allow=c=>({ownerId:c.ownerId,clipId:c.id,revision:c.revision,allowTopPicks:true,audience:'public'});
+const run=(p=opts,rs=[rec()],gs=rs.map(allow),asOf=at)=>preview(p,rs,gs,asOf);
+const ids=out=>out.items.map(x=>x.id);
+test('initial and non-boolean policy is off',()=>{for(const p of [undefined,null,{}, {enabled:false},{enabled:'true'},{enabled:1}]) assert.equal(preview(p,[],[],at).state,'off')});
+test('never infers consent from public visibility',()=>assert.deepEqual(ids(run(opts,[rec()],[])),[]));
+test('no visibility or consent state is coerced',()=>{for(const v of [false,null,'true',1,undefined]) assert.deepEqual(ids(run(opts,[rec()],[{...allow(rec()),allowTopPicks:v}])),[])});
+for (const field of ['audience','available','blocked','finalHitsVerified','ownerId','revision','id','createdAt','finalHits'])
+ test('missing '+field+' fails closed',()=>{let r=rec();delete r[field];assert.deepEqual(ids(run(opts,[r],[allow(rec())])),[])});
+for (const v of ['private','unlisted','PUBLIC',null])
+ test('clip audience '+v+' excluded',()=>assert.deepEqual(ids(run(opts,[{...rec(),audience:v}],[allow(rec())])),[]));
+test('a grant cannot elevate private or unlisted media',()=>{const cs=['private','unlisted'].map((audience,i)=>({...rec('c'+i,500+i),audience}));assert.deepEqual(ids(run(opts,cs)),[])});
+test('grant must describe public audience',()=>{for(const v of ['private','unlisted',null,undefined])assert.deepEqual(ids(run(opts,[rec()],[{...allow(rec()),audience:v}])),[])});
+test('grant must match current revision and owner',()=>{for(const delta of [{revision:'old'},{ownerId:'p2'},{clipId:'y'}]) assert.deepEqual(ids(run(opts,[rec()],[{...allow(rec()),...delta}])),[])});
+test('clip must be owned by configured local identity',()=>assert.deepEqual(ids(run(opts,[{...rec(),ownerId:'p2'}])),[]));
+test('inaccessible, removed or blocked records excluded',()=>{for(const delta of [{available:false},{blocked:true}])assert.deepEqual(ids(run(opts,[{...rec(),...delta}])),[])});
+test('unverified or invalid counts excluded; assist-only never qualifies',()=>{for(const v of [0,-1,1.5,'40',NaN,Infinity,Number.MAX_SAFE_INTEGER+1])assert.deepEqual(ids(run(opts,[rec('a',v)])),[]);assert.deepEqual(ids(run(opts,[{...rec(),finalHitsVerified:false}])),[])});
+test('explicit integer limit of 1 to 10 only',()=>{for(const v of [0,-1,11,'2',1.5,NaN,null])assert.equal(run({...opts,limit:v}).state,'invalid');assert.equal(run({...opts,limit:10}).state,'ready')});
+test('invalid windows and malformed inputs select nothing',()=>{assert.equal(run({...opts,cadence:'all'}).state,'invalid'); for(const a of [null,'now',Infinity,-1,NaN]) assert.equal(preview(opts,[rec()],[allow(rec())],a).state,'invalid');assert.equal(preview(opts,null,[],at).state,'invalid');assert.equal(preview(opts,[],null,at).state,'invalid')});
+test('previous day and week are half-open UTC ranges, regardless of clock hour',()=>{assert.deepEqual(windowFor(at,'daily'),[day,day+D]);assert.deepEqual(windowFor(at,'weekly'),[wk,wk+7*D]);const cs=[rec('early',50,day-1),rec('first',1,day),rec('last',1,day+D-1),rec('late',99,day+D)];assert.deepEqual(ids(run(opts,cs)),['first','last'])});
+test('ISO week at calendar-year boundary and leap day',()=>{assert.deepEqual(windowFor(Date.UTC(2024,0,1),'weekly'),[Date.UTC(2023,11,25),Date.UTC(2024,0,1)]);assert.deepEqual(windowFor(Date.UTC(2024,2,1),'daily'),[Date.UTC(2024,1,29),Date.UTC(2024,2,1)])});
+test('midweek uses preceding completed week, not last seven days',()=>assert.deepEqual(windowFor(at+2*D,'weekly'),[wk,wk+7*D]));
+test('week/day select different candidates; cap never padded',()=>{const a=rec('a'),b=rec('b',5,day-D);assert.deepEqual(ids(run(opts,[a,b])),['a']);assert.deepEqual(ids(run({...opts,cadence:'weekly'},[a,b])),['b','a'])});
+test('duplicate record or grant discarded regardless of arrival order',()=>{const a=rec(),privateA={...a,audience:'private'},b=rec('b');for(const cs of [[a,privateA,b],[privateA,b,a]])assert.deepEqual(ids(run(opts,cs,[allow(a),allow(b)])),['b']);for(const g of [[allow(a),{...allow(a),allowTopPicks:false}],[{...allow(a),allowTopPicks:false},allow(a)]])assert.deepEqual(ids(run(opts,[a],g)),[])});
+test('stable ranking under reorder, ties and limit',()=>{const c=[rec('b',4),rec('a',4),rec('c',4,day+4000),rec('d',1)];for(const r of [c,c.slice().reverse(),[c[2],c[1],c[0],c[3]]])assert.deepEqual(ids(run({...opts,limit:2},r)),['a','b'])});
+test('revoked or made private disappears on next evaluation',()=>{const c=rec(),a=allow(c);assert.deepEqual(ids(run()),['a']);assert.deepEqual(ids(run(opts,[c],[])),[]);assert.deepEqual(ids(run(opts,[{...c,audience:'private'}],[a])),[]);assert.deepEqual(ids(run({...opts,enabled:false},[c],[a])),[])});
+test('never emits private fields; no local path, video, mic, tags, token or owner in outputs',()=>{const c={...rec(),videoFile:'private.mp4',tags:['secret'],auth:'example',views:999,title:'private caption'};assert.deepEqual(run(opts,[c]).items,[{id:'a',finalHits:4,createdAt:day+3000}]);assert.deepEqual(Object.keys(run(opts,[c])).sort(),['items','period','state'])});
+test('real sidecar-shaped input without approvals/final-hit attestation defaults excluded',()=>assert.deepEqual(ids(run(opts,[{version:1,id:'demo',score:599,events:[{type:'kill',at:1}],videoFile:'demo.mp4',createdAt:day}])),[]));
+test('clicks and self-reported popularity cannot buy placement',()=>{const c=[{...rec('fewer',2),views:1000000,rating:5,score:900},{...rec('more',3),views:0}];assert.deepEqual(ids(run(opts,c)),['more','fewer'])});
+test('high-volume permutation preserves max ten and top IDs',()=>{const c=Array.from({length:2000},(_,i)=>rec('id'+i,1+(i%17),day+i));const ids1=ids(run({...opts,limit:10},c));assert.equal(ids1.length,10);assert.deepEqual(ids1,ids(run({...opts,limit:10},c.reverse())));assert.equal(ids1[0],'id16')});
