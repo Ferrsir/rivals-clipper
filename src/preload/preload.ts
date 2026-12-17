@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('clipper', {
   listMics: () => ipcRenderer.invoke('mics:list'),
   setMic: (videoFile: string, useMic: boolean) => ipcRenderer.invoke('clip:setMic', videoFile, useMic),
   rate: (videoFile: string, rating: number) => ipcRenderer.invoke('clip:rate', videoFile, rating),
+  setLocalMatch: (videoFile: string, reference: string) => ipcRenderer.invoke('clip:setLocalMatch', videoFile, reference),
   show: (videoFile: string) => ipcRenderer.invoke('clip:show', videoFile),
   exportClip: (videoFile: string, withMic: boolean) => ipcRenderer.invoke('clip:export', videoFile, withMic),
   pickFolder: () => ipcRenderer.invoke('folder:pick'),

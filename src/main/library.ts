@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ClipSidecar } from '../shared/types';
 import { heroOf } from './studio/clip-rules';
+import { readLocalMatch } from '../shared/local-match';
 
 export type ClipSort = 'new' | 'score' | 'kills' | 'rating';
 
@@ -15,6 +16,8 @@ export interface ClipQuery {
   hero?: string;
   map?: string;
   gameType?: string;
+  /** Exact user-provided local reference; never matched against unverified raw matchId. */
+  localMatchReference?: string;
   /** Every tag listed must be on the clip. */
   tags?: string[];
   minKills?: number;
@@ -59,6 +62,7 @@ export interface LibraryFacets {
   heroes: Facet[];
   maps: Facet[];
   gameTypes: Facet[];
+  localMatches: Facet[];
   tags: Facet[];
   total: number;
 }
@@ -69,7 +73,8 @@ const norm = (s: string | undefined) => (s ?? '').trim().toLowerCase();
 
 function haystack(c: ClipSidecar): string {
   const victims = c.events.map((e) => e.victimHero ?? '').join(' ');
-  return [c.hero, c.match.map, c.match.gameMode, c.match.gameType, c.endedMatch, victims, c.ai?.summary, ...c.tags].map(norm).join(' ');
+  return [c.hero, c.match.map, c.match.gameMode, c.match.gameType, c.endedMatch, victims, c.ai?.summary,
+    readLocalMatch(c.localMatch)?.reference, ...c.tags].map(norm).join(' ');
 }
 
 function filterClips(clips: ClipSidecar[], q: ClipQuery): ClipSidecar[] {
@@ -79,6 +84,7 @@ function filterClips(clips: ClipSidecar[], q: ClipQuery): ClipSidecar[] {
     if (q.hero && norm(c.hero) !== norm(q.hero)) return false;
     if (q.map && norm(c.match.map) !== norm(q.map)) return false;
     if (q.gameType && norm(c.match.gameType) !== norm(q.gameType)) return false;
+    if (typeof q.localMatchReference === 'string' && readLocalMatch(c.localMatch)?.reference !== q.localMatchReference) return false;
     if (q.trigger && c.trigger !== q.trigger) return false;
     if (q.minKills && killCount(c) < q.minKills) return false;
     if (q.minRating && (c.rating ?? 0) < q.minRating) return false;
@@ -161,6 +167,7 @@ export function facetsOf(clips: ClipSidecar[]): LibraryFacets {
     heroes: count(clips.map((c) => c.hero)),
     maps: count(clips.map((c) => c.match.map)),
     gameTypes: count(clips.map((c) => c.match.gameType)),
+    localMatches: count(clips.map((c) => readLocalMatch(c.localMatch)?.reference)),
     tags: count(clips.flatMap((c) => c.tags.filter((t) => !t.includes(':')))),
     total: clips.length,
   };
@@ -175,6 +182,10 @@ function readSidecar(file: string): ClipSidecar | undefined {
   try {
     const c = JSON.parse(fs.readFileSync(file, 'utf8')) as ClipSidecar;
     if (!validSidecar(c)) return undefined;
+    // Bad optional grouping metadata should not hide an otherwise usable clip.
+    const localMatch = readLocalMatch(c.localMatch);
+    if (localMatch) c.localMatch = localMatch;
+    else delete c.localMatch;
     // Older clips kept the raw text read off the screen ("CBSBEADPOOL"); show the real hero name.
     const hero = heroOf(c);
     if (hero) c.hero = hero;

@@ -85,6 +85,38 @@ $('clipPlayer').onclose = () => {
   video.load();
 };
 
+let editingMatchClip;
+let savingMatch = false;
+function editLocalMatch(c) {
+  editingMatchClip = c;
+  $('localMatchReference').value = c.localMatch?.source === 'user' ? c.localMatch.reference : '';
+  $('rawMatchReference').textContent = c.match.matchId ? `Recorded match ID (unverified): ${c.match.matchId}` : '';
+  $('localMatchStatus').textContent = '';
+  $('localMatchEditor').showModal();
+  $('localMatchReference').focus();
+}
+$('closeLocalMatch').onclick = () => $('localMatchEditor').close();
+$('localMatchEditor').addEventListener('cancel', (e) => { if (savingMatch) e.preventDefault(); });
+$('localMatchEditor').onclose = () => { editingMatchClip = undefined; };
+$('localMatchForm').onsubmit = async (e) => {
+  e.preventDefault();
+  if (savingMatch || !editingMatchClip) return;
+  savingMatch = true;
+  for (const id of ['saveLocalMatch', 'closeLocalMatch', 'localMatchReference']) $(id).disabled = true;
+  $('localMatchStatus').textContent = 'Saving reference…';
+  try {
+    await clipper.setLocalMatch(editingMatchClip.videoFile, $('localMatchReference').value);
+    $('localMatchEditor').close();
+    await refreshLibrary();
+    $('fLocalMatch').focus();
+  } catch {
+    $('localMatchStatus').textContent = 'The reference could not be saved. Your entry is still here. Try again.';
+  } finally {
+    savingMatch = false;
+    for (const id of ['saveLocalMatch', 'closeLocalMatch', 'localMatchReference']) $(id).disabled = false;
+  }
+};
+
 function clipRow(c) {
   const li = document.createElement('li');
   li.className = 'clip-card';
@@ -108,6 +140,7 @@ function clipRow(c) {
     <div class="meta">
       <div class="clip-title"><strong>${esc(c.hero ?? 'Unknown hero')}</strong>${c.match.map ? `<span class="map">${esc(c.match.map)}</span>` : ''}</div>
       <div class="clip-when muted">${esc(when)} · ${(c.durationMs / 1000).toFixed(0)}s</div>
+      ${c.localMatch?.source === 'user' ? `<p class="local-match small">Match reference (user-provided): ${esc(c.localMatch.reference)}</p>` : ''}
       ${c.ai?.summary ? `<p class="summary">“${esc(c.ai.summary)}”${c.ai.hype ? `<span class="hype">hype ${esc(c.ai.hype)}/10</span>` : ''}</p>` : ''}
       ${c.ai?.error ? `<div class="muted small">AI tagging failed: ${esc(c.ai.error)}</div>` : ''}
       ${tags.length ? `<div class="tags">${tags.map((t) => `<span class="tag">${esc(tagLabel(t))}</span>`).join('')}</div>` : ''}
@@ -121,6 +154,7 @@ function clipRow(c) {
             <button class="exportGame">Export game audio</button>
             ${hasMic ? '<button class="exportMic">Export with mic</button>' : ''}
             <button class="show">Show file</button>
+            <button class="editLocalMatch">${c.localMatch ? 'Edit' : 'Add'} match reference</button>
             <hr>
             <button class="delete danger" title="Move to the Recycle Bin">Delete</button>
           </div>
@@ -144,6 +178,7 @@ function clipRow(c) {
   li.querySelector('.exportGame').addEventListener('click', () => clipper.exportClip(c.videoFile, false).catch(alert));
   li.querySelector('.exportMic')?.addEventListener('click', () => clipper.exportClip(c.videoFile, true).catch(alert));
   li.querySelector('.show').addEventListener('click', () => clipper.show(c.videoFile));
+  li.querySelector('.editLocalMatch').addEventListener('click', () => editLocalMatch(c));
   li.querySelector('.aiTag')?.addEventListener('click', async (e) => {
     const label = e.target.textContent;
     e.target.disabled = true;
@@ -180,6 +215,7 @@ function currentQuery() {
     hero: $('fHero').value || undefined,
     map: $('fMap').value || undefined,
     gameType: $('fType').value || undefined,
+    localMatchReference: $('fLocalMatch').value || undefined,
     minKills: Number($('fKills').value) || undefined,
     minRating: Number($('fRating').value) || undefined,
     tags: [...activeTags],
@@ -209,6 +245,7 @@ function renderFacets(f) {
   fillSelect($('fHero'), f.heroes, 'All heroes');
   fillSelect($('fMap'), f.maps, 'All maps');
   fillSelect($('fType'), f.gameTypes, 'All modes');
+  fillSelect($('fLocalMatch'), f.localMatches ?? [], 'All local match references');
   for (const t of [...activeTags]) if (!f.tags.some((x) => x.value === t)) activeTags.delete(t);
   $('tagChips').replaceChildren(
     ...f.tags.map((t) => {
@@ -320,7 +357,7 @@ function renderClips(total, libraryTotal, summary) {
 }
 
 $('q').addEventListener('input', queueQuery);
-for (const id of ['fHero', 'fMap', 'fType', 'fKills', 'fRating']) $(id).addEventListener('change', runQuery);
+for (const id of ['fHero', 'fMap', 'fType', 'fLocalMatch', 'fKills', 'fRating']) $(id).addEventListener('change', runQuery);
 $('aiTagAll').addEventListener('click', async () => {
   if (!aiReady()) return alert('Sign in to Claude or ChatGPT first (Settings, Account).');
   let n;
@@ -332,7 +369,7 @@ $('aiTagAll').addEventListener('click', async () => {
 });
 $('clearFilters').addEventListener('click', () => {
   $('q').value = '';
-  for (const id of ['fHero', 'fMap', 'fType']) $(id).value = '';
+  for (const id of ['fHero', 'fMap', 'fType', 'fLocalMatch']) $(id).value = '';
   $('fKills').value = '0';
   $('fRating').value = '0';
   activeTags.clear();

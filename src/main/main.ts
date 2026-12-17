@@ -10,6 +10,7 @@ import type { ClipEvent, ClipSidecar, FinalHitEvidence, HeroRole } from '../shar
 import { AiProvider, checkStatus, createAiClient, login, logout, openInstaller } from './ai-auth';
 import { clipFileName, isClipFile, sidecarPath, updateSidecar, writeSidecar } from './clip-store';
 import { Library, type ClipQuery } from './library';
+import { setLocalMatchReference } from './local-match';
 import { EventLog } from './event-log';
 import { exportClip } from './ffmpeg';
 import { MatchState, isPracticeMode, parseMaybeJson } from './match-state';
@@ -939,6 +940,8 @@ function setupIpc() {
     return videoFile;
   };
   ipcMain.handle('clip:setMic', (_e, videoFile: string, useMic: boolean) => updateSidecar(clipOnly(videoFile), { useMic: !!useMic }));
+  ipcMain.handle('clip:setLocalMatch', (_e, videoFile: unknown, reference: unknown) =>
+    setLocalMatchReference(videoFile, paths(settings.rootFolder).clips, reference));
   ipcMain.handle('clip:rate', (_e, videoFile: string, rating: number) => {
     const r = Math.round(Number(rating));
     if (!(r >= 1 && r <= 5)) throw new Error('Rating must be 1 to 5 stars.');

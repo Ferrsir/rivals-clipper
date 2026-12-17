@@ -1,5 +1,10 @@
 # Rivals Clipper
 
+Development source of truth: [full product brief](docs/product/master-product-brief.md),
+[verified gap matrix and prioritized backlog](docs/product/master-status.md).
+New: [local match references](docs/product/local-match-references.md) organize private
+clips with user-provided labels; they do not verify match or player identities.
+
 Auto-clips your Marvel Rivals kills and streaks, keeps a ranked highlight library, and turns clips into TikTok, Reels, Shorts and YouTube edits. This is a working prototype undergoing gameplay validation.
 
 The app runs on standard Electron with its own screen detector, GPU replay buffer and Windows audio helper. No Overwolf installation, account, signing keys, monetization or ads are required. It uses screen capture and Windows audio APIs rather than game memory. See [local-mode.md](docs/local-mode.md) for setup and current detection limitations.
