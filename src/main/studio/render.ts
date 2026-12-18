@@ -32,7 +32,7 @@ export interface FfJob {
 }
 
 export interface EncoderChoice {
-  name: 'libx264' | 'h264_nvenc' | 'h264_amf' | 'h264_qsv';
+  name: 'h264_mf' | 'libx264' | 'h264_nvenc' | 'h264_amf' | 'h264_qsv';
 }
 
 const r3 = (v: number) => (Math.round(v * 1000) / 1000).toString();
@@ -263,7 +263,7 @@ interface ClipJobOpts {
 export function buildClipJob(o: ClipJobOpts): FfJob {
   const segs = mergeSegments(o.segments);
   const { clip, size, fps, style } = o;
-  const key = hashOf({ v: 24, fs: o.feedStyle, fb: !!o.feedBorder, hits: clip.hits, rows: clip.feedRows, ov: (o.overlays ?? []).filter((x) => x.clipUid === o.clip.uid).map((x) => [x, safeMtime(x.image)]), source: [clip.sourceFingerprint, safeMtime(clip.videoFile)], track: clip.cropTrack, feed: clip.preserveKillFeed !== false, audioCount: o.audioCount, f: clip.videoFile, segs: segs.map((s) => [s.src, s.out, s.speed]), size, fps, crop: [clip.cropX, clip.cropY, clip.cropZoom], mic: clip.useMic && clip.hasMic, mute: !!clip.muteGame, edits: [clip.gain, clip.normalize, clip.fadeIn, clip.fadeOut, clip.normalize ? o.gameMix : 0], preview: o.preview, sm: [style.slowmo.smooth, style.slowmo.gameVolume, style.motionBlur, style.slowmo.speed] });
+  const key = hashOf({ v: 25, fs: o.feedStyle, fb: !!o.feedBorder, hits: clip.hits, rows: clip.feedRows, ov: (o.overlays ?? []).filter((x) => x.clipUid === o.clip.uid).map((x) => [x, safeMtime(x.image)]), source: [clip.sourceFingerprint, safeMtime(clip.videoFile)], track: clip.cropTrack, feed: clip.preserveKillFeed !== false, audioCount: o.audioCount, f: clip.videoFile, segs: segs.map((s) => [s.src, s.out, s.speed]), size, fps, crop: [clip.cropX, clip.cropY, clip.cropZoom], mic: clip.useMic && clip.hasMic, mute: !!clip.muteGame, edits: [clip.gain, clip.normalize, clip.fadeIn, clip.fadeOut, clip.normalize ? o.gameMix : 0], preview: o.preview, sm: [style.slowmo.smooth, style.slowmo.gameVolume, style.motionBlur, style.slowmo.speed] });
   const output = path.join(o.workDir, `clip-${key}.mkv`);
   const s0 = Math.max(0, Math.min(...segs.map((s) => s.src[0])) - 0.05);
   const s1 = Math.max(...segs.map((s) => s.src[1]));
@@ -435,7 +435,10 @@ export function clipPostFilters(clip: Pick<ReelClip, 'normalize' | 'fadeIn' | 'f
   return { v: v.join(','), a: a.join(',') };
 }
 
+export const SOFTWARE_ENCODER = process.platform === 'win32' ? 'h264_mf' : 'libx264';
+
 function intermediateCodec(preview: boolean, fps: number): string[] {
+  if (SOFTWARE_ENCODER === 'h264_mf') return ['-c:v', 'h264_mf', '-hw_encoding', '0', '-b:v', preview ? '8M' : '40M', '-g', String(fps), '-pix_fmt', 'nv12', '-c:a', 'pcm_s16le', '-ar', '48000'];
   return ['-c:v', 'libx264', '-preset', preview ? 'ultrafast' : 'veryfast', '-crf', preview ? '23' : '12', '-g', String(fps), '-pix_fmt', 'yuv420p', '-c:a', 'pcm_s16le', '-ar', '48000'];
 }
 
@@ -453,7 +456,7 @@ export function buildIntroJob(o: { image: string; blurred: boolean; seconds: num
   const frames = Math.max(1, Math.round(o.seconds * o.fps));
   const dur = frames / o.fps;
   const layout = o.layout ?? 'band';
-  const key = hashOf({ v: 2, img: o.image, mt: safeMtime(o.image), frames, size: o.size, fps: o.fps, blurred: o.blurred, preview: o.preview, layout });
+  const key = hashOf({ v: 3, img: o.image, mt: safeMtime(o.image), frames, size: o.size, fps: o.fps, blurred: o.blurred, preview: o.preview, layout });
   const output = path.join(o.workDir, `intro-${key}.mkv`);
   const { width: W, height: H } = o.size;
   const cover = `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1`;
@@ -465,12 +468,12 @@ export function buildIntroJob(o: { image: string; blurred: boolean; seconds: num
     const bh = Math.round((H * band.height) / 2) * 2;
     video = [
       `[0:v]split=2[bgsrc][fgsrc]`,
-      `[bgsrc]${cover},boxblur=${Math.max(8, Math.round(W / 40))}:2,eq=brightness=-0.16:saturation=0.85[bg]`,
+      `[bgsrc]${cover},gblur=sigma=${Math.max(8, Math.round(W / 40))},hue=b=-1.6:s=0.85[bg]`,
       `[fgsrc]scale=${bw}:${bh}:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1[fg]`,
       `[bg][fg]overlay=x=(W-w)/2:y=${Math.round(H * band.center)}-h/2,${tail}`,
     ].join(';\n');
   } else {
-    const look = o.blurred ? ',boxblur=24:2,eq=brightness=-0.12:saturation=0.8' : '';
+    const look = o.blurred ? ',gblur=sigma=24,hue=b=-1.2:s=0.8' : '';
     video = `[0:v]${cover}${look},${tail}`;
   }
   const filter = [video, `anullsrc=r=48000:cl=stereo,atrim=end=${r6(dur)},aformat=sample_fmts=fltp:channel_layouts=stereo,asplit=2[ga][ma]`].join(';\n');
@@ -592,7 +595,7 @@ export function beatPulses(tl: Timeline, which: 'none' | 'downbeats' | 'all'): n
 /** Video effects chain for stage B (exported for tests). */
 export function effectsChain(o: Pick<AssembleOpts, 'timeline' | 'style' | 'size' | 'fps' | 'preview'>): string[] {
   const { timeline: tl, style: st, size, fps } = o;
-  const T = `(in/${fps})`;
+  const T = 'T';
   const chain: string[] = [];
 
   // Afterimage trails over slow-mo (or over the whole reel).
@@ -607,7 +610,7 @@ export function effectsChain(o: Pick<AssembleOpts, 'timeline' | 'style' | 'size'
     }
   }
 
-  // Zoom punches and shake through one per-frame perspective warp (sub-pixel smooth).
+  // Zoom punches and shake through LGPL zoompan.
   const zoomPulses: Pulse[] = [];
   if (st.zoom.on) {
     for (const k of tl.kills) zoomPulses.push({ t: k, amount: st.zoom.amount - 1, attack: st.zoom.attack, release: st.zoom.release });
@@ -631,14 +634,12 @@ export function effectsChain(o: Pick<AssembleOpts, 'timeline' | 'style' | 'size'
       `st(0,1+${envelopeExpr(zoomPulses, T)}+2.2*ld(3));` +
       `st(1,ld(3)*W*(sin(${r3(2 * Math.PI * f)}*${T})+0.6*sin(${r3(2 * Math.PI * f * 1.73)}*${T}+1.3))/1.6);` +
       `st(2,ld(3)*H*0.6*(sin(${r3(2 * Math.PI * f * 1.31)}*${T}+2.1)+0.6*sin(${r3(2 * Math.PI * f * 2.07)}*${T}+0.4))/1.6);`;
-    const xl = `${pre}W/2-W/(2*ld(0))+ld(1)`;
-    const xr = `${pre}W/2+W/(2*ld(0))+ld(1)`;
-    const yt = `${pre}H/2-H/(2*ld(0))+ld(2)`;
-    const yb = `${pre}H/2+H/(2*ld(0))+ld(2)`;
-    chain.push(`perspective=x0='${xl}':y0='${yt}':x1='${xr}':y1='${yt}':x2='${xl}':y2='${yb}':x3='${xr}':y3='${yb}':interpolation=${o.preview ? 'linear' : 'cubic'}:eval=frame`);
+    // zoompan evaluates the transform once per frame, avoiding expensive per-pixel expressions.
+    const framePre = pre.replace(/\bT\b/g, 'in_time').replace(/\bW\b/g, 'iw').replace(/\bH\b/g, 'ih');
+    chain.push(`zoompan=z='${framePre}ld(0)':x='${framePre}iw/2-iw/(2*ld(0))+ld(1)':y='${framePre}ih/2-ih/(2*ld(0))+ld(2)':d=1:s=${size.width}x${size.height}:fps=${fps}`);
   }
 
-  // Colour grade + flashes + dips, all in one eq.
+  // Colour grade, flashes and dips through LGPL lut and hue.
   const flashTimes: number[] = [];
   if (st.flash.on) {
     if (st.flash.onKills) flashTimes.push(...tl.kills);
@@ -653,7 +654,8 @@ export function effectsChain(o: Pick<AssembleOpts, 'timeline' | 'style' | 'size'
   if (needEq) {
     const bright = `${r3(g.brightness)}+(${flash})-0.85*(${dips})`;
     const sat = `${r3(g.saturation)}*(1-0.5*min(1,${flash}))*(1-0.8*min(1,${dips}))`;
-    chain.push(`eq=contrast=${r3(g.contrast)}:brightness='${bright}':saturation='${sat}':gamma=${r3(g.gamma)}:eval=frame`);
+    const luma = `255*pow(clip((val/255-0.5)*${r3(g.contrast)}+0.5,0,1),${r6(1 / g.gamma)})`;
+    chain.push(`lut=y='${luma}',hue=b='10*(${bright})':s='${sat}'`);
   }
 
   // Colour split on kills (chroma shift works in YUV, so it's cheap).
@@ -761,6 +763,7 @@ export function impactExpr(kills: number[]): string {
 }
 
 export function videoEncoderArgs(enc: EncoderChoice, format: ExportFormat, fps: number, preview: boolean): string[] {
+  if (enc.name === 'h264_mf' || (preview && SOFTWARE_ENCODER === 'h264_mf')) return ['-c:v', 'h264_mf', '-hw_encoding', '0', '-b:v', `${preview ? 6000 : Math.round(format.maxrateKbps * 0.7)}k`, '-g', String(fps * 2), '-pix_fmt', 'nv12'];
   if (preview) return ['-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '26', '-pix_fmt', 'yuv420p'];
   const max = `${format.maxrateKbps}k`;
   const buf = `${format.maxrateKbps * 2}k`;

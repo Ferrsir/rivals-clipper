@@ -17,7 +17,7 @@ function setup(windowSize: () => { width: number; height: number } | undefined) 
   let child: (EventEmitter & { stderr: PassThrough }) | undefined;
   const rec = new LocalRecorder((m) => logs.push(m), {
     ffmpeg: async () => 'synthetic-capture',
-    probe: async () => ({ ok: true, width: 1920, height: 1080, encoder: { id: 'x264', gpuFrames: false }, adapters: [], tried: [] }),
+    probe: async () => ({ ok: true, width: 1920, height: 1080, encoder: { id: 'mf', gpuFrames: false }, adapters: [], tried: [] }),
     probeSize: async () => windowSize(),
     resizeSettleMs: 20,
     audioHelperPath: () => undefined,
@@ -82,7 +82,7 @@ test('a resize message split across two stderr chunks is still heard', async (t)
 });
 
 test('verbose ffmpeg lines stay out of the error text, warnings stay in', () => {
-  const args = recordArgs({ outputIdx: 0, fps: 60, bitrateKbps: 8000, encoder: { id: 'x264', gpuFrames: false } });
+  const args = recordArgs({ outputIdx: 0, fps: 60, bitrateKbps: 8000, encoder: { id: 'mf', gpuFrames: false } });
   assert.equal(args[args.indexOf('-loglevel') + 1], 'level+verbose');
   assert.ok(args.includes('-nostats'));
 });

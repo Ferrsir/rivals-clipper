@@ -10,7 +10,7 @@ import { newId } from './projects';
 export const IMAGE_EXTS = ['png', 'jpg', 'jpeg', 'webp', 'bmp'];
 export const VIDEO_EXTS = ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v'];
 
-/** Read duration, size and whether there's sound from `ffmpeg -i` (the bundled build has no ffprobe). */
+/** Read duration, size and whether there's sound from `ffmpeg -i` (ffprobe is shipped too; this parser keeps the existing diagnostics-based probe). */
 export function parseProbe(stderr: string): { durationSec?: number; width?: number; height?: number; hasAudio: boolean } {
   const d = stderr.match(/Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/);
   const v = stderr.match(/Stream #\d+:\d+[^\n]*Video:[^\n]*?\b(\d{2,5})x(\d{2,5})\b/);

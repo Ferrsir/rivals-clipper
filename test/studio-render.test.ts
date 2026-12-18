@@ -38,7 +38,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-render-'));
 
 test('silent video exports in Library and Studio even with stale audio metadata', { skip, timeout: 120_000 }, async () => {
   const file = path.join(dir, 'silent.mp4');
-  ff(['-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=30:duration=2', '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', file]);
+  ff(['-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=30:duration=2', '-an', '-c:v', (process.platform === 'win32' ? 'h264_mf' : 'libx264'), '-pix_fmt', 'yuv420p', file]);
   const exported = await exportClip(FF!, file, dir, { withMic: true, hasMicTrack: true });
   assert.equal(probe(exported).streams.filter(s => s.codec_type === 'video').length, 1);
   assert.equal(probe(exported).streams.filter(s => s.codec_type === 'audio').length, 0);
@@ -47,7 +47,7 @@ test('silent video exports in Library and Studio even with stale audio metadata'
     tags: [], hits: [], in: 0, out: 2, hasMic: true, useMic: true }];
   const files = await renderProject({ ffmpeg: FF!, project: p, analysis: null,
     req: { preview: true, formats: [p.format], noMusicCopy: false, gpu: false },
-    studioDir: path.join(dir, 'silent-studio'), reelsDir: path.join(dir, 'silent-reels'), encoder: { name: 'libx264' }, onProgress() {} });
+    studioDir: path.join(dir, 'silent-studio'), reelsDir: path.join(dir, 'silent-reels'), encoder: { name: (process.platform === 'win32' ? 'h264_mf' : 'libx264') }, onProgress() {} });
   assert.equal(probe(files[0]).streams.filter(s => s.codec_type === 'video').length, 1);
   assert.equal(probe(files[0]).streams.filter(s => s.codec_type === 'audio').length, 1);
   ff(['-i', files[0], '-f', 'null', '-']);
@@ -69,7 +69,7 @@ function makeClip(n: number, seconds: number): string {
       '-f', 'lavfi', '-i', `sine=frequency=${300 + n * 100}:sample_rate=48000:duration=${seconds}`,
       '-f', 'lavfi', '-i', `sine=frequency=900:sample_rate=48000:duration=${seconds}`,
       '-map', '0:v', '-map', '1:a', '-map', '2:a',
-      '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', f,
+      '-c:v', (process.platform === 'win32' ? 'h264_mf' : 'libx264'), ...(process.platform === 'win32' ? [] : ['-preset', 'ultrafast']), '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', f,
     ]);
   return f;
 }
@@ -149,7 +149,7 @@ async function render(p: ReelProject, req: { preview: boolean; formats?: string[
     studioDir,
     reelsDir,
     fontFile: findFont(),
-    encoder: { name: 'libx264' },
+    encoder: { name: (process.platform === 'win32' ? 'h264_mf' : 'libx264') },
     onProgress: (x) => stages.push(x.stage),
   });
   return { files, stages };
@@ -225,7 +225,7 @@ test('cancelling during final assembly leaves no completed-looking or partial MP
   await assert.rejects(renderProject({
     ffmpeg: FF!, project: p, analysis: null,
     req: { preview: false, formats: ['tiktok'], noMusicCopy: false, gpu: false },
-    studioDir, reelsDir, encoder: { name: 'libx264' }, signal: ac.signal,
+    studioDir, reelsDir, encoder: { name: (process.platform === 'win32' ? 'h264_mf' : 'libx264') }, signal: ac.signal,
     onProgress: progress => { if (progress.stage === 'assemble') { assembling = true; ac.abort(); } },
   }), /cancelled/);
   assert.equal(assembling, true);
@@ -241,7 +241,7 @@ test('a cancelled render never starts a cached or new export', { skip }, async (
     ffmpeg: FF!, project: p, analysis: null,
     req: { preview: false, formats: ['tiktok'], noMusicCopy: false, gpu: false },
     studioDir: path.join(dir, 'pre-cancelled-studio'), reelsDir,
-    encoder: { name: 'libx264' }, signal: ac.signal, onProgress: () => assert.fail('render started after cancellation'),
+    encoder: { name: (process.platform === 'win32' ? 'h264_mf' : 'libx264') }, signal: ac.signal, onProgress: () => assert.fail('render started after cancellation'),
   }), /cancelled/);
   assert.equal(fs.existsSync(reelsDir), false);
 });
@@ -249,7 +249,7 @@ test('a cancelled render never starts a cached or new export', { skip }, async (
 test('music remains audible after a silent intro and silent gameplay', {skip,timeout:120_000}, async () => {
   const p=project('raw',{music:true,intro:true});
   const file=path.join(dir,'silent-with-intro.mp4');
-  ff(['-f','lavfi','-i','testsrc2=size=320x180:rate=30:duration=3','-an','-c:v','libx264',file]);
+  ff(['-f','lavfi','-i','testsrc2=size=320x180:rate=30:duration=3','-an','-c:v',(process.platform === 'win32' ? 'h264_mf' : 'libx264'),file]);
   p.clips=[{...p.clips[0],videoFile:file,durationSec:3,in:0,out:3,hits:[1.5],hasMic:false,useMic:false}];
   const {files}=await render(p,{preview:true});
   assert.ok(meanVolume(files[0])>-40,'the preview lost its imported music');

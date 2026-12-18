@@ -154,7 +154,7 @@ test('a picture overlay follows the face keyframes in the rendered clip', { skip
   try {
     const src = path.join(work, 'src.mp4');
     const img = path.join(work, 'img.png');
-    execFileSync(ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=blue:s=640x360:r=30:d=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', src]);
+    execFileSync(ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=blue:s=640x360:r=30:d=2', '-c:v', (process.platform === 'win32' ? 'h264_mf' : 'libx264'), '-pix_fmt', 'yuv420p', src]);
     execFileSync(ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=red:s=64x64', '-frames:v', '1', img]);
     const clip = { ...externalClip({ id: 'v', kind: 'video', file: src, name: 'src', durationSec: 2, width: 640, height: 360 }), uid: 'v' };
     const overlays = [{ id: 'o', image: img, clipUid: 'v', from: 0, to: 2, anchor: 'face' as const, x: 0.5, y: 0.5, size: 0.2, shape: 'square' as const, track: [{ t: 0, x: 0.3, y: 0.5, size: 0.2 }, { t: 2, x: 0.7, y: 0.5, size: 0.2 }] }];
@@ -264,7 +264,7 @@ test('the feed box shows only your rows, on black', { skip: !available }, () => 
   try {
     const source = path.join(dir, 's.mp4');
     // 1000x500 source; the feed crop is x 755-982, y 12-67. A white "own" row in slot 0, an orange "other" row in slot 1.
-    execFileSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=0x3070c0:s=1000x500:r=30:d=2', '-vf', 'drawbox=x=800:y=14:w=180:h=12:c=white:t=fill,drawbox=x=800:y=33:w=180:h=12:c=orange:t=fill', '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', source]);
+    execFileSync(ff, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=0x3070c0:s=1000x500:r=30:d=2', '-vf', 'drawbox=x=800:y=14:w=180:h=12:c=white:t=fill,drawbox=x=800:y=33:w=180:h=12:c=orange:t=fill', '-an', '-c:v', (process.platform === 'win32' ? 'h264_mf' : 'libx264'), '-pix_fmt', 'yuv420p', source]);
     const clip = { uid: 'r', clipId: 'r', videoFile: source, durationSec: 2, width: 1000, height: 500, fps: 30, hasMic: false, hits: [0.5], in: 0, out: 2, useMic: false, cropX: .5, cropY: .5, cropZoom: 1, kills: 1, score: 1, tags: [],
       feedRows: [{ slot: 0, from: 0, to: 2, x0: 0.15 }] };
     const size = { width: 320, height: 320 };
@@ -317,7 +317,7 @@ test('a held feed row keeps its own picture after the game replaces it', { skip:
   try {
     const source = path.join(dir, 's.mp4');
     // A white "own" row in slot 0 until 1 s, then an orange "teammate" row in the same place.
-    execFileSync(ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=0x3070c0:s=1000x500:r=30:d=3', '-vf', "drawbox=x=800:y=14:w=180:h=12:c=white:t=fill:enable='lt(t,1)',drawbox=x=800:y=14:w=180:h=12:c=orange:t=fill:enable='gte(t,1)'", '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', source]);
+    execFileSync(ffmpeg, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=0x3070c0:s=1000x500:r=30:d=3', '-vf', "drawbox=x=800:y=14:w=180:h=12:c=white:t=fill:enable='lt(t,1)',drawbox=x=800:y=14:w=180:h=12:c=orange:t=fill:enable='gte(t,1)'", '-an', '-c:v', (process.platform === 'win32' ? 'h264_mf' : 'libx264'), '-pix_fmt', 'yuv420p', source]);
     const clip = { uid: 'h', clipId: 'h', videoFile: source, durationSec: 3, width: 1000, height: 500, fps: 30, hasMic: false, hits: [0.3], in: 0, out: 3, useMic: false, cropX: .5, cropY: .5, cropZoom: 1, kills: 1, score: 1, tags: [],
       feedRows: [{ slot: 0, from: 0.2, to: 0.9, x0: 0.15 }] };
     const size = { width: 320, height: 320 };
