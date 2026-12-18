@@ -4,7 +4,12 @@ import { exactHudOpponent, ScreenFusion, type OcrResult } from '../src/main/visi
 import { FinalHitGate } from '../src/main/highlight-rule';
 import { DEFAULT_SETTINGS as defaults } from '../src/main/settings';
 import { heroOf } from '../src/main/studio/clip-rules';
-import type { FinalHitEvidence } from '../src/shared/types';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { migrateSidecar } from '../src/main/clip-clean';
+import { listClips, writeSidecar } from '../src/main/clip-store';
+import type { ClipSidecar, FinalHitEvidence } from '../src/shared/types';
 
 const local = 'LocalPlayer';
 const box = { x0: 0, x1: 1, y0: 0, y1: 1 };
@@ -118,3 +123,57 @@ test('garbled metadata and tied recorded hero evidence yield unknown, not a plau
   assert.equal(heroOf({hero:'Deadpool',events:[]}), 'Deadpool');
 });
 
+
+const syntheticClip: ClipSidecar = {
+  version: 1, id: 'test', videoFile: 'test.mp4', createdAt: 0, startTimeEpoch: 0, durationMs: 9000,
+  trigger: 'auto', match: {}, events: [], ultUsedBeforeKills: false, video: { width: 640, height: 360, fps: 30 },
+  audioTracks: [], useMic: false, score: 0, scoreBreakdown: {}, tags: [],
+};
+
+test('distinct verified rows with similar names survive admission, writing and listing', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rows-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const h = eventHarness();
+  h.observation(17, 1000, row([local, 0], ['Rival01', 110]));
+  h.hud(6900, true);
+  h.observation(18, 7000, row([local, 0], ['Rival02', 110]));
+  const gate = new FinalHitGate();
+  const hits = h.events.filter(([key]) => key === 'kill').flatMap(([, at, finalHit], i) => {
+    const total = i + 1;
+    assert.ok(gate.accept(at, total, finalHit));
+    return gate.offer({ type: 'kill', at, total, finalHit, victim: finalHit?.victim },
+      { ...defaults, minimumFinalHits: 2, chainSeconds: 8 }) ?? [];
+  });
+  assert.equal(hits.length, 2);
+  const saved = writeSidecar({ ...syntheticClip, videoFile: path.join(dir, 'test.mp4'), events: hits }, 2);
+  assert.ok(saved);
+  assert.equal(listClips(dir).length, 1);
+  for (const c of [saved, ...listClips(dir)]) {
+    assert.deepEqual(c.events.map(e => e.finalHit?.rowId), [17, 18]);
+    assert.ok(c.tags.includes('double'));
+  }
+});
+
+test('migration keeps exact hero evidence ahead of fuzzy display guesses in strict Studio filters', () => {
+  const raw = { ...syntheticClip, hero: 'CBSBEADPOOL', tags: ['hero:CBSBEADPOOL'] };
+  const exact = { ...raw, events: [{ type: 'kill' as const, at: 1, myHero: 'MAGIK' }] };
+  assert.equal(heroOf(exact), 'Magik');
+  assert.equal(heroOf(migrateSidecar(exact)), 'Magik');
+  assert.deepEqual(migrateSidecar(exact).tags, ['hero:Magik']);
+  assert.equal(heroOf(migrateSidecar(raw)), undefined);
+  assert.equal(heroOf(migrateSidecar({ ...raw, events: [{ type: 'kill', at: 1, myHero: 'DEADPQOOL' }] })), undefined);
+});
+
+test('subtitle OCR from before a match cannot supply its hero and the same hero can be read again', () => {
+  const heroes: unknown[] = [];
+  const f = new ScreenFusion({
+    gameEvent() {},
+    infoUpdate(_feature, key, value) { if (key === 'local_hero') heroes.push(value); },
+  }, { ocr: true, playerName: local });
+  const read = (id: number, hero: string) => f.onOcr('subtitle', id, { text: `${hero} (${local}): Attack!`, words: [] }, id + 500);
+  read(100, 'MAGIK');
+  for (const t of [1000, 1100, 1200]) f.onObservation({ kind: 'hud', t, matchHud: true, feedRows: 0, koLines: 0 });
+  read(1050, 'THOR');
+  read(1300, 'MAGIK');
+  assert.deepEqual(heroes, ['MAGIK', 'MAGIK']);
+});

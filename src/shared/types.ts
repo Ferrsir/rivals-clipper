@@ -66,6 +66,8 @@ export interface ClipSidecar {
   durationMs: number;
   trigger: 'auto' | 'manual';
   hero?: string;
+  /** Display only. A fuzzy OCR match cannot satisfy hero filters. */
+  heroGuess?: string;
   match: MatchContext;
   /** Separate from raw game metadata so manual grouping cannot upgrade its provenance. */
   localMatch?: LocalMatchReference;

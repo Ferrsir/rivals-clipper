@@ -30,6 +30,14 @@ export type Weights = typeof DEFAULT_WEIGHTS;
 
 const MULTI_NAMES: Record<number, string> = { 2: 'double', 3: 'triple', 4: 'quad', 5: 'penta', 6: 'hexa' };
 
+const RULE_TAGS = new Set([...Object.values(MULTI_NAMES), 'manual', 'assists', 'fast', 'healer-hunt', 'clutch',
+  'team-wipe', 'ult', 'match-winner', 'died']);
+
+/** These tags are determined by the rules, even when older metadata or AI tags disagree. */
+export function isRuleTag(tag: string): boolean {
+  return RULE_TAGS.has(tag) || /^(?:hero:|map:|mode:|\d+k$)/.test(tag);
+}
+
 type Scorable = Pick<ClipSidecar, 'events' | 'match' | 'trigger' | 'ultUsedBeforeKills' | 'endedMatch' | 'rating' | 'hero'> & Partial<Pick<ClipSidecar, 'ai'>>;
 
 export function scoreClip(clip: Scorable, w: Weights = DEFAULT_WEIGHTS): { score: number; tags: string[]; breakdown: Record<string, number> } {
@@ -101,7 +109,7 @@ export function scoreClip(clip: Scorable, w: Weights = DEFAULT_WEIGHTS): { score
   if (clip.rating !== undefined) add('rating', (clip.rating - 3) * w.perStar);
 
   if (clip.ai && !clip.ai.error) {
-    for (const t of clip.ai.tags) if (t !== 'team-wipe') tags.add(t);
+    for (const t of clip.ai.tags) if (!isRuleTag(t)) tags.add(t);
     if (clip.ai.hype) add('aiHype', (clip.ai.hype - 5) * w.perHype);
   }
 

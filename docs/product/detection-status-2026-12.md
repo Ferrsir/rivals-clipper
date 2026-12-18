@@ -39,3 +39,14 @@ Provide 10–20 original, unedited local recordings (prefer 30–90 seconds each
 For every clip, review all visible events and label finalHits/assists/deaths at first screen evidence, ownHero intervals, all readable killFeed rows (attacker/victim and visible text heroes only), desired boundary spans and exact streakConfig. Add playerName if visible. Distinguish ambiguous footage in a note rather than invent labels; keep it out of scored intervals/files until adjudicated. Keep several clips held out before tuning. Owner should keep originals and names local; no cloud footage submission is required.
 
 Next acceptance: run held-out clips, inspect disagreements, publish counts/precision/recall/latency by case and hero, then decide whether strict-rule acceptance is supported. There are no measured real-game rates or approved accuracy thresholds yet.
+
+## Real-library replay fixes (December 17, 2026)
+
+A replay of 752 auto clips from a real v0.5.x library (private; nothing from it is committed) found the following data-quality problems. `src/main/clip-clean.ts` cleans new captures and builds an in-memory view of older sidecars. Rating, mic, AI and outcome edits preserve raw hero and event evidence on disk.
+
+- **Hero identity** uses exact roster names from the clip and its events. The Library marks a fuzzy suggestion with a question mark. Suggestions cannot satisfy Studio hero filters or supply hero tags.
+- **Missing heroes** can be filled in at save time or for up to 15 minutes afterward within the same match and life. Death, confirmed HUD breaks, round changes and match changes invalidate the fallback. A fresh read is needed even if the same hero returns.
+- **Pre-roll** may overlap the previous clip. The recorder excludes keyframes more than two seconds before the requested start so a stalled buffer cannot substitute old footage. Death and round or match end can still shorten clips.
+- **Assist-only clips:** with Clip assists on, an assist starts a clip; these are not false triggers.
+- **Victim noise and repeats** are cleaned using the bot name format, an eight-second window for similar names and same-frame checks for unnamed kills on new captures. Distinct verified HUD rows and independent counters survive cleanup. The final-hit minimum applies to the events written. When migration drops a duplicate, it recalculates the score, breakdown and rule tags together.
+- **Ultrawide:** HUD regions are anchored to the screen edges and scale with height only; 2584x1080 and 1920x1080 produce the same detector input (unit test), checked against real frames.

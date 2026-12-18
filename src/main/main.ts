@@ -49,6 +49,7 @@ interface PendingClip {
   trigger: 'auto' | 'manual';
   events: ClipEvent[];
   hero?: string;
+  heroLife: number;
   ultUsedBeforeKills: boolean;
   waitingForRecorder?: boolean;
   hitRule?: { minimum: number; lastAt: number; chainMs: number; clipsRoot: string; engine: Engine | undefined };
@@ -317,6 +318,7 @@ async function beginClip(trigger: 'auto' | 'manual', now: number, pastMs: number
     trigger,
     events: [],
     hero: state.myHero,
+    heroLife: state.heroLife,
     ultUsedBeforeKills: state.ultUsedBefore(now),
     match: { ...state.context },
     matchSource: state.context,
@@ -438,7 +440,7 @@ function onClipSaved(video: SavedVideo, clip: PendingClip) {
     startTimeEpoch: video.startTimeEpoch,
     durationMs: video.duration,
     trigger: clip.trigger,
-    hero: clip.hero,
+    hero: clip.hero ?? liveHeroFor(clip),
     match: { ...clip.match, outcome: clip.matchSource.outcome },
     events: clip.events,
     ultUsedBeforeKills: clip.ultUsedBeforeKills,
@@ -453,6 +455,7 @@ function onClipSaved(video: SavedVideo, clip: PendingClip) {
   if (!rule && clip.matchSource === state.context) matchClips.push(saved.videoFile);
   const access = tagAccess();
   const approvedAtSave = access && tagConsent.allows(access) ? access : undefined;
+  if (!rule) rememberMissingHero(saved, clip);
   const check = checkSavedClip(saved, clip).then((final) => {
     if (!final) return;
     if (rule) {
@@ -460,7 +463,11 @@ function onClipSaved(video: SavedVideo, clip: PendingClip) {
       final.match = { ...final.match, outcome: clip.matchSource.outcome };
       if (clip.matchSource.outcome && final.startTimeEpoch + final.durationMs >= Date.now() - 20_000)
         final.endedMatch = clip.matchSource.outcome;
-      final = writeSidecar(final);
+      final.hero ??= liveHeroFor(clip);
+      const written = writeSidecar(final, rule.minimum);
+      if (!written) return dropBelowMinimum(final, rule, 'too few distinct final hits after cleanup.');
+      final = written;
+      rememberMissingHero(final, clip);
       if (clip.matchSource === state.context) matchClips.push(final.videoFile);
     }
     const k = final.events.filter((e) => e.type === 'kill').length;
@@ -479,8 +486,53 @@ function onClipSaved(video: SavedVideo, clip: PendingClip) {
   clipChecks.add(check);
 }
 
+function liveHeroFor(clip: PendingClip): string | undefined {
+  if (clip.matchSource !== state.context || clip.heroLife !== state.heroLife || hudGoneAt !== undefined) return undefined;
+  return state.myHero;
+}
+
+const heroLessClips: Array<{ file: string; at: number; life: number }> = [];
+const HERO_BACKFILL_MS = 15 * 60_000;
+
+function rememberMissingHero(saved: ClipSidecar, clip: PendingClip) {
+  if (saved.hero || clip.heroLife !== state.heroLife || clip.matchSource !== state.context) return;
+  const now = Date.now();
+  while (heroLessClips.length && (heroLessClips[0].life !== state.heroLife || now - heroLessClips[0].at > HERO_BACKFILL_MS))
+    heroLessClips.shift();
+  heroLessClips.push({ file: saved.videoFile, at: now, life: clip.heroLife });
+}
+
+function backfillHero(hero: string) {
+  const now = Date.now();
+  while (heroLessClips.length) {
+    const c = heroLessClips.shift()!;
+    if (c.life !== state.heroLife || now - c.at > HERO_BACKFILL_MS) continue;
+    try {
+      const updated = updateSidecar(c.file, { hero });
+      if (updated) pushClip(updated);
+    } catch {
+      /* the clip may have been moved or deleted */
+    }
+  }
+}
+
 /** Saved clips still being checked, so closing the app waits for them. */
 const clipChecks = new Set<Promise<void>>();
+
+async function dropBelowMinimum(clip: ClipSidecar, rule: NonNullable<PendingClip['hitRule']>, detail: string): Promise<undefined> {
+  try {
+    await shell.trashItem(clip.videoFile);
+    // The local recorder may have produced this exact sibling before calling onDone.
+    if (rule.engine === 'local') {
+      const cover = clip.videoFile.replace(/\.mp4$/i, '.cover.jpg');
+      if (fs.existsSync(cover)) await shell.trashItem(cover).catch(() => undefined);
+    }
+    status('Skipped a multikill clip: ' + detail);
+  } catch {
+    status('Below-minimum video could not be recycled. It was left on disk, outside the Library.');
+  }
+  return undefined;
+}
 
 /**
  * Looks at the saved footage for the death screen: cuts the clip just after your death, or drops it when
@@ -490,26 +542,12 @@ const clipChecks = new Set<Promise<void>>();
 async function checkSavedClip(clip: ClipSidecar, capture: PendingClip): Promise<ClipSidecar | undefined> {
   const rule = capture.hitRule;
   // The exact callback path was checked before entering. Filtered candidates have no sidecar yet.
-  const dropBelowMinimum = async (detail: string): Promise<undefined> => {
-    try {
-      await shell.trashItem(clip.videoFile);
-      // The local recorder may have produced this exact sibling before calling onDone.
-      if (rule?.engine === 'local') {
-        const cover = clip.videoFile.replace(/\.mp4$/i, '.cover.jpg');
-        if (fs.existsSync(cover)) await shell.trashItem(cover).catch(() => undefined);
-      }
-      status('Skipped a multikill clip: ' + detail);
-    } catch {
-      status('Below-minimum video could not be recycled. It was left on disk, outside the Library.');
-    }
-    return undefined;
-  };
   if (rule) {
     // Startup, a shortened capture or a recorder interruption can leave an event outside the actual file.
     const end = clip.startTimeEpoch + clip.durationMs;
     clip = { ...clip, events: clip.events.filter(e => e.at >= clip.startTimeEpoch && e.at <= end) };
     if (clip.events.filter(e => e.type === 'kill' && isVerifiedFinalHit(e.finalHit)).length < rule.minimum)
-      return dropBelowMinimum('too few detected final hits in the saved footage.');
+      return dropBelowMinimum(clip, rule, 'too few detected final hits in the saved footage.');
   }
   if (clip.trigger !== 'auto' || (rule ? rule.engine : engine) !== 'local') return clip;
   try {
@@ -527,13 +565,13 @@ async function checkSavedClip(clip: ClipSidecar, capture: PendingClip): Promise<
         return t <= end && (e.type !== 'kill' || !killWhileDead(t, spans));
       });
       if (supported.filter(e => e.type === 'kill' && isVerifiedFinalHit(e.finalHit)).length < rule.minimum)
-        return dropBelowMinimum('too few final hits survive the death-screen check.');
+        return dropBelowMinimum(clip, rule, 'too few final hits survive the death-screen check.');
       clip = { ...clip, events: supported };
     }
     if (verdict.action === 'keep') return clip;
     log.write('skip', { reason: 'death screen', action: verdict.action, why: verdict.reason, clip: clip.id });
     if (verdict.action === 'reject') {
-      if (rule) return dropBelowMinimum('the detected hits were in a death replay.');
+      if (rule) return dropBelowMinimum(clip, rule, 'the detected hits were in a death replay.');
       // The Recycle Bin, so a wrong call can be undone. If that fails, the clip stays.
       await shell.trashItem(clip.videoFile);
       for (const f of [sidecarPath(clip.videoFile), clip.videoFile.replace(/\.mp4$/i, '.cover.jpg')]) {
@@ -643,7 +681,9 @@ function handleMoment(type: 'kill' | 'assist', now: number, total?: number, vict
   else if (clip) {
     const event = state.describeKill(total, now);
     clip.events.push(event);
-    setTimeout(() => Object.assign(event, state.describeKill(total, now)), 400);
+    setTimeout(() => {
+      if (clip.heroLife === state.heroLife) Object.assign(event, state.describeKill(total, now));
+    }, 400);
   }
 }
 
@@ -683,16 +723,19 @@ function onGameEvent(feature: string, key: string, value: unknown, at = Date.now
     case 'death':
       hitGate.split(now);
       if (pending?.hitRule) pending.hitRule.lastAt = -Infinity;
+      pending?.events.push({ type: 'death', at: now, myHero: state.myHero });
       state.onDeath(now);
       lastDeathAt = now;
-      pending?.events.push({ type: 'death', at: now, myHero: state.myHero });
       cutAtDeath(now);
       break;
     case 'hud':
       // The match bar went away (round change, match end) or came back.
       if (value === false) hudGoneAt ??= now;
       else {
-        if (hudGoneAt !== undefined && now - hudGoneAt >= HUD_BREAK_MS) hitGate.split(now);
+        if (hudGoneAt !== undefined && now - hudGoneAt >= HUD_BREAK_MS) {
+          hitGate.split(now);
+          state.resetHeroLife();
+        }
         if (pending && hudGoneAt !== undefined && now - hudGoneAt >= HUD_BREAK_MS && hudGoneAt >= clipFirstKill(pending) - 3000) pending.hudBreakAt ??= hudGoneAt;
         hudGoneAt = undefined;
       }
@@ -725,6 +768,7 @@ function onGameEvent(feature: string, key: string, value: unknown, at = Date.now
     case 'match_end':
       hitGate.split(now);
       inMatch = false;
+      state.resetHeroLife();
       tagger.kick();
       if (pending) stopCapture(clipEnd(streak.isActive ? streak.currentEndAt : undefined));
       status('Match ended');
@@ -735,9 +779,10 @@ function onGameEvent(feature: string, key: string, value: unknown, at = Date.now
 function onInfoUpdate(feature: string, key: string, value: unknown) {
   log.write('info', { feature, key, value });
   const learned = state.onInfoUpdate(feature, key, value, Date.now());
-  // The hero seen while the clip records is the clip's hero. A clip can start before the new match's
-  // hero is recognised (2026-11-09 19:26: a Magik penta started while the last match's Deadpool was still set).
-  if (key === 'local_hero' && pending && state.myHero) pending.hero = state.myHero;
+  if ((key === 'local_hero' || key.startsWith('roster_')) && state.myHero && hudGoneAt === undefined) {
+    if (pending && liveHeroFor(pending)) pending.hero = state.myHero;
+    backfillHero(state.myHero);
+  }
   if (learned) {
     try {
       fs.writeFileSync(paths(settings.rootFolder).heroRoles, JSON.stringify(state.heroRoles, null, 2));
@@ -780,6 +825,7 @@ function setupGep() {
     if (engine !== 'overwolf') return;
     gameRunning = false;
     inMatch = false;
+    state.resetHeroLife();
     tagger.kick();
     stopCapture();
     void recorder.stop().then(() => {
@@ -843,6 +889,7 @@ function setupRecorder() {
     if (engine !== 'overwolf') return;
     gameRunning = false;
     inMatch = false;
+    state.resetHeroLife();
     tagger.kick();
     gameProcess = undefined;
   });
@@ -874,6 +921,7 @@ function applyEngine(reconsider = false): void {
     const old = recorder;
     gameRunning = false;
     inMatch = false;
+    state.resetHeroLife();
     void old.stop().catch(() => undefined);
     if (prev === 'local') {
       gameWatcher.stop();
@@ -907,6 +955,7 @@ function setupLocalMode() {
     captureRecovery.reset();
     gameRunning = false;
     inMatch = false;
+    state.resetHeroLife();
     gameProcess = undefined;
     stopCapture();
     void Promise.all([detector.shutdown(), localRecorder.stop()]).then(() => {
