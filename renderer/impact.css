@@ -1,0 +1,48 @@
+/* Impact Overview panel in the clip player (renderer/impact.js). Uses the tokens in style.css. */
+#clipPlayer[open] { max-height: 94vh; overflow-y: auto; }
+.impact { border-top: 1px solid var(--line); padding: var(--space-3) var(--space-4) var(--space-4); }
+.impact-head { display: flex; align-items: baseline; gap: var(--space-3); flex-wrap: wrap; }
+.impact-head h3 { margin: 0; font-size: var(--fs-lg); }
+.impact-sub, .impact-note { color: var(--muted); font-size: var(--fs-sm); }
+.impact-note { margin: var(--space-2) 0; }
+.impact-summary { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-2); }
+.impact-headline { flex-basis: 100%; margin: var(--space-1) 0 0; }
+.impact-band { font-weight: var(--fw-bold); padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line-2); }
+.impact-band.decisive, .impact-band.strong { color: var(--success); border-color: rgba(62, 224, 143, 0.5); }
+.impact-band.helpful { color: var(--info); border-color: rgba(91, 140, 255, 0.5); }
+.impact-band.costly, .impact-band.very-costly { color: var(--danger); border-color: rgba(255, 93, 108, 0.5); }
+.impact-conf { font-size: var(--fs-sm); color: var(--muted); }
+.impact-timeline { margin: var(--space-3) 0; }
+.impact-track { position: relative; height: 28px; border-radius: var(--radius-sm); background: var(--bg-2); border: 1px solid var(--line); }
+.impact-track > * { position: absolute; }
+.impact-track .fight { top: 0; bottom: 0; background: rgba(142, 150, 181, 0.12); }
+.impact-track .fight.won { background: rgba(62, 224, 143, 0.14); }
+.impact-track .fight.lost { background: rgba(255, 93, 108, 0.14); }
+.impact-track .ult { top: 2px; height: 5px; border-radius: 3px; background: var(--accent); }
+.impact-track .feed { top: 20px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; }
+.impact-track .feed.ally, .impact-legend .ally::before { background: var(--info); }
+.impact-track .feed.enemy, .impact-legend .enemy::before { background: var(--danger); }
+.impact-track .mark { top: 7px; width: 14px; height: 14px; min-height: 0; margin-left: -7px; padding: 0; border-radius: 50%; border: 2px solid var(--panel); }
+.impact-track .mark.final, .impact-legend .final::before { background: var(--success); }
+.impact-track .mark.assist, .impact-legend .assist::before { background: var(--info); }
+.impact-track .mark.ko, .impact-legend .ko::before { background: var(--muted); }
+.impact-track .mark.death, .impact-legend .death::before { background: var(--danger); }
+.impact-legend .ult::before { background: var(--accent); }
+.impact-legend { display: flex; gap: var(--space-3); flex-wrap: wrap; margin-top: var(--space-1); font-size: var(--fs-xs); color: var(--muted); }
+.impact-legend .k::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+.impact-block h4 { margin: var(--space-3) 0 var(--space-1); font-size: var(--fs-md); }
+.impact-block ul, .impact-more ul { margin: 0; padding-left: var(--space-4); }
+.impact-why, .impact-tips { list-style: none; padding-left: 0 !important; }
+.impact-why li, .impact-tips li { display: flex; gap: var(--space-2); align-items: baseline; padding: 2px 0; }
+.impact-why .sign { width: 1em; text-align: center; font-weight: var(--fw-bold); }
+.impact-why .plus .sign { color: var(--success); }
+.impact-why .minus .sign { color: var(--danger); }
+.impact-why .est { font-size: var(--fs-xs); color: var(--muted); border: 1px solid var(--line-2); border-radius: 999px; padding: 0 6px; }
+.impact-time { font-size: var(--fs-xs); padding: 1px 8px; border-radius: 999px; min-height: 0; }
+.impact-ai { border-left: 3px solid var(--line-2); padding-left: var(--space-3); }
+.impact-more { margin-top: var(--space-2); font-size: var(--fs-sm); }
+.impact-more summary { cursor: pointer; color: var(--muted); }
+.impact-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-3); }
+.impact-primary { border-color: var(--accent); }
+.impact-progress { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-2); }
+.impact-progress progress { flex: 1; }

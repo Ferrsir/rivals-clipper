@@ -38,6 +38,8 @@ import { deadSpans } from './vision/death-screen';
 import { judgeClip, killWhileDead, scanDeathScreen, trimClipFile } from './clip-check';
 import { Updater } from './updater';
 import { setupCommunity } from './community/electron';
+import { registerImpact } from './impact/register';
+import { IMPACT_AI_NOTICE } from './impact/ai-overview';
 
 const MARVEL_RIVALS = 24890; // Overwolf game id
 const GEP_FEATURES = ['gep_internal', 'game_info', 'match_info'];
@@ -202,6 +204,20 @@ function stopTagJobs() {
 function revokeTagConsent() {
   stopTagJobs();
   tagConsent.revoke();
+}
+
+/** Impact Overview's optional AI write-up: same account and lifetime as tagging, its own notice. */
+let impact: ReturnType<typeof registerImpact> | undefined;
+async function confirmAiUse(title: string, scope: string, action: string, notice: string) {
+  const access = tagAccess();
+  if (!access) throw new Error('Choose an AI account in Settings first.');
+  if (!win || win.isDestroyed()) return undefined;
+  const recipient = access.provider === 'claude' ? 'Claude' : 'ChatGPT (Codex)';
+  const result = await dialog.showMessageBox(win, {
+    type: 'question', title, message: scope + ' using your signed-in ' + recipient + ' account?', detail: notice,
+    buttons: ['Cancel', action], defaultId: 0, cancelId: 0,
+  });
+  return result.response === 1 && !access.signal.aborted && !quitting ? access : undefined;
 }
 
 async function confirmTagging(scope: string, action: string) {
@@ -1151,6 +1167,17 @@ app.whenReady().then(() => {
   if (!fs.existsSync(paths(settings.rootFolder).settings)) saveSettings({ ...DEFAULT_SETTINGS, ...settings });
   setupIpc();
   shutdownStudio = registerStudio({ getSettings: () => settings, ffmpegPath: () => recorder.ffmpegPath, ai });
+  impact = registerImpact({
+    ipc: ipcMain,
+    clipsFolder: () => paths(settings.rootFolder).clips,
+    ffmpeg: anyFfmpeg,
+    canRun: () => !quitting && !inMatch && !pending,
+    playerName: () => settings.playerName || undefined,
+    progress: (p) => sendIfOpen(win, 'impact:progress', p),
+    onSaved: (clip) => pushClip(clip),
+    ai,
+    confirmAi: () => confirmAiUse('Clip Impact Overview', 'Write an AI overview of this clip', 'Send facts and frames', IMPACT_AI_NOTICE),
+  });
   createWindow();
   if (!beta || diagnostics.accepted) { registerHotkey(); setupLocalMode(); applyEngine(); }
   status(lastStatus);
@@ -1174,6 +1201,7 @@ installGracefulShutdown(app, async () => {
   if (stopTimer) clearTimeout(stopTimer);
   status('Closing: finishing saved clips…');
   stopCapture();
+  impact?.cancel();
   const results = await Promise.allSettled([detector.shutdown(), recorder.stop(), shutdownStudio?.()]);
   // A clip saved just now may still be under its death-screen check (a trim or a move to the Recycle Bin).
   await Promise.race([Promise.allSettled([...clipChecks]), new Promise((r) => setTimeout(r, 15_000))]);
