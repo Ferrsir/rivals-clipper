@@ -27,6 +27,15 @@ jobs:
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
         shell: msys2 {0}
         run: bash scripts/ffmpeg/build.sh
+      - name: Rebuild and compare executable hashes
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: |
+          sha256sum native/bin/ffmpeg.exe native/bin/ffprobe.exe > /c/sixstack-ffmpeg-build/first.sha256
+          rm -rf /c/sixstack-ffmpeg-build/src /c/sixstack-ffmpeg-build/prefix /c/sixstack-ffmpeg-build/build-*
+          bash scripts/ffmpeg/build.sh
+          sha256sum --check /c/sixstack-ffmpeg-build/first.sha256
+          cp /c/sixstack-ffmpeg-build/first.sha256 native/bin/ffmpeg-reproducibility.txt
       - name: Verify executables without MSYS2 on PATH
         run: python scripts/ffmpeg/verify.py native/bin
       - uses: actions/upload-artifact@v4
