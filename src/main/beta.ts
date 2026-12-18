@@ -3,7 +3,9 @@ import path from 'node:path';
 
 export const isBetaVersion = (version: string) => /^0\.5\.2-beta\.\d+$/.test(version);
 export function redact(text: string, home: string): string {
-  return text.split(home).join('[HOME]').replace(/[A-Z]:\\Users\\[^\\\s]+|\/home\/[^/\s]+|\/Users\/[^/\s]+/gi, '[HOME]')
+  // Windows profile paths appear with either slash (stack traces use file:///C:/Users/<name>/...).
+  return text.split(home).join('[HOME]').replace(/[A-Z]:[\\/]+Users[\\/]+[^\\/\s]+|\/home\/[^/\s]+|\/Users\/[^/\s]+/gi, '[HOME]')
+    .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '[EMAIL]')
     .replace(/\b(?:Bearer\s+\S+|(?:sk-|gh[pousr]_|github_pat_)[\w-]+)\b/gi, '[REDACTED]')
     .replace(/\b(token|password|secret|authorization|api[_-]?key)\b["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, '$1=[REDACTED]');
 }

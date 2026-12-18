@@ -30,7 +30,6 @@ contextBridge.exposeInMainWorld('clipper', {
     login: (provider: string) => ipcRenderer.invoke('ai:login', provider),
     use: (provider: string) => ipcRenderer.invoke('ai:use', provider),
     logout: (provider: string) => ipcRenderer.invoke('ai:logout', provider),
-    ask: (opts: { prompt: string; system?: string; imagePaths?: string[]; expectJson?: boolean }) => ipcRenderer.invoke('ai:ask', opts),
     onStatus: (cb: (s: unknown) => void) => ipcRenderer.on('ai-status', (_e, s) => cb(s)),
   },
   paths: () => ipcRenderer.invoke('app:paths'),
