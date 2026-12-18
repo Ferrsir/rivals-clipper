@@ -1,3 +1,4 @@
+import { feedEvidence, type ScreenPlayerEvidence } from './screen-evidence';
 import { PortraitBook, portraitError } from './portrait';
 import { exactHero } from '../studio/clip-rules';
 import { viewFor } from './image';
@@ -114,6 +115,8 @@ export interface PipelineOptions extends FusionOptions {
   koColumnX?: number;
   /** Hero portraits learned in earlier sessions (PortraitBook.export()). */
   portraits?: Record<string, string[]>;
+  localScreenEvidence?: boolean;
+  onScreenEvidence?: (record: ScreenPlayerEvidence) => void;
   /** Called when a new hero portrait was learned, with everything to save. */
   onPortraitsLearned?: (portraits: Record<string, string[]>) => void;
 }
@@ -224,7 +227,13 @@ export class DetectionPipeline {
     }
     const p = this.ocr
       .read(crop, OCR_MODE[kind], this.o.awaitOcr ? 60_000 : 3000)
-      .then((r: OcrResult | undefined) => this.fusion.onOcr(kind, id, r, this.clock()));
+      .then((r: OcrResult | undefined) => {
+        if (kind === 'feed' && r) {
+          const evidence = feedEvidence(r, this.clock(), this.o.localScreenEvidence);
+          if (evidence) this.o.onScreenEvidence?.(evidence);
+        }
+        this.fusion.onOcr(kind, id, r, this.clock());
+      });
     this.inflight.push(p);
     if (!this.o.awaitOcr) void p.finally(() => (this.inflight = this.inflight.filter((x) => x !== p)));
   }

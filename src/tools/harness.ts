@@ -1,3 +1,5 @@
+import os from 'node:os';
+import { execFileSync } from 'node:child_process';
 // Command line for the detection test harness.
 //
 //   npm run harness -- <video.mp4> [more videos] [--labels labels.json] [--player NAME] [--no-ocr]
@@ -20,6 +22,19 @@ async function main() {
   const args = process.argv.slice(2);
   const flagsWithValue = new Set(['--labels', '--player', '--fps', '--from', '--for', '--json']);
   const videos = args.filter((a, i) => !a.startsWith('--') && !flagsWithValue.has(args[i - 1]));
+  if (args.includes('--synthetic')) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sixstack-eval-'));
+    const video = path.join(dir, 'blank.mp4');
+    try {
+      const ffmpeg = process.env.FFMPEG_PATH ?? candidates()[0] ?? 'ffmpeg';
+      execFileSync(ffmpeg, ['-hide_banner','-loglevel','error','-f','lavfi','-i','color=black:s=1280x720:r=10:d=1','-c:v','libx264',video]);
+      const report = await runHarness({ffmpeg,video,ocr:false,labels:readLabels(path.resolve('test/fixtures/detection/blank.labels.json'))});
+      console.log(formatReport(report));
+      const out = arg(args, '--json');
+      if (out) fs.writeFileSync(out, JSON.stringify([report], null, 2));
+    } finally { fs.rmSync(dir, {recursive:true,force:true}); }
+    return;
+  }
   if (!videos.length) {
     console.log('usage: npm run harness -- <video.mp4> [--labels labels.json] [--player NAME] [--no-ocr] [--fps 10] [--json out.json]');
     process.exit(1);

@@ -270,7 +270,7 @@ test('late screen events stretch the pre-roll by how late they are', () => {
 
 test('local settings are cleaned up', () => {
   const o = localOptions({ hudScale: 'abc' as unknown as number, captureMonitor: -3, detectionFps: 99, localEncoder: 'foo' as never, engine: 'local', playerName: '  Leithl  ' });
-  assert.deepEqual(o, { engine: 'local', captureMonitor: 0, localEncoder: 'auto', playerName: 'Leithl', hudScale: 1, hudAspect: 0, detectionFps: 20, readScreenText: true });
+  assert.deepEqual(o, { engine: 'local', captureMonitor: 0, localEncoder: 'auto', playerName: 'Leithl', hudScale: 1, hudAspect: 0, detectionFps: 20, localScreenEvidence: false, readScreenText: true });
 });
 
 // ---------- recorder start and stop ----------
