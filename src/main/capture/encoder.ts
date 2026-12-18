@@ -266,7 +266,7 @@ export async function probeCapture(ffmpeg: string, outputIdx: number, prefer: En
       result.problem = 'Waiting for the Marvel Rivals game window';
       break;
     }
-    if (/gfxcapture|DXGI/i.test(error) && !/nvenc|amf|qsv|x264|encoder/i.test(error)) {
+    if (/gfxcapture|DXGI/i.test(error) && !/nvenc|amf|qsv|h264_mf|media foundation|encoder/i.test(error)) {
       result.problem = `Screen capture failed: ${error}`;
       break;
     }

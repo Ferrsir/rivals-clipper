@@ -26,7 +26,11 @@ async function main() {
 
   const unpacked = path.resolve(__dirname, '../release/win-unpacked');
   const resources = path.join(unpacked, 'resources');
-  for (const file of ['native/rc-audio.exe', 'native/ffmpeg.exe', 'native/ffprobe.exe', 'native/ffmpeg-buildconf.txt', 'native/ffmpeg-sources.json', 'native/ffmpeg-runtime-sources.json', 'native/ffmpeg-LICENSE.txt', 'native/ffmpeg-build-README.txt', 'THIRD_PARTY_NOTICES.md', 'LICENSE.txt',
+  for (const file of ['native/rc-audio.exe', 'native/ffmpeg.exe', 'native/ffprobe.exe', 'native/ffmpeg-buildconf.txt', 'native/ffmpeg-sources.json', 'native/ffmpeg-runtime-sources.json', 'native/ffmpeg-LICENSE.txt',
+    'native/ffmpeg-licenses/FreeType.txt', 'native/ffmpeg-licenses/HarfBuzz.txt', 'native/ffmpeg-licenses/AMF.txt',
+    'native/ffmpeg-licenses/oneVPL.txt', 'native/ffmpeg-licenses/zlib.txt', 'native/ffmpeg-licenses/nvEncodeAPI.h.txt',
+    'native/ffmpeg-licenses/runtime-libgcc/COPYING.RUNTIME', 'native/ffmpeg-licenses/runtime-libstdc++/COPYING.RUNTIME',
+    'native/ffmpeg-build-README.txt', 'THIRD_PARTY_NOTICES.md', 'LICENSE.txt',
     'app.asar.unpacked/node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz']) {
     assert.ok(fs.existsSync(path.join(resources, file)), `Missing packaged dependency: ${file}`);
   }
