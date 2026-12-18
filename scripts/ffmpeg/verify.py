@@ -8,7 +8,8 @@ conf = run('-buildconf')
 assert 'sixstack-lgpl-1' in run('-version')
 assert '--disable-gpl' in conf and '--disable-nonfree' in conf
 assert '--enable-gpl' not in conf and '--enable-nonfree' not in conf
-assert 'LGPL version 2.1' in run('-L')
+license_text = run('-L')
+assert 'GNU Lesser General Public' in license_text and 'version 2.1' in license_text
 enc = run('-encoders')
 for e in ['h264_nvenc','h264_amf','h264_qsv','h264_mf','aac_mf','aac','pcm_s16le','png','mjpeg']:
     assert ' '+e+' ' in enc, e
