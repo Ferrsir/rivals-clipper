@@ -64,6 +64,10 @@
           "ffmpeg.exe",
           "ffmpeg-LICENSE.txt"
         ]
+      },
+      {
+        "from": "docs/release/third-party/ffmpeg-9.0.2-gyan-full_build-README.txt",
+        "to": "native/ffmpeg-build-README.txt"
       }
     ]
   },

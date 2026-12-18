@@ -19,11 +19,7 @@ say which game the tool works with.
   (x264, x265, libvpx, libopus, libass, libplacebo, dav1d, SVT-AV1, whisper.cpp, and others); their names and
   versions are listed in the build's own README, mirrored at
   `docs/release/third-party/ffmpeg-9.0.2-gyan-full_build-README.txt`.
-- **Source code offer (GPLv3 §6):** the complete corresponding source for this FFmpeg binary is the FFmpeg commit
-  `946fcce07b` (<https://github.com/FFmpeg/FFmpeg/commit/946fcce07b>) plus the library sources listed in the build
-  README, as built by <https://www.gyan.dev/ffmpeg/builds/>. TODO(owner): host a source mirror/archive next to each
-  release, or add a written offer valid for at least three years with a contact address:
-  `<OWNER CONTACT / SOURCE URL>`.
+- **Written source offer (GPLv3 §6(b), private beta):** Ferrsir, distributor of this beta, offers anyone possessing this binary a copy of its complete corresponding machine-readable source, including FFmpeg commit `946fcce07b` (<https://github.com/FFmpeg/FFmpeg/commit/946fcce07b>), all statically linked libraries, modifications and scripts/instructions needed to build and install it. Request through <https://github.com/Ferrsir/rivals-clipper/issues> (title “FFmpeg corresponding source request”) or directly through the private channel used to receive this beta. No credentials or footage are needed. Source will be supplied electronically without charge. This offer is valid for at least three years after the last distribution of this binary and for as long as the distributor offers spare parts or customer support for this product model. The distributor must retain and be able to deliver the complete source before sharing the beta; upstream links alone do not fulfill this offer.
 - Rivals Clipper runs this program as a separate process (command line); it does not link FFmpeg libraries.
 
 ## Electron and Chromium (runtime)

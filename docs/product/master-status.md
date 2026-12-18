@@ -82,3 +82,7 @@ Next independent implementation slice is STUDIO-01 (larger; LIBRARY-04 optional)
 STUDIO-01 is the next larger slice and needs authorized real footage. Both remain
 useful while physical gameplay and external permissions are unavailable. No subagents were used
 for this milestone. New work belongs in a new SixStack project session, per owner.
+
+## Private beta kit (draft, 2026-12-17)
+
+Manual Actions-only beta artifacts use an isolated app/profile/library and beta version; stable updater distribution remains separate. First-run beta consent, optional bounded redacted error capture and local feedback ZIP export are implemented. See [tester guide](../beta/tester-guide.md) and [owner checklist](../beta/owner-checklist.md). A written FFmpeg source offer is included in notices, with source retention/fulfillment required before binary sharing. Windows packaging, physical tester acceptance and source availability remain gates; no public release or hardware success is implied.

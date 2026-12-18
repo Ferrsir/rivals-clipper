@@ -1,0 +1,12 @@
+# Owner beta checklist
+
+The beta channel uses **workflow_dispatch Actions artifacts only**, never GitHub Releases or v* tags. package.json remains 0.5.1. Workflow assigns 0.5.2-beta.<run_number>, a separate appId/product/installer name/profile/default media root. Stable's installer matcher excludes beta names; beta disables stable updater checks/installation. Updates stay in beta by manually installing only later beta artifacts. No auto-update feed exists.
+
+1. Review/merge the draft only with separate owner approval. No build or distribution has been authorized by this document alone.
+2. Before sharing any binary, fulfill the FFmpeg source offer in THIRD_PARTY_NOTICES.md: retain complete corresponding FFmpeg and statically linked library source, patches and build instructions for this exact binary. Record the configure line on Windows. Confirm the offer can actually be fulfilled. A link to FFmpeg alone is insufficient. No purchases required.
+3. Actions → Private beta artifact → Run workflow on the reviewed commit/ref. This creates no release. Download SixStack-private-beta-<run_number> from the successful run (14-day retention). Confirm Windows tests/package validation pass; inspect installed notices/licenses and record exact commit, run URL and installer SHA-256.
+4. Smoke-test the exact unsigned installer on disposable Windows: distinct directory/profile, first-run consent, logging off/on/off, local feedback ZIP with/without screenshot/logs, manual beta-over-beta upgrade and stable data untouched. Check SmartScreen wording. Do not substitute CI for physical acceptance.
+5. Share the installer, checksum, tester guide and corresponding source/offer privately with only the owner + 2–3 invited testers. Actions access may require repository access; owner can download and transfer through an agreed private channel. Do not grant repository access merely for downloads. Keep recipients/build hashes in a private record.
+6. Collect reviewed ZIPs privately and record physical acceptance/known failures using docs/release/acceptance.md. No public release, signing purchase, backend or upload service is part of this workflow.
+
+Remaining gates: complete-source availability and offer fulfillment; exact Windows installer/package/upgrade smoke test; physical gameplay/audio/performance; NVDA/scaling/usability; game/publisher rights decisions; explicit owner approval before wider distribution. Unsigned private testing does not satisfy public launch gates.

@@ -1,3 +1,5 @@
+import os from 'node:os';
+import { BetaDiagnostics, isBetaVersion, feedbackFiles, zip } from './beta';
 // Rivals Clipper main process.
 // Listens to Overwolf GEP for Marvel Rivals (or, in local mode, watches the screen for kills),
 // keeps a replay buffer running while you play, and saves one clip per kill streak with a JSON
@@ -53,18 +55,24 @@ interface PendingClip {
   bufferInfo: BufferInfo;
 }
 
+const beta = isBetaVersion(app.getVersion());
+if (beta) app.setPath('userData', path.join(app.getPath('appData'), 'RivalsClipperBeta'));
+const diagnostics = new BetaDiagnostics(path.join(app.getPath('userData'), 'beta-diagnostics'), os.homedir());
+process.on('uncaughtExceptionMonitor', (error) => diagnostics.capture(error));
+app.on('render-process-gone', (_event, _contents, details) => diagnostics.capture(`Renderer exited: ${details.reason} (${details.exitCode})`));
 let win: BrowserWindow | undefined;
 // Remembers where the library lives if you move it off F:.
 const rootPointer = path.join(app.getPath('userData'), 'library-root.txt');
 let settings: Settings = loadSettings(readRootPointer());
+if (beta && !fs.existsSync(paths(settings.rootFolder).settings)) settings = { ...settings, recordMic: false, useMicInReelsByDefault: false };
 const tagConsent = new AiTagConsent(path.join(app.getPath('userData'), 'clip-tagging-consent.json'));
 let tagLifetime = new AbortController();
 
 function readRootPointer(): string {
   try {
-    return fs.readFileSync(rootPointer, 'utf8').trim() || DEFAULT_SETTINGS.rootFolder;
+    return fs.readFileSync(rootPointer, 'utf8').trim() || (beta ? path.join(app.getPath('videos'), 'RivalsClipperBeta') : DEFAULT_SETTINGS.rootFolder);
   } catch {
-    return DEFAULT_SETTINGS.rootFolder;
+    return beta ? path.join(app.getPath('videos'), 'RivalsClipperBeta') : DEFAULT_SETTINGS.rootFolder;
   }
 }
 let log: EventLog;
@@ -257,6 +265,7 @@ function statusPayload(extra?: unknown) {
 }
 
 function status(msg: string, extra?: unknown) {
+  if (/error|failed|failure|crash/i.test(msg)) diagnostics.capture(msg);
   lastStatus = msg;
   log?.write('status', { msg, extra });
   sendIfOpen(win, 'status', statusPayload(extra));
@@ -272,7 +281,7 @@ function prepareRoot() {
   try {
     ensureFolders(settings.rootFolder);
   } catch (err) {
-    const fallback = path.join(app.getPath('videos'), 'RivalsClips');
+    const fallback = path.join(app.getPath('videos'), beta ? 'RivalsClipperBeta-Recovery' : 'RivalsClips');
     status(`Could not use ${settings.rootFolder} (${(err as Error).message}). Saving to ${fallback} instead.`);
     settings = { ...settings, rootFolder: fallback };
     ensureFolders(fallback);
@@ -835,6 +844,7 @@ function setupRecorder() {
  * Once picked it stays for the session unless the setting changes (`reconsider`).
  */
 function applyEngine(reconsider = false): void {
+  if (beta && !diagnostics.accepted) return;
   if (engine && !reconsider) return;
   const next = chooseEngine(localOptions(settings).engine, {
     present: !!overwolf,
@@ -873,6 +883,7 @@ function applyEngine(reconsider = false): void {
 }
 
 function setupLocalMode() {
+  if (beta && !diagnostics.accepted) return;
   gameWatcher.on('launched', (game: { pid: number; name: string }) => {
     if (engine !== 'local') return;
     gameProcess = { pid: game.pid };
@@ -911,6 +922,15 @@ function createWindow() {
 }
 
 function setupIpc() {
+  ipcMain.on('diagnostics:error', (_e, message: unknown) => { if (typeof message === 'string') diagnostics.capture(message.slice(0, 16000)); });
+  ipcMain.handle('beta:state', () => ({ beta, accepted: diagnostics.accepted, enabled: diagnostics.enabled }));
+  ipcMain.handle('beta:consent', (_e, enabled: unknown) => { const first = !diagnostics.accepted; diagnostics.consent(enabled === true); if (beta && first) { registerHotkey(); setupLocalMode(); applyEngine(); } return true; });
+  ipcMain.handle('feedback:save', async (_e, input: unknown) => {
+    const files = feedbackFiles(input, { app: app.getName(), version: app.getVersion(), platform: process.platform, arch: process.arch, os: os.release(), electron: process.versions.electron }, diagnostics);
+    const result = await dialog.showSaveDialog({ title: 'Save feedback locally', defaultPath: 'SixStack-feedback.zip', filters: [{ name: 'ZIP archive', extensions: ['zip'] }] });
+    if (result.canceled || !result.filePath) return false;
+    fs.writeFileSync(result.filePath, zip(files)); return true;
+  });
   ipcMain.handle('status', () => statusPayload());
   ipcMain.handle('clips:list', () => library.query({ limit: 200 }).items);
   ipcMain.handle('clips:query', (_e, q: ClipQuery) => library.query(q ?? {}));
@@ -1034,13 +1054,15 @@ function setupIpc() {
   });
   ipcMain.handle('ai:ask', (_e, opts: Parameters<typeof ai.ask>[0]) => ai.ask(opts));
   ipcMain.handle('app:paths', () => paths(settings.rootFolder));
-  ipcMain.handle('update:status', () => updater.status);
-  ipcMain.handle('update:check', () => updater.check());
-  ipcMain.handle('update:install', (_e, force?: unknown) => updater.install(force === true));
+  const betaUpdateStatus = () => ({ ...updater.status, phase: 'up-to-date', message: 'Beta updates are installed manually from owner-shared beta artifacts.' });
+  ipcMain.handle('update:status', () => beta ? betaUpdateStatus() : updater.status);
+  ipcMain.handle('update:check', () => beta ? betaUpdateStatus() : updater.check());
+  ipcMain.handle('update:install', (_e, force?: unknown) => beta ? false : updater.install(force === true));
   ipcMain.handle('update:cancel', () => updater.cancel());
 }
 
 function registerHotkey() {
+  if (beta && !diagnostics.accepted) return;
   globalShortcut.unregisterAll();
   if (!settings.manualClipHotkey) return;
   const ok = globalShortcut.register(settings.manualClipHotkey, handleManualClip);
@@ -1090,13 +1112,11 @@ app.whenReady().then(() => {
   setupIpc();
   shutdownStudio = registerStudio({ getSettings: () => settings, ffmpegPath: () => recorder.ffmpegPath, ai });
   createWindow();
-  registerHotkey();
-  setupLocalMode();
+  if (!beta || diagnostics.accepted) { registerHotkey(); setupLocalMode(); applyEngine(); }
   status(lastStatus);
-  applyEngine();
   // Look for a new version shortly after start and every 6 hours. Only checks: installing is your call.
-  setTimeout(() => void updater.check(), 15_000);
-  setInterval(() => void updater.check(), 6 * 60 * 60_000).unref();
+  if (!beta) setTimeout(() => void updater.check(), 15_000);
+  if (!beta) setInterval(() => void updater.check(), 6 * 60 * 60_000).unref();
   // A queued update also re-checks now and then, in case the moment the game closed was missed.
   setInterval(() => updater.idle(), 30_000).unref();
 });
