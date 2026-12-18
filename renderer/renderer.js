@@ -74,7 +74,9 @@ function renderDetection(s) {
 
 // Older clips record generic kill signals, not proof of a final hit.
 const finalHits = (c) => c.events.filter((e) => e.type === 'kill');
-const hitLabel = (n) => n ? n + (n === 1 ? ' hit' : ' hits') + ' (unverified)' : 'No hits logged';
+// "Finals" are final hits (kills), what SixStack tracks. Screen readers hear "final hits".
+const hitLabel = (n) => n ? n + (n === 1 ? ' Final' : ' Finals') + ' (unverified)' : 'No Finals logged';
+const hitAria = (n) => n ? n + (n === 1 ? ' final hit' : ' final hits') + ' (unverified)' : 'no final hits logged';
 // Keep the stored tag and its filter. It is a scoring heuristic, not a confirmed match outcome.
 const tagLabel = (tag) => tag === 'team-wipe' ? 'Wipe tag (unverified)' : tag;
 
@@ -93,7 +95,7 @@ function watchClip(c) {
   $('clipMarkers').replaceChildren(...hits.map((e, i) => {
     const button = document.createElement('button');
     const seconds = Math.max(0, (e.at - c.startTimeEpoch) / 1000);
-    button.textContent = `Hit ${i + 1} (unverified) · ${seconds.toFixed(1)}s`;
+    button.textContent = `Final ${i + 1} (unverified) · ${seconds.toFixed(1)}s`;
     button.onclick = () => { video.currentTime = Math.max(0, seconds - 0.5); void video.play().catch(() => {}); };
     return button;
   }));
@@ -234,12 +236,12 @@ function clipRow(c) {
   const tags = c.tags.filter((t) => !t.includes(':'));
   const hasMic = c.audioTracks.length > 1;
   const tier = kills >= 5 ? 'k5' : kills >= 2 ? `k${kills}` : '';
-  const untalliedClip = c.events.some((e) => e.type === 'assist') ? 'Assist clip' : c.trigger === 'manual' ? 'Manual clip' : 'No hits logged';
+  const untalliedClip = c.events.some((e) => e.type === 'assist') ? 'Assist clip' : c.trigger === 'manual' ? 'Manual clip' : 'No Finals logged';
   const killLabel = kills ? hitLabel(kills) : untalliedClip;
   const clipKind = !kills && untalliedClip === 'Assist clip' ? 'assist clip' : !kills && untalliedClip === 'Manual clip' ? 'manual clip' : 'clip';
   const dur = `${Math.floor(c.durationMs / 60000)}:${String(Math.floor(c.durationMs / 1000) % 60).padStart(2, '0')}`;
   li.innerHTML = `
-    <button class="watch thumb" title="Watch this clip" aria-label="Watch ${clipKind}, ${hitLabel(kills)}, ${dur}">
+    <button class="watch thumb" title="Watch this clip" aria-label="Watch ${clipKind}, ${hitAria(kills)}, ${dur}">
       <img class="clip-cover" loading="lazy" alt="" src="file:///${esc(c.videoFile.replace(/\\/g, '/').replace(/\.mp4$/i, '.cover.jpg'))}">
       <span class="kills ${tier}">${killLabel}</span>
       <span class="play"><svg><use href="#i-play"/></svg></span>
@@ -293,7 +295,7 @@ function clipRow(c) {
     catch (err) { e.target.checked = !e.target.checked; toast(`Mic choice not saved. ${errorText(err)}`, 'error'); }
   });
   li.querySelector('.delete').addEventListener('click', async () => {
-    if (!confirm('Move this clip to the Recycle Bin?')) return;
+    if (!await sixConfirm({ title: 'Delete this clip?', message: 'The clip moves to the Recycle Bin. You can restore it from there.', confirmLabel: 'Move to Recycle Bin', danger: true })) return;
     try {
       await clipper.deleteClip(c.videoFile);
       toast('Clip moved to the Recycle Bin.');
@@ -490,7 +492,7 @@ function renderSummary(total, libraryTotal, summary) {
   $('statClipsDetail').textContent = libraryTotal === undefined ? '' :
     total === libraryTotal ? 'Across all pages' : String(libraryTotal) + ' in library';
   $('statKills').textContent = String(summary?.hitDetections ?? '–');
-  $('statKillsDetail').textContent = !summary ? '' : summary.hitDetections === null ? 'No detections saved' : 'Unverified clip data';
+  $('statKillsDetail').textContent = !summary ? '' : summary.hitDetections === null ? 'No Finals saved' : 'Unverified clip data';
   const leaders = summary?.topHeroes ?? [];
   $('statHero').textContent = leaders.length === 1 ? leaders[0].value : leaders.length > 1 ? 'Tie (' + leaders.length + ')' : '–';
   $('statHero').title = leaders.map((hero) => hero.value).join(', ');
@@ -554,6 +556,7 @@ $('clearFilters').addEventListener('click', () => {
 async function loadSettingsForm() {
   const s = await clipper.getSettings();
   $('rootFolder').value = s.rootFolder;
+  saveUi.savedRoot = s.rootFolder;
   const mics = await clipper.listMics();
   for (const m of mics) {
     const o = document.createElement('option');
@@ -588,35 +591,90 @@ function readForm() {
   return patch;
 }
 
-async function saveForm() {
-  const saved = await clipper.setSettings(readForm());
-  if (ai) {
-    ai.tagAuto = saved.tagAuto;
-    renderTagAuto();
+// ---------- settings auto-save ----------
+// Every control saves itself: choices at once, typed values after a short pause. A value that is not
+// valid shows its reason beside the field and is not sent. A failed save says why and offers Retry.
+const NUMBER_RULES = {
+  preRollSeconds: [3, 4, true], postRollSeconds: [3, 4, true], chainSeconds: [4, 20, true],
+  hudScale: [0.5, 1.5, false], hudAspect: [0, 5, false],
+};
+function fieldProblem(id) {
+  const el = $(id);
+  if (id === 'manualClipHotkey') return window.sixHotkey.validateHotkey(el.value);
+  const rule = NUMBER_RULES[id];
+  if (!rule) return '';
+  const text = el.value.trim();
+  const n = Number(text);
+  if (!text || !Number.isFinite(n)) return 'Enter a number.';
+  if (n < rule[0] || n > rule[1]) return `Enter a value from ${rule[0]} to ${rule[1]}.`;
+  if (rule[2] && !Number.isInteger(n)) return 'Use a whole number.';
+  return '';
+}
+function showFieldProblem(id) {
+  const el = $(id), msg = fieldProblem(id);
+  let note = $('err-' + id);
+  if (msg && !note) {
+    note = document.createElement('p');
+    note.id = 'err-' + id; note.className = 'field-error'; note.setAttribute('role', 'alert');
+    (el.closest('label') ?? el).after(note);
+  }
+  if (note) note.textContent = msg;
+  if (!msg && note) note.remove();
+  el.setAttribute('aria-invalid', msg ? 'true' : 'false');
+  if (msg) el.setAttribute('aria-describedby', 'err-' + id); else if (el.getAttribute('aria-describedby') === 'err-' + id) el.removeAttribute('aria-describedby');
+  return msg;
+}
+const saveUi = { timer: 0, saving: false, again: false, savedRoot: '' };
+function setSaveState(state, text, retry = false) {
+  const bar = document.querySelector('.save-bar');
+  bar.dataset.state = state;
+  const status = $('settingsSaveStatus');
+  status.textContent = text;
+  status.setAttribute('role', state === 'error' ? 'alert' : 'status');
+  $('settingsRetry').classList.toggle('hidden', !retry);
+}
+async function saveNow() {
+  clearTimeout(saveUi.timer);
+  if (saveUi.saving) { saveUi.again = true; return; }
+  const bad = fields.filter((f) => showFieldProblem(f));
+  if (bad.length) { setSaveState('error', 'Not saved. Fix the highlighted setting first.'); return; }
+  saveUi.saving = true; saveUi.again = false;
+  setSaveState('saving', 'Saving…');
+  const patch = readForm();
+  const folderChanged = patch.rootFolder !== saveUi.savedRoot;
+  try {
+    const saved = await clipper.setSettings(patch);
+    saveUi.savedRoot = patch.rootFolder;
+    if (ai) { ai.tagAuto = saved.tagAuto; renderTagAuto(); }
+    setSaveState('saved', folderChanged ? `Saved. Library folder is now ${patch.rootFolder}. Clips in the old folder stay there.` : 'Saved');
+    if (folderChanged) void refreshLibrary();
+  } catch (err) {
+    if (folderChanged) $('rootFolder').value = saveUi.savedRoot; // keep showing the folder that is really in use
+    setSaveState('error', `Not saved. ${errorText(err)}${folderChanged ? ' The library folder was not changed.' : ''}`, true);
+  } finally {
+    saveUi.saving = false;
+    if (saveUi.again) void saveNow();
   }
 }
-
-async function saveSettingsWithFeedback(button) {
-  button.disabled = true;
-  const feedback = $('settingsSaveStatus');
-  button.insertAdjacentElement('afterend', feedback);
-  feedback.textContent = 'Saving settings…';
-  try {
-    await saveForm();
-    feedback.textContent = 'Settings saved.';
-  } catch {
-    feedback.textContent = 'Settings could not be saved. Check the library folder is writable and try again.';
-  } finally { button.disabled = false; }
+function scheduleSave(delay) {
+  clearTimeout(saveUi.timer);
+  setSaveState('pending', 'Saving soon…');
+  saveUi.timer = setTimeout(saveNow, delay);
 }
-$('save').addEventListener('click', () => saveSettingsWithFeedback($('save')));
-$('saveDetection').addEventListener('click', () => saveSettingsWithFeedback($('saveDetection')));
+for (const f of fields) {
+  const el = $(f);
+  if (el.type === 'checkbox' || el.tagName === 'SELECT') el.addEventListener('change', () => scheduleSave(100));
+  else {
+    el.addEventListener('input', () => { if (showFieldProblem(f)) { clearTimeout(saveUi.timer); setSaveState('error', 'Not saved. Fix the highlighted setting first.'); } else scheduleSave(700); });
+    el.addEventListener('change', () => { if (!showFieldProblem(f)) scheduleSave(0); });
+  }
+}
+$('settingsRetry').addEventListener('click', () => saveNow());
 $('pickFolder').addEventListener('click', async () => {
   const p = await clipper.pickFolder();
-  if (!p) return;
+  if (!p || p === $('rootFolder').value) return;
   $('rootFolder').value = p;
-  const feedback = $('settingsSaveStatus');
-  $('save').insertAdjacentElement('afterend', feedback);
-  feedback.textContent = 'New library folder chosen. Select Save settings to start using it.';
+  await saveNow();
 });
 $('openFolder').addEventListener('click', () => clipper.openFolder());
 $('sort').addEventListener('change', runQuery);
@@ -626,6 +684,7 @@ clipper.onStatus(renderStatus);
 // ---------- updates ----------
 function renderUpdate(u) {
   if (!u) return;
+  if (u.current) $('aboutVersion').textContent = `version ${u.current}`;
   const text = $('updateText'), install = $('updateInstall'), check = $('updateCheck'), cancel = $('updateCancel'), bar = $('updateBar');
   const lines = {
     idle: `You have version ${u.current}.`,
@@ -666,7 +725,7 @@ const updateAction = (fn) => async () => {
 };
 $('updateCheck').addEventListener('click', updateAction(() => clipper.update.check()));
 $('updateInstall').addEventListener('click', async () => {
-  if (!confirm('Install the update now? Rivals Clipper closes, installs the new version and opens again. Your clips stay where they are. A Studio export that is still running gets stopped.')) return;
+  if (!await sixConfirm({ title: 'Install the update?', message: 'SixStack closes, installs the new version and opens again. Your clips stay where they are. A Studio export that is still running gets stopped.', confirmLabel: 'Install and restart' })) return;
   await updateAction(() => clipper.update.install($('updateInstall').dataset.force === '1'))();
 });
 $('updateCancel').addEventListener('click', updateAction(() => clipper.update.cancel()));
@@ -679,7 +738,7 @@ let studioMounted = false;
 const PAGES = {
   clipper: ['Clips', 'Review and rank your saved clips.'],
   studio: ['Studio', 'Turn your best clips into reels, TikToks and videos.'],
-  settings: ['Settings', 'Recording, kill detection, updates and your AI account.'],
+  settings: ['Settings', 'Recording, Final detection, updates and your AI account.'],
 };
 function showTab(name) {
   const [title, sub] = PAGES[name] ?? [name, ''];

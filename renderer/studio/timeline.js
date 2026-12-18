@@ -1,4 +1,4 @@
-// The editor timeline, laid out like Premiere Pro: a timecode ruler with the song's beats, then
+// The editor timeline, laid out like Premiere Pro: a seconds ruler with the song's beats, then
 // V2 (subtitles, captions and picture overlays), V1 (the clips, with kill markers and thumbnails),
 // A1 (each clip's own sound) and A2 (the song, with its volume line and audio jumps).
 //
@@ -47,11 +47,14 @@ const COLORS = {
   level: '#ffd84a',
 };
 
-function timecode(t, fps = 30) {
+/** Plain seconds for the ruler and readouts: 0s, 5s, 12.5s, then 1:05 above a minute. */
+export function plainSeconds(t, decimals = 0) {
   const s = Math.max(0, t);
-  const f = Math.floor((s % 1) * fps + 1e-6);
-  const p = (n) => String(n).padStart(2, '0');
-  return `${p(Math.floor(s / 3600))}:${p(Math.floor(s / 60) % 60)}:${p(Math.floor(s) % 60)}:${p(f)}`;
+  const text = (n) => (decimals ? n.toFixed(decimals).replace(/\.0+$/, '') : String(Math.round(n)));
+  if (s < 60) return `${text(s)}s`;
+  const m = Math.floor(s / 60);
+  const rest = text(s - m * 60);
+  return `${m}:${rest.split('.')[0].padStart(2, '0')}${rest.includes('.') ? '.' + rest.split('.')[1] : ''}`;
 }
 
 /**
@@ -71,7 +74,7 @@ export function createTimeline(cb) {
   const zoomOut = h('button', { class: 'tl-tool', title: 'Zoom out (-)', onclick: () => zoom(1 / 1.5) }, '−');
   const zoomIn = h('button', { class: 'tl-tool', title: 'Zoom in (+)', onclick: () => zoom(1.5) }, '+');
   const fitBtn = h('button', { class: 'tl-tool', title: 'Fit the whole reel (\\)', onclick: () => ((st.fit = true), draw()) }, 'Fit');
-  const tc = h('span', { class: 'tl-tc' }, timecode(0));
+  const tc = h('span', { class: 'tl-tc' }, plainSeconds(0, 1));
   const hint = h('span', { class: 'tl-hint' }, '');
   const heads = h(
     'div',
@@ -193,7 +196,7 @@ export function createTimeline(cb) {
       g.fillRect(0, y, w, hh);
     });
 
-    // Ruler: timecode every few seconds, beat ticks, the drop.
+    // Ruler: plain seconds every few seconds, beat ticks, the drop.
     g.fillStyle = COLORS.ruler;
     g.fillRect(0, 0, w, RULER);
     const p = pps();
@@ -202,7 +205,7 @@ export function createTimeline(cb) {
     for (let t = 0; t <= dur() + 1e-6; t += step) {
       const x = X(t);
       g.fillRect(x, RULER - 9, 1, 9);
-      g.fillText(timecode(t, tl?.fps ?? 30).slice(3), x + 3, 8);
+      g.fillText(plainSeconds(t, step < 1 ? 1 : 0), x + 3, 8);
     }
     for (const b of tl?.beats ?? []) {
       const down = tl.downbeats?.some((d) => Math.abs(d - b) < 1e-3);
@@ -308,9 +311,9 @@ export function createTimeline(cb) {
       g.beginPath();
       g.rect(x0 + 2, v1.y + 2, Math.max(0, x1 - x0 - 4), 13);
       g.clip();
-      g.fillText(`${i + 1} ${c.external ? 'Hook' : c.hero ?? 'Clip'}${c.kills ? ` · ${c.kills}k` : ''}${c.manualTrim ? ' ✎' : ''}`, x0 + 5, v1.y + 9);
+      g.fillText(`${i + 1} ${c.external ? 'Hook' : c.hero ?? 'Clip'}${c.kills ? ` · ${c.kills} Final${c.kills === 1 ? '' : 's'}` : ''}${c.manualTrim ? ' ✎' : ''}`, x0 + 5, v1.y + 9);
       g.restore();
-      // Kill markers on the clip's top edge: green on the beat, orange off it.
+      // Final markers on the clip's top edge: green on the beat, orange off it.
       tc.kills.forEach((k, j) => {
         const kx = X(k);
         g.fillStyle = tc.onBeat[j] ? COLORS.kill : COLORS.killOff;
@@ -411,7 +414,7 @@ export function createTimeline(cb) {
     g.lineTo(x + 0.75, 16);
     g.lineTo(x - 6, 10);
     g.fill();
-    tc.textContent = timecode(st.playhead, st.timeline?.fps ?? 30);
+    tc.textContent = plainSeconds(st.playhead, 1);
   }
 
   function block(g, x0, x1, y, hh, color, label) {
@@ -464,7 +467,7 @@ export function createTimeline(cb) {
     const hit = hitAt(x, y);
     if (st.tool === 'razor') {
       canvas.style.cursor = hit.area === 'clip' ? 'crosshair' : 'default';
-      hint.textContent = hit.area === 'clip' ? `Split at ${timecode(T(x), st.timeline?.fps ?? 30).slice(3)}` : '';
+      hint.textContent = hit.area === 'clip' ? `Split at ${plainSeconds(T(x), 1)}` : '';
       return;
     }
     canvas.style.cursor = hit.area === 'clip' && hit.edge ? 'ew-resize' : hit.area === 'clip' || hit.area === 'jump' ? 'grab' : 'default';

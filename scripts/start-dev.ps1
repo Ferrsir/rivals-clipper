@@ -1,4 +1,4 @@
-# Runs Rivals Clipper from source in Overwolf dev mode, so game events and recording load
+# Runs SixStack from source in Overwolf dev mode, so game events and recording load
 # without a signed build. Needs Node.js (LTS) and your Overwolf dev key.
 # Usage, from the repo folder in PowerShell:  powershell -ExecutionPolicy Bypass -File scripts\start-dev.ps1
 

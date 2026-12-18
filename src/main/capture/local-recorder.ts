@@ -156,7 +156,7 @@ export class LocalRecorder implements ClipRecorder {
       this.audio = audio;
       micRecorded = settings.recordMic;
     } else {
-      this.log('Audio helper (rc-audio.exe) is missing, so local clips will have no sound. Reinstall Rivals Clipper to fix this.');
+      this.log('Audio helper (rc-audio.exe) is missing, so local clips will have no sound. Reinstall SixStack to fix this.');
     }
 
     try {

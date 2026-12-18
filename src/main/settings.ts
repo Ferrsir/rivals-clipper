@@ -226,3 +226,37 @@ export function localOptions(s: Partial<Settings>) {
     readScreenText: typeof s.readScreenText === 'boolean' ? s.readScreenText : true,
   };
 }
+
+const HOTKEY_MODIFIER = /^(ctrl|control|commandorcontrol|cmdorctrl|command|cmd|alt|option|altgr|shift|super|meta)$/i;
+const HOTKEY_KEY = /^([a-z0-9]|f([1-9]|1[0-9]|2[0-4])|space|tab|backspace|delete|insert|enter|return|escape|esc|up|down|left|right|home|end|pageup|pagedown|plus|num[0-9]|numadd|numsub|nummult|numdiv|numdec|[`~!@#$%^&*()\-_=\[\]{};:'",.<>/?\\|])$/i;
+
+/** Error sentence for a manual-clip hotkey Electron cannot register, or '' when it is usable (or empty = no hotkey). */
+export function validateHotkey(value: unknown): string {
+  const text = String(value ?? '').trim();
+  if (!text) return '';
+  let parts = text.split('+').map((p) => p.trim());
+  if (text.endsWith('++')) parts = [...text.slice(0, -2).split('+').map((p) => p.trim()), 'Plus'];
+  if (parts.some((p) => !p)) return 'Use a key such as F9, or a combination such as Ctrl+Shift+K.';
+  const mods = parts.filter((p) => HOTKEY_MODIFIER.test(p));
+  const keys = parts.filter((p) => !HOTKEY_MODIFIER.test(p));
+  if (keys.length !== 1) return keys.length ? 'Use one key plus optional Ctrl, Alt or Shift.' : 'Add a key after the modifier, for example Ctrl+K.';
+  if (!HOTKEY_KEY.test(keys[0])) return `"${keys[0]}" is not a key the hotkey can use. Try F9 or Ctrl+Shift+K.`;
+  if (!mods.length && !/^f([1-9]|1[0-9]|2[0-4])$/i.test(keys[0])) return 'A single letter or number would trigger while you type. Use an F-key, or add Ctrl, Alt or Shift.';
+  return '';
+}
+
+/**
+ * Check a library folder before the app switches to it: absolute, creatable and writable.
+ * Throws an error whose sentence is shown in Settings; nothing is switched or deleted.
+ */
+export function assertUsableRoot(root: string): void {
+  if (!root || !path.isAbsolute(root)) throw new Error('Choose a full folder path.');
+  const probe = path.join(root, `.sixstack-write-test-${process.pid}`);
+  try {
+    ensureFolders(root);
+    fs.writeFileSync(probe, 'ok');
+    fs.rmSync(probe, { force: true });
+  } catch (err) {
+    throw new Error(`That folder can't be used (${(err as NodeJS.ErrnoException).code ?? (err as Error).message}). Your library stays where it was.`);
+  }
+}

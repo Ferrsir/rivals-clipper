@@ -61,8 +61,11 @@ physical evidence and explicit review.
       NSIS upgrade alone does not satisfy this item.
 - [ ] Representative hardware capture/audio/performance and labeled accuracy
       acceptance completed, with links to evidence and known limitations.
-- [ ] Product owner approves SixStack identity and offline scope. This candidate
-      retains Rivals Clipper stable branding; no SixStack redesign approval is implied.
+- [ ] Product owner approves SixStack identity and offline scope. The owner chose
+      **SixStack** as the visible product name (2026-12-17): window title, wordmark, shortcut,
+      uninstall entry, About and docs. The appId, profile folder, installer file name and
+      `Rivals Clipper.exe` keep the old name so v0.5.1 upgrades in place. Not covered: a
+      trademark clearance search for "SixStack".
 - [ ] NVDA/zoom/usability acceptance with real clips and a non-author tester.
 - [ ] Choose signing/distribution route; verify publisher identity and Windows
       reputation. Checksums provide byte integrity, not publisher signing.

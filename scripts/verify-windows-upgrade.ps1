@@ -42,7 +42,7 @@ function Probe([string] $expected, [string] $mode = 'verify') {
     Remove-Item Env:RC_HOSTED_UPGRADE -ErrorAction SilentlyContinue
   }
 }
-function Launch-And-Close {
+function Launch-And-Close([string] $title) {
   # Firewall isolates the real executable from the release feed during startup.
   $ruleName = 'RC-ephemeral-' + [guid]::NewGuid().ToString('N')
   New-NetFirewallRule -Name $ruleName -DisplayName $ruleName -Direction Outbound -Program $exe -Action Block -Enabled True | Out-Null
@@ -57,7 +57,7 @@ function Launch-And-Close {
     for ($i=0; $i -lt 60; $i++) {
       $p.Refresh()
       if ($p.HasExited) { throw "App exited before opening: $($p.ExitCode)" }
-      if ($p.MainWindowHandle -ne 0 -and $p.MainWindowTitle -eq 'Rivals Clipper') { $ready = $true; break }
+      if ($p.MainWindowHandle -ne 0 -and $p.MainWindowTitle -eq $title) { $ready = $true; break }
       Start-Sleep -Milliseconds 500
     }
     if (!$ready) { throw 'Installed app did not open its normal window.' }
@@ -76,7 +76,8 @@ $media = Join-Path $library 'clips/synthetic.mp4'
 & $ffmpeg -nostdin -v error -f lavfi -i 'color=c=blue:s=160x90:r=24:d=1' -f lavfi -i 'sine=f=880:d=1' -c:v libx264 -c:a aac -shortest $media
 if ($LASTEXITCODE -ne 0) { throw 'Synthetic media creation failed.' }
 Probe '0.5.1'
-Launch-And-Close
+# The published 0.5.1 window is still titled 'Rivals Clipper'; the candidate is 'SixStack'.
+Launch-And-Close 'Rivals Clipper'
 $files = @('settings.json','clips/synthetic.mp4','clips/synthetic.json','studio/keep.json')
 $before = @{}
 foreach ($f in $files) { $before[$f] = (Get-FileHash -LiteralPath (Join-Path $library $f)).Hash }
@@ -85,7 +86,7 @@ $oldAsar = (Get-FileHash -LiteralPath $asar).Hash
 Install $new
 if ((Get-FileHash -LiteralPath $asar).Hash -eq $oldAsar) { throw 'Upgrade did not replace app.asar.' }
 Probe $version
-Launch-And-Close
+Launch-And-Close 'SixStack'
 Probe $version
 foreach ($f in $files) {
   if ((Get-FileHash -LiteralPath (Join-Path $library $f)).Hash -ne $before[$f]) { throw "Upgrade modified $f" }

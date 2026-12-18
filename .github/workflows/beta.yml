@@ -24,7 +24,7 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
-          npm run dist -- --config.extraMetadata.version=0.5.2-beta.${{ github.run_number }} --config.appId=com.ferris.rivalsclipper.beta --config.productName="Rivals Clipper Beta" --config.nsis.shortcutName="Rivals Clipper Beta" --config.win.artifactName='RivalsClipperBeta-Setup-${version}.${ext}' --config.win.signAndEditExecutable=false
+          npm run dist -- --config.extraMetadata.version=0.5.2-beta.${{ github.run_number }} --config.appId=com.ferris.rivalsclipper.beta --config.productName="Rivals Clipper Beta" --config.nsis.shortcutName="SixStack Beta" --config.nsis.uninstallDisplayName="SixStack Beta" --config.win.artifactName='RivalsClipperBeta-Setup-${version}.${ext}' --config.win.signAndEditExecutable=false
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-FileHash release/*.exe -Algorithm SHA256 | Format-List | Out-File release/SHA256SUMS.txt
       - run: node scripts/verify-package.cjs

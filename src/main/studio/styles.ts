@@ -7,8 +7,8 @@ import type { BeatPulse, Mix, StyleRecipe } from '../../shared/studio';
 // gameplay with the music, every cut and kill on a beat, each clip ending right after its last kill.
 const montage: StyleRecipe = {
   id: 'montage',
-  name: 'Kill montage',
-  description: 'Like the reference edits: opens straight on gameplay with the music, kill feed boxed in the top right, every cut and kill on a beat, each clip cut right after its last kill, a short slow-mo on the big play, light flashes on cuts, no shake or ghosting, no text.',
+  name: 'Finals montage',
+  description: 'Like the reference edits: opens straight on gameplay with the music, kill feed boxed in the top right, every cut and Final on a beat, each clip cut right after its last Final, a short slow-mo on the big play, light flashes on cuts, no shake or ghosting, no text.',
   beatSync: true,
   speedRange: [0.8, 1.35],
   cruiseSpeed: 1,
@@ -32,7 +32,7 @@ const montage: StyleRecipe = {
 const story: StyleRecipe = {
   id: 'story',
   name: 'Story edit',
-  description: 'Hook card, story or lyric captions, 3 to 7 second clips cut on the beat, hero punched in, white flashes on cuts, afterimage trails on the big kill and a fade to black. Modelled on the reference edits.',
+  description: 'Hook card, story or lyric captions, 3 to 7 second clips cut on the beat, hero punched in, white flashes on cuts, afterimage trails on the big Final and a fade to black. Modelled on the reference edits.',
   beatSync: true,
   speedRange: [0.85, 1.2],
   cruiseSpeed: 1,
@@ -56,7 +56,7 @@ const story: StyleRecipe = {
 const velocity: StyleRecipe = {
   id: 'velocity',
   name: 'Velocity',
-  description: 'Speeds up the run-in, drops to slow-mo on every kill and lands it on the beat, with a zoom punch, shake and flash. Built for TikTok and Shorts.',
+  description: 'Speeds up the run-in, drops to slow-mo on every Final and lands it on the beat, with a zoom punch, shake and flash. Built for TikTok and Shorts.',
   beatSync: true,
   speedRange: [0.5, 2.2],
   cruiseSpeed: 1.2,
@@ -80,7 +80,7 @@ const velocity: StyleRecipe = {
 const beatCuts: StyleRecipe = {
   id: 'beat-cuts',
   name: 'Beat cuts',
-  description: 'Real-time footage, every kill and cut on the beat, a short punch and shake on kills. Clean and fast, good for Reels.',
+  description: 'Real-time footage, every Final and cut on the beat, a short punch and shake on Finals. Clean and fast, good for Reels.',
   beatSync: true,
   speedRange: [0.85, 1.25],
   cruiseSpeed: 1,
@@ -104,7 +104,7 @@ const beatCuts: StyleRecipe = {
 const cinematic: StyleRecipe = {
   id: 'cinematic',
   name: 'Cinematic',
-  description: 'Gentle slow-mo on kills, no shake, dips between clips and a soft grade. Suits YouTube montages.',
+  description: 'Gentle slow-mo on Finals, no shake, dips between clips and a soft grade. Suits YouTube montages.',
   beatSync: true,
   speedRange: [0.8, 1.15],
   cruiseSpeed: 1,
