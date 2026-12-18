@@ -112,7 +112,7 @@ const FF = (() => {
 test('a reel with voices renders: the lines are heard over the ducked game sound', { skip: FF ? false : 'ffmpeg not installed', timeout: 240_000 }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'voiced-'));
   const src = path.join(dir, 'fight.mp4');
-  execFileSync(FF!, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30:duration=8', '-f', 'lavfi', '-i', 'sine=frequency=200:sample_rate=48000:duration=8', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', src]);
+  execFileSync(FF!, ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30:duration=8', '-f', 'lavfi', '-i', 'sine=frequency=200:sample_rate=48000:duration=8', '-c:v', (process.platform === 'win32' ? 'h264_mf' : 'libx264'), ...(process.platform === 'win32' ? [] : ['-preset', 'ultrafast']), '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', src]);
   const p = createProject({ format: 'tiktok', styleId: 'raw' });
   p.clips = [{ uid: 'e1', clipId: 'asset:x', videoFile: src, external: true, kills: 0, score: 0, tags: [], durationSec: 8, width: 640, height: 360, fps: 30, hasMic: false, hits: [], in: 0, out: 8, useMic: false, cropX: 0.5, cropY: 0.5, cropZoom: 1 }];
   p.subtitles = [{ clipUid: 'e1', from: 1, to: 3, text: 'Stand proud, you are strong.', speaker: 'Gojo' }, { clipUid: 'e1', from: 4.5, to: 6, text: 'Not bad.', speaker: 'Toji' }];
@@ -125,7 +125,7 @@ test('a reel with voices renders: the lines are heard over the ducked game sound
       execFileSync(FF!, ['-v', 'error', '-y', '-f', 'lavfi', '-i', `sine=frequency=1000:sample_rate=44100:duration=${(text.length * 0.06).toFixed(2)}`, out]);
     },
   };
-  const files = await renderProject({ ffmpeg: FF!, project: p, analysis: null, req: { preview: true, formats: ['tiktok'], noMusicCopy: false, gpu: false }, studioDir: path.join(dir, 'studio'), reelsDir: path.join(dir, 'reels'), fontFile: findFont(), encoder: { name: 'libx264' }, onProgress() {}, synth });
+  const files = await renderProject({ ffmpeg: FF!, project: p, analysis: null, req: { preview: true, formats: ['tiktok'], noMusicCopy: false, gpu: false }, studioDir: path.join(dir, 'studio'), reelsDir: path.join(dir, 'reels'), fontFile: findFont(), encoder: { name: (process.platform === 'win32' ? 'h264_mf' : 'libx264') }, onProgress() {}, synth });
   assert.equal(spoken.length, 2);
   assert.notEqual(spoken[0].split(':')[1], spoken[1].split(':')[1], 'two voices');
   // At 1.5 s the voice (1 kHz) is loud and the game tone (200 Hz) ducked; at 7.5 s only the game tone plays.

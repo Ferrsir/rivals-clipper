@@ -9,7 +9,7 @@
 import { execFile } from 'node:child_process';
 import { defaultBitrate, resolveResolution, type Settings } from '../settings';
 
-export type EncoderId = 'nvenc' | 'amf' | 'qsv' | 'x264';
+export type EncoderId = 'nvenc' | 'amf' | 'qsv' | 'mf';
 
 export interface EncoderChoice {
   id: EncoderId;
@@ -41,7 +41,7 @@ export const ENCODER_LABEL: Record<EncoderId, string> = {
   nvenc: 'NVIDIA NVENC',
   amf: 'AMD AMF',
   qsv: 'Intel Quick Sync',
-  x264: 'CPU (x264)',
+  mf: 'Windows Media Foundation',
 };
 
 export function vendorOf(id: string): GpuAdapter['vendor'] {
@@ -81,7 +81,7 @@ export function encoderCandidates(adapters: GpuAdapter[], prefer: EncoderId | 'a
     if (!list.some((c) => c.id === id && c.gpuFrames === gpuFrames)) list.push({ id, gpuFrames });
   };
   if (prefer !== 'auto') {
-    if (prefer !== 'x264' && prefer !== 'qsv') add(prefer, true);
+    if (prefer !== 'mf' && prefer !== 'qsv') add(prefer, true);
     add(prefer, false);
   }
   if (capture === 'nvidia') add('nvenc', true);
@@ -94,7 +94,7 @@ export function encoderCandidates(adapters: GpuAdapter[], prefer: EncoderId | 'a
   if (has('nvidia') || capture === 'other') add('nvenc', false);
   if (has('amd') || capture === 'other') add('amf', false);
   if (has('intel') || capture === 'other') add('qsv', false);
-  add('x264', false);
+  add('mf', false);
   return list;
 }
 
@@ -115,12 +115,12 @@ export interface RecordOptions {
 export function planRecording(settings: Settings, native: { width: number; height: number }, encoder: EncoderChoice) {
   const requested = resolveResolution(settings.resolution, native);
   let factor = Math.min(1, requested.height / native.height);
-  if (encoder.id === 'x264') factor = Math.min(factor, 1920 / native.width, 1080 / native.height);
+  if (encoder.id === 'mf') factor = Math.min(factor, 1920 / native.width, 1080 / native.height);
   const even = (value: number) => Math.max(2, Math.floor(value / 2) * 2);
   const height = even(native.height * factor);
   const width = Math.max(2, Math.round(native.width * height / native.height / 2) * 2);
   const scaled = width !== native.width || height !== native.height;
-  const fps = encoder.id === 'x264' ? Math.min(60, settings.fps) : settings.fps;
+  const fps = encoder.id === 'mf' ? Math.min(60, settings.fps) : settings.fps;
   return {
     width, height, fps,
     bitrateKbps: settings.bitrateKbps || defaultBitrate(height, fps),
@@ -145,9 +145,8 @@ export function encoderArgs(enc: EncoderChoice, fps: number, kbps: number): stri
       return ['-c:v', 'h264_amf', '-usage', 'transcoding', '-quality', 'balanced', '-rc', 'vbr_peak', ...rate, ...gop];
     case 'qsv':
       return ['-c:v', 'h264_qsv', '-preset', 'medium', ...rate, ...gop];
-    case 'x264':
-      return ['-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency', '-crf', '20', '-maxrate', `${Math.round(kbps * 1.5)}k`, '-bufsize', `${kbps * 2}k`, ...gop,
-        '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'];
+    case 'mf':
+      return ['-c:v', 'h264_mf', '-hw_encoding', '0', ...rate, ...gop, '-pix_fmt', 'nv12'];
   }
 }
 
@@ -166,7 +165,7 @@ export function videoFilter(o: RecordOptions): string | undefined {
     case 'qsv':
       parts.push('format=nv12');
       break;
-    case 'x264':
+    case 'mf':
       parts.push('scale=out_color_matrix=bt709:out_range=tv', 'format=yuv420p');
       break;
   }

@@ -1,0 +1,58 @@
+[
+  {
+    "name": "ffmpeg",
+    "version": "9.0",
+    "url": "https://ffmpeg.org/releases/ffmpeg-9.0.tar.xz",
+    "file": "ffmpeg-9.0.tar.xz",
+    "sha256": "7f607a00dd0d28a729d5a4811205812eef01cf6ef6155025febb6f36a9062d52",
+    "license": "LGPL-2.1-or-later"
+  },
+  {
+    "name": "freetype",
+    "version": "2.13.3",
+    "url": "https://codeload.github.com/freetype/freetype/tar.gz/refs/tags/VER-2-13-3",
+    "file": "freetype-2.13.3.tar.gz",
+    "sha256": "bc5c898e4756d373e0d991bab053036c5eb2aa7c0d5c67e8662ddc6da40c4103",
+    "license": "FTL"
+  },
+  {
+    "name": "harfbuzz",
+    "version": "10.2.0",
+    "url": "https://codeload.github.com/harfbuzz/harfbuzz/tar.gz/refs/tags/10.2.0",
+    "file": "harfbuzz-10.2.0.tar.gz",
+    "sha256": "11749926914fd488e08e744538f19329332487a6243eec39ef3c63efa154a578",
+    "license": "MIT"
+  },
+  {
+    "name": "nv-codec-headers",
+    "version": "13.1.15.0",
+    "url": "https://codeload.github.com/FFmpeg/nv-codec-headers/tar.gz/refs/tags/n13.1.15.0",
+    "file": "nv-codec-headers-13.1.15.0.tar.gz",
+    "sha256": "2255bc74d038b95aa4be30f5f66322c2176acbdb90ada1851db6993536fbeaf7",
+    "license": "MIT"
+  },
+  {
+    "name": "amf",
+    "version": "1.5.3",
+    "url": "https://codeload.github.com/GPUOpen-LibrariesAndSDKs/AMF/tar.gz/refs/tags/v1.5.3",
+    "file": "amf-1.5.3.tar.gz",
+    "sha256": "eb7d7d14c239117478f229cf174dc359fa2ba1e0817a7cb16277cc5251709f0f",
+    "license": "MIT"
+  },
+  {
+    "name": "libvpl",
+    "version": "2.17.0",
+    "url": "https://codeload.github.com/intel/libvpl/tar.gz/refs/tags/v2.17.0",
+    "file": "libvpl-2.17.0.tar.gz",
+    "sha256": "4de3e2faf1e8307fb282e4a43f443191810f6a6b0a484fffa7995ba1c814c6ec",
+    "license": "MIT"
+  },
+  {
+    "name": "zlib",
+    "version": "1.3.1",
+    "url": "https://zlib.net/fossils/zlib-1.3.1.tar.gz",
+    "file": "zlib-1.3.1.tar.gz",
+    "sha256": "9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23",
+    "license": "Zlib"
+  }
+]

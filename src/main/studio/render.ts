@@ -32,7 +32,7 @@ export interface FfJob {
 }
 
 export interface EncoderChoice {
-  name: 'libx264' | 'h264_nvenc' | 'h264_amf' | 'h264_qsv';
+  name: 'h264_mf' | 'libx264' | 'h264_nvenc' | 'h264_amf' | 'h264_qsv';
 }
 
 const r3 = (v: number) => (Math.round(v * 1000) / 1000).toString();
@@ -435,7 +435,10 @@ export function clipPostFilters(clip: Pick<ReelClip, 'normalize' | 'fadeIn' | 'f
   return { v: v.join(','), a: a.join(',') };
 }
 
+export const SOFTWARE_ENCODER = process.platform === 'win32' ? 'h264_mf' : 'libx264';
+
 function intermediateCodec(preview: boolean, fps: number): string[] {
+  if (SOFTWARE_ENCODER === 'h264_mf') return ['-c:v', 'h264_mf', '-hw_encoding', '0', '-b:v', preview ? '8M' : '40M', '-g', String(fps), '-pix_fmt', 'nv12', '-c:a', 'pcm_s16le', '-ar', '48000'];
   return ['-c:v', 'libx264', '-preset', preview ? 'ultrafast' : 'veryfast', '-crf', preview ? '23' : '12', '-g', String(fps), '-pix_fmt', 'yuv420p', '-c:a', 'pcm_s16le', '-ar', '48000'];
 }
 
@@ -465,12 +468,12 @@ export function buildIntroJob(o: { image: string; blurred: boolean; seconds: num
     const bh = Math.round((H * band.height) / 2) * 2;
     video = [
       `[0:v]split=2[bgsrc][fgsrc]`,
-      `[bgsrc]${cover},boxblur=${Math.max(8, Math.round(W / 40))}:2,eq=brightness=-0.16:saturation=0.85[bg]`,
+      `[bgsrc]${cover},gblur=sigma=${Math.max(8, Math.round(W / 40))},hue=b=-0.16:s=0.85[bg]`,
       `[fgsrc]scale=${bw}:${bh}:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1[fg]`,
       `[bg][fg]overlay=x=(W-w)/2:y=${Math.round(H * band.center)}-h/2,${tail}`,
     ].join(';\n');
   } else {
-    const look = o.blurred ? ',boxblur=24:2,eq=brightness=-0.12:saturation=0.8' : '';
+    const look = o.blurred ? ',gblur=sigma=24,hue=b=-0.12:s=0.8' : '';
     video = `[0:v]${cover}${look},${tail}`;
   }
   const filter = [video, `anullsrc=r=48000:cl=stereo,atrim=end=${r6(dur)},aformat=sample_fmts=fltp:channel_layouts=stereo,asplit=2[ga][ma]`].join(';\n');
@@ -631,11 +634,10 @@ export function effectsChain(o: Pick<AssembleOpts, 'timeline' | 'style' | 'size'
       `st(0,1+${envelopeExpr(zoomPulses, T)}+2.2*ld(3));` +
       `st(1,ld(3)*W*(sin(${r3(2 * Math.PI * f)}*${T})+0.6*sin(${r3(2 * Math.PI * f * 1.73)}*${T}+1.3))/1.6);` +
       `st(2,ld(3)*H*0.6*(sin(${r3(2 * Math.PI * f * 1.31)}*${T}+2.1)+0.6*sin(${r3(2 * Math.PI * f * 2.07)}*${T}+0.4))/1.6);`;
-    const xl = `${pre}W/2-W/(2*ld(0))+ld(1)`;
-    const xr = `${pre}W/2+W/(2*ld(0))+ld(1)`;
-    const yt = `${pre}H/2-H/(2*ld(0))+ld(2)`;
-    const yb = `${pre}H/2+H/(2*ld(0))+ld(2)`;
-    chain.push(`perspective=x0='${xl}':y0='${yt}':x1='${xr}':y1='${yt}':x2='${xl}':y2='${yb}':x3='${xr}':y3='${yb}':interpolation=${o.preview ? 'linear' : 'cubic'}:eval=frame`);
+    // geq is LGPL; apply the same affine sampling to all three YUV planes.
+    const x = `${pre}W/2+(X-W/2)/ld(0)+ld(1)`;
+    const y = `${pre}H/2+(Y-H/2)/ld(0)+ld(2)`;
+    chain.push(`geq=lum='lum(${x},${y})':cb='cb(${x},${y})':cr='cr(${x},${y})':interpolation=bilinear`);
   }
 
   // Colour grade + flashes + dips, all in one eq.
@@ -653,7 +655,8 @@ export function effectsChain(o: Pick<AssembleOpts, 'timeline' | 'style' | 'size'
   if (needEq) {
     const bright = `${r3(g.brightness)}+(${flash})-0.85*(${dips})`;
     const sat = `${r3(g.saturation)}*(1-0.5*min(1,${flash}))*(1-0.8*min(1,${dips}))`;
-    chain.push(`eq=contrast=${r3(g.contrast)}:brightness='${bright}':saturation='${sat}':gamma=${r3(g.gamma)}:eval=frame`);
+    const luma = `clip(255*pow(clip((lum(X,Y)/255-0.5)*${r3(g.contrast)}+0.5+(${bright.replace(/\bt\b/g, 'T')}),0,1),${r6(1 / g.gamma)}),0,255)`;
+    chain.push(`geq=lum='${luma}':cb='cb(X,Y)':cr='cr(X,Y)',hue=s='${sat}'`);
   }
 
   // Colour split on kills (chroma shift works in YUV, so it's cheap).
@@ -761,6 +764,7 @@ export function impactExpr(kills: number[]): string {
 }
 
 export function videoEncoderArgs(enc: EncoderChoice, format: ExportFormat, fps: number, preview: boolean): string[] {
+  if (enc.name === 'h264_mf' || (preview && SOFTWARE_ENCODER === 'h264_mf')) return ['-c:v', 'h264_mf', '-hw_encoding', '0', '-b:v', `${preview ? 6000 : Math.round(format.maxrateKbps * 0.7)}k`, '-g', String(fps * 2), '-pix_fmt', 'nv12'];
   if (preview) return ['-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '26', '-pix_fmt', 'yuv420p'];
   const max = `${format.maxrateKbps}k`;
   const buf = `${format.maxrateKbps * 2}k`;

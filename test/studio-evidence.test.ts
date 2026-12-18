@@ -105,7 +105,7 @@ test('fresh Studio results use exact titles from a recording handled only by a f
   const old = path.join(root,'hero-checks.json');
   const fresh = clip(root,'fresh-synthetic');
   const made = spawnSync(ffmpeg, ['-nostdin','-v','error','-y','-f','lavfi','-i','color=c=blue:s=160x90:r=30:d=1.5',
-    '-c:v','libx264','-threads','2','-pix_fmt','yuv420p',fresh.videoFile], { encoding: 'utf8' });
+    '-c:v',(process.platform === 'win32' ? 'h264_mf' : 'libx264'),'-threads','2','-pix_fmt','yuv420p',fresh.videoFile], { encoding: 'utf8' });
   assert.equal(made.status, 0, made.stderr);
   let calls=0;
   const ai = { ask: async (req: {imagePaths: string[]}) => {

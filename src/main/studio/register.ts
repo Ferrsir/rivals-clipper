@@ -240,7 +240,7 @@ export function registerStudio(ctx: StudioContext): () => Promise<void> {
     if (closing) throw new Error('The app is closing');
     const formats = (Array.isArray(req?.formats) ? req.formats : [project.format]).filter((f): f is FormatId => f in FORMATS);
     const request: RenderRequest = { preview: !!req?.preview, formats, noMusicCopy: !!req?.noMusicCopy, gpu: !!req?.gpu };
-    const enc = request.gpu && ff.gpuEncoders.length ? { name: ff.gpuEncoders[0] as 'h264_nvenc' } : { name: 'libx264' as const };
+    const enc = request.gpu && ff.gpuEncoders.length ? { name: ff.gpuEncoders[0] as 'h264_nvenc' } : { name: process.platform === 'win32' ? 'h264_mf' as const : 'libx264' as const };
     const send = (msg: object) => {
       if (!e.sender.isDestroyed()) e.sender.send('studio:render:progress', { jobId, ...msg });
     };
