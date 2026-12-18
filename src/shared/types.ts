@@ -1,5 +1,7 @@
 // Types shared by the main process, the clip sidecar files and the UI.
 
+import type { ImpactRecord } from './impact';
+
 export type HeroRole = 'Vanguard' | 'Duelist' | 'Strategist' | 'Unknown';
 
 /** One kill, assist or death that happened inside a clip. */
@@ -88,6 +90,8 @@ export interface ClipSidecar {
   rating?: number;
   /** What your signed-in AI saw in a few frames of the clip. Optional; added after the clip is saved. */
   ai?: ClipAiInfo;
+  /** Impact Overview (src/shared/impact.ts): run on demand, separate from score. */
+  impact?: ImpactRecord;
 }
 
 export interface ClipAiInfo {
