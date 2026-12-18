@@ -1,7 +1,7 @@
 /** Community client settings: a small JSON file kept apart from the main settings (nothing here is a library setting). */
 import fs from 'node:fs';
 import path from 'node:path';
-import { DEFAULT_AUTO_SHARE, MAX_AUTO_SHARE, type AutoShareSettings, type ClipVisibility } from '../../shared/community';
+import { DEFAULT_AUTO_SHARE, MAX_AUTO_SHARE, isAllowedServerUrl, type AutoShareSettings, type ClipVisibility } from '../../shared/community';
 
 export interface SharedRecord { cloudId: string; pageUrl: string; visibility: ClipVisibility; auto?: boolean }
 export interface CommunitySettings {
@@ -23,7 +23,7 @@ export function sanitizeCommunity(raw: unknown): CommunitySettings {
     if (v && typeof v.cloudId === 'string' && typeof v.pageUrl === 'string' && ['private', 'unlisted', 'public'].includes(v.visibility)) shared[k] = { cloudId: v.cloudId, pageUrl: v.pageUrl, visibility: v.visibility, auto: v.auto === true };
   }
   return {
-    serverUrl: typeof r.serverUrl === 'string' && /^https?:\/\//i.test(r.serverUrl) ? r.serverUrl.replace(/\/+$/, '') : undefined,
+    serverUrl: isAllowedServerUrl(r.serverUrl) ? r.serverUrl.replace(/\/+$/, '') : undefined,
     autoShare: {
       enabled: a.enabled === true && !!consent,
       topX,
@@ -55,5 +55,5 @@ export class CommunityStore {
 /** Server URL: the SIXSTACK_COMMUNITY_URL env var wins over the saved setting. */
 export function resolveServerUrl(s: CommunitySettings, env: Record<string, string | undefined> = process.env): string | undefined {
   const v = env.SIXSTACK_COMMUNITY_URL || s.serverUrl;
-  return v && /^https?:\/\//i.test(v) ? v.replace(/\/+$/, '') : undefined;
+  return isAllowedServerUrl(v) ? v.replace(/\/+$/, '') : undefined;
 }

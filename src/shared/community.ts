@@ -7,6 +7,8 @@
 /** Master switch; flipping it does nothing today because nothing imports this module at runtime. */
 export const COMMUNITY_ENABLED = false;
 
+import { isFeatureEnabled } from './entitlements';
+
 export type ClipVisibility = 'private' | 'unlisted' | 'public';
 export type ModerationState = 'pending' | 'approved' | 'limited' | 'removed';
 export type ReportReason = 'spam' | 'harassment' | 'cheating' | 'copyright' | 'nsfw' | 'doxxing' | 'other';
@@ -68,13 +70,14 @@ export const COTD_RULES = {
   maxVotesPerVoterPerDay: 3,
   minDistinctVoters: 3,
   fullWeightAccountAgeMs: 14 * 86_400_000,
-} as const;
+};
+export type CotdRules = typeof COTD_RULES;
 
 /** Vote weight in (0,1]: new accounts count less; voters who have published a clip count fully sooner. */
-export function voteWeight(v: VoteInput, now: number): number {
+export function voteWeight(v: VoteInput, now: number, rules: CotdRules = COTD_RULES): number {
   const age = now - v.voterAccountCreatedAt;
-  if (age < COTD_RULES.minVoterAccountAgeMs) return 0;
-  const ageW = Math.min(1, age / COTD_RULES.fullWeightAccountAgeMs);
+  if (age < rules.minVoterAccountAgeMs) return 0;
+  const ageW = Math.min(1, age / Math.max(rules.minVoterAccountAgeMs, rules.fullWeightAccountAgeMs));
   return Math.max(0.25, v.voterPublishedClips > 0 ? Math.max(ageW, 0.75) : ageW);
 }
 
@@ -86,21 +89,21 @@ export interface CotdResult { clipId: string; score: number; distinctVoters: num
  * one vote per voter per clip, at most 3 counted votes per voter per day (earliest first), watched >= 5 s.
  * Ties: more distinct voters, then earlier publishedAt, then id (deterministic).
  */
-export function rankClipOfDay(clips: CandidateClip[], votes: VoteInput[], dayStart: number): CotdResult | undefined {
+export function rankClipOfDay(clips: CandidateClip[], votes: VoteInput[], dayStart: number, rules: CotdRules = COTD_RULES): CotdResult | undefined {
   const dayEnd = dayStart + 86_400_000;
   const byId = new Map(clips.filter((c) => isFeedEligible(c)).map((c) => [c.id, c]));
   const seen = new Set<string>();
   const perVoter = new Map<string, number>();
   const tally = new Map<string, { score: number; voters: Set<string> }>();
   for (const v of [...votes].sort((a, b) => a.at - b.at || a.clipId.localeCompare(b.clipId))) {
-    if (v.at < dayStart || v.at >= dayEnd || v.watchedSeconds < COTD_RULES.minWatchedSeconds) continue;
+    if (v.at < dayStart || v.at >= dayEnd || v.watchedSeconds < rules.minWatchedSeconds) continue;
     const clip = byId.get(v.clipId);
     if (!clip || clip.ownerId === v.voterId) continue;
     const key = `${v.voterId}\u0000${v.clipId}`;
     if (seen.has(key)) continue;
     const used = perVoter.get(v.voterId) ?? 0;
-    if (used >= COTD_RULES.maxVotesPerVoterPerDay) continue;
-    const w = voteWeight(v, v.at);
+    if (used >= rules.maxVotesPerVoterPerDay) continue;
+    const w = voteWeight(v, v.at, rules);
     if (w <= 0) continue;
     seen.add(key);
     perVoter.set(v.voterId, used + 1);
@@ -108,7 +111,7 @@ export function rankClipOfDay(clips: CandidateClip[], votes: VoteInput[], daySta
     t.score += w; t.voters.add(v.voterId); tally.set(v.clipId, t);
   }
   const ranked = [...tally.entries()]
-    .filter(([, t]) => t.voters.size >= COTD_RULES.minDistinctVoters)
+    .filter(([, t]) => t.voters.size >= rules.minDistinctVoters)
     .map(([id, t]) => ({ clipId: id, score: Math.round(t.score * 1000) / 1000, distinctVoters: t.voters.size }))
     .sort((a, b) => b.score - a.score || b.distinctVoters - a.distinctVoters ||
       byId.get(a.clipId)!.publishedAt - byId.get(b.clipId)!.publishedAt || a.clipId.localeCompare(b.clipId));
@@ -131,9 +134,22 @@ export function rankClipLeaderboard(rows: ClipLeaderboardRow[], by: 'votes' | 'v
  * Whether the community UI/IPC is active in this build. Shipped builds keep it off (`COMMUNITY_ENABLED` is false);
  * it turns on only for a beta build, or when SIXSTACK_COMMUNITY=1 is set, AND a server URL is configured.
  */
+/**
+ * The server URL carries a 30-day login token and uploads, so it must be https. Plain http is accepted only for a
+ * loopback host (local development and tests); anything else is ignored as if no server were configured.
+ */
+export function isAllowedServerUrl(url: unknown): url is string {
+  if (typeof url !== 'string') return false;
+  let u: URL;
+  try { u = new URL(url); } catch { return false; }
+  if (u.username || u.password) return false;
+  if (u.protocol === 'https:') return true;
+  return u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
+}
+
 export function communityEnabled(opts: { beta: boolean; serverUrl?: string; env?: Record<string, string | undefined> }): boolean {
-  if (!opts.serverUrl || !/^https?:\/\//i.test(opts.serverUrl)) return false;
-  return COMMUNITY_ENABLED || opts.beta || opts.env?.SIXSTACK_COMMUNITY === '1';
+  if (!isAllowedServerUrl(opts.serverUrl)) return false;
+  return COMMUNITY_ENABLED || isFeatureEnabled('community', { beta: opts.beta }) || opts.env?.SIXSTACK_COMMUNITY === '1';
 }
 
 /** Draft consent wording (design §9); the version string changes whenever this changes. */
@@ -152,5 +168,60 @@ export interface AutoShareSettings {
   visibility: Exclude<ClipVisibility, 'private'>;
   consent?: PublishConsent;
 }
-export const DEFAULT_AUTO_SHARE: AutoShareSettings = { enabled: false, topX: 3, visibility: 'unlisted' };
+/** Owner decision (2026-12-17): off by default, top 5, Unlisted. */
+export const DEFAULT_AUTO_SHARE: AutoShareSettings = { enabled: false, topX: 5, visibility: 'unlisted' };
 export const MAX_AUTO_SHARE = 50;
+
+// ---------- Phase A part 2: feed, engagement, accounts ----------
+
+const GB = 1024 * 1024 * 1024;
+/** Owner decisions (2026-12-17). The server reads these as config defaults; env vars can override them. */
+export const OWNER_LIMITS = {
+  totalStorageBytes: 45 * GB,
+  perUserStorageBytes: 5 * GB,
+  autoShareTopX: 5,
+  maxSharedClipSeconds: 60,
+  accountDeletionGraceDays: 30,
+} as const;
+
+export const FEED_SORTS = ['new', 'top_day', 'top_week'] as const;
+export type FeedSort = (typeof FEED_SORTS)[number];
+export const LEADERBOARD_SCOPES = ['day', 'week', 'all'] as const;
+export type LeaderboardScope = (typeof LEADERBOARD_SCOPES)[number];
+
+/** Small fixed reaction set (design §1.4): icons/words, no free emoji. */
+export const REACTION_KINDS = ['hype', 'gg', 'clean'] as const;
+export type ReactionKind = (typeof REACTION_KINDS)[number];
+export const REACTION_LABELS: Record<ReactionKind, string> = { hype: 'Hype', gg: 'GG', clean: 'Clean' };
+
+export const MAX_COMMENT_LENGTH = 300;
+export const MAX_BIO_LENGTH = 200;
+/** Minimum age to create an account; counsel confirms 13 vs 16 (design §7). */
+export const MIN_AGE = 13;
+export const TERMS_VERSION = 'community-terms-1';
+
+const BAD_WORDS = ['fuck', 'shit', 'cunt', 'nigger', 'nigga', 'faggot', 'rape', 'nazi', 'hitler'];
+/** Display-name rule shared by the form (instant feedback) and the server (authoritative). Returns a problem or undefined. */
+export function validateDisplayName(name: unknown): string | undefined {
+  if (typeof name !== 'string') return 'Choose a display name.';
+  const n = name.trim();
+  if (!/^[A-Za-z0-9_.-]{3,24}$/.test(n)) return 'Use 3-24 letters, numbers, dot, dash or underscore.';
+  const flat = n.toLowerCase().replace(/[0@]/g, 'o').replace(/[1!]/g, 'i').replace(/3/g, 'e').replace(/[$5]/g, 's').replace(/[^a-z]/g, '');
+  if (BAD_WORDS.some((w) => flat.includes(w))) return 'Please choose a different display name.';
+  return undefined;
+}
+
+/** Optional in-game name the user types about themselves; private, never shown to other users. */
+export function validateGameUsername(v: unknown): string | undefined {
+  if (v === undefined || v === '') return undefined;
+  if (typeof v !== 'string' || v.trim().length > 40 || /[\u0000-\u001f\u007f<>]/.test(v)) return 'That Marvel Rivals username is not valid (up to 40 characters).';
+  return undefined;
+}
+
+export const SIGN_IN_ERRORS: Record<string, string> = {
+  not_allowed: 'This account is not on the private beta list yet. Ask the owner to add you, then try again.',
+  cancelled: 'Sign-in was cancelled. You can try again whenever you like.',
+  expired: 'That sign-in link expired. Start again from SixStack.',
+  provider: 'The sign-in provider rejected the request. Try again, or use the other provider.',
+  suspended: 'This account is suspended.',
+};

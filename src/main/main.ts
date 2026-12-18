@@ -38,6 +38,7 @@ import { deadSpans } from './vision/death-screen';
 import { judgeClip, killWhileDead, scanDeathScreen, trimClipFile } from './clip-check';
 import { Updater } from './updater';
 import { setupCommunity } from './community/electron';
+import { betaDefaultSettings } from '../shared/entitlements';
 
 const MARVEL_RIVALS = 24890; // Overwolf game id
 const GEP_FEATURES = ['gep_internal', 'game_info', 'match_info'];
@@ -66,7 +67,7 @@ let win: BrowserWindow | undefined;
 // Remembers where the library lives if you move it off F:.
 const rootPointer = path.join(app.getPath('userData'), 'library-root.txt');
 let settings: Settings = loadSettings(readRootPointer());
-if (beta && !fs.existsSync(paths(settings.rootFolder).settings)) settings = { ...settings, recordMic: false, useMicInReelsByDefault: false };
+if (beta && !fs.existsSync(paths(settings.rootFolder).settings)) settings = { ...settings, ...betaDefaultSettings(), recordMic: false, useMicInReelsByDefault: false };
 const tagConsent = new AiTagConsent(path.join(app.getPath('userData'), 'clip-tagging-consent.json'));
 let tagLifetime = new AbortController();
 

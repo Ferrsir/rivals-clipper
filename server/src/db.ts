@@ -31,6 +31,41 @@ const MIGRATIONS: string[] = [
   CREATE TABLE mod_actions (id TEXT PRIMARY KEY, actor_id TEXT, target_type TEXT NOT NULL, target_id TEXT NOT NULL, action TEXT NOT NULL, reason TEXT, at INTEGER NOT NULL);
   CREATE TABLE idempotency (account_id TEXT NOT NULL, key TEXT NOT NULL, clip_id TEXT NOT NULL, PRIMARY KEY (account_id, key));
   `,
+  // 2: feed, views, reactions, comments, votes, Clip of the Day, account setup + deletion grace, thumbnails.
+  `
+  ALTER TABLE accounts ADD COLUMN delete_after INTEGER;
+  ALTER TABLE accounts ADD COLUMN setup_done INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE accounts ADD COLUMN game_username TEXT;
+  ALTER TABLE accounts ADD COLUMN terms_version TEXT;
+  ALTER TABLE accounts ADD COLUMN age_confirmed_at INTEGER;
+  UPDATE accounts SET setup_done = 1;
+  ALTER TABLE login_tickets ADD COLUMN restored INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE clips ADD COLUMN thumb_key TEXT;
+  ALTER TABLE clips ADD COLUMN finals INTEGER;
+  ALTER TABLE clips ADD COLUMN comments_off INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE clips ADD COLUMN cotd_blocked INTEGER NOT NULL DEFAULT 0;
+  CREATE INDEX clips_feed ON clips(visibility, moderation, upload_state, published_at);
+  CREATE TABLE views (
+    clip_id TEXT NOT NULL, viewer_key TEXT NOT NULL, day INTEGER NOT NULL, at INTEGER NOT NULL, watched_seconds REAL NOT NULL DEFAULT 0,
+    PRIMARY KEY (clip_id, viewer_key, day)
+  );
+  CREATE INDEX views_at ON views(at);
+  CREATE TABLE reactions (clip_id TEXT NOT NULL, account_id TEXT NOT NULL, kind TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (clip_id, account_id));
+  CREATE TABLE comments (
+    id TEXT PRIMARY KEY, clip_id TEXT NOT NULL, account_id TEXT NOT NULL, body TEXT NOT NULL,
+    created_at INTEGER NOT NULL, edited_at INTEGER
+  );
+  CREATE INDEX comments_clip ON comments(clip_id, created_at);
+  CREATE TABLE votes (
+    clip_id TEXT NOT NULL, voter_id TEXT NOT NULL, at INTEGER NOT NULL, watched_seconds REAL NOT NULL,
+    weight REAL NOT NULL, voided INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (clip_id, voter_id)
+  );
+  CREATE INDEX votes_at ON votes(at);
+  CREATE TABLE cotd (
+    day TEXT PRIMARY KEY, community_clip_id TEXT, community_score REAL, community_voters INTEGER,
+    staff_clip_id TEXT, staff_by TEXT, staff_at INTEGER, frozen_at INTEGER
+  );
+  `,
 ];
 
 export type Db = DatabaseSync;

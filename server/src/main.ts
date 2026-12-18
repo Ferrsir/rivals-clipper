@@ -15,6 +15,8 @@ const app = createApp({ config, db, storage: new Storage(config.dataDir, config.
 const server = http.createServer(app.handler);
 server.requestTimeout = 10 * 60_000;
 server.listen(config.port, config.host, () => console.log(`SixStack community server on http://${config.host}:${config.port} (public ${config.publicBaseUrl})`));
-const timer = setInterval(() => { try { app.sweep(); } catch (e) { console.error('sweep failed', e); } }, 60 * 60_000);
+const tick = () => { try { app.sweep(); } catch (e) { console.error('sweep failed', e); } app.backfillThumbs().catch((e) => console.error('thumbnail backfill failed', e)); };
+setTimeout(tick, 5_000).unref();
+const timer = setInterval(tick, 60 * 60_000);
 timer.unref();
 for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => { server.close(); db.close(); process.exit(0); });
