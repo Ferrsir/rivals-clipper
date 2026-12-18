@@ -72,7 +72,7 @@ a { color: inherit; text-decoration: none; }
 .search input::placeholder { color: var(--muted); }
 .panel { background: var(--p1); border: 1px solid var(--line); }
 .panel > header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: linear-gradient(90deg, var(--p2), var(--p1)); }
-.panel > header h3 { margin: 0; font: 700 15px var(--cond); letter-spacing: .1em; text-transform: uppercase; }
+.panel > header h2 { margin: 0; font: 700 15px var(--cond); letter-spacing: .1em; text-transform: uppercase; }
 .panel > header .grow { flex: 1; }
 .panel > header .bar { width: 4px; height: 16px; background: var(--gold); }
 
@@ -286,7 +286,7 @@ button:disabled { cursor: default; color: var(--text-2); background: var(--p3); 
 .fc .bd { padding: 10px 14px; display: flex; flex-direction: column; min-width: 0; }
 .fc .u { display: flex; gap: 8px; align-items: center; font-size: 12.5px; color: var(--muted); }
 .fc .u b { color: var(--text); }
-.fc h4 { margin: 6px 0 0; font: 700 18px/1.1 var(--cond); text-transform: uppercase; letter-spacing: .02em; }
+.fc h3 { margin: 6px 0 0; font: 700 18px/1.1 var(--cond); text-transform: uppercase; letter-spacing: .02em; }
 .fc .rx { margin-top: auto; display: flex; gap: 4px; padding-top: 8px; }
 .rb { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px; background: var(--p2); border: 1px solid var(--line-2); font: 700 13px var(--cond); letter-spacing: .06em; text-transform: uppercase; color: var(--text-2); cursor: pointer; }
 .rb .ic { width: 14px; height: 14px; }
@@ -430,6 +430,22 @@ body.has-ticker .sample-flag { bottom: 52px; }
 </head>
 <body>
 <div id="root"></div>
+<dialog id="safety" class="panel" aria-labelledby="safetyTitle">
+  <h2 id="safetyTitle">Report or block</h2>
+  <p class="muted">Sample only. No report or account change will be sent.</p>
+  <form method="dialog">
+    <label>Report reason
+      <select class="dd">
+        <option>Spam</option><option>Harassment</option><option>Cheating</option>
+        <option>Copyright</option><option>NSFW</option><option>Doxxing</option><option>Other</option>
+      </select>
+    </label>
+    <p role="status"></p>
+    <button type="button" class="btn" id="report">Simulate report</button>
+    <button type="button" class="btn" id="block">Simulate block</button>
+    <button class="btn ghost">Close</button>
+  </form>
+</dialog>
 <script src="../shared/core.js"></script>
 <script>
 const { icon, logo, thumb, clips, impact, avatar, users, posts, cotd, leaderboard, reel, fmt, byId, stars, sampleNote, router } = SX;
@@ -533,7 +549,7 @@ function clip() {
   return shell(`<main class="page review">
     <div class="ph"><div><span class="kick"><a href="#library">Clips</a> / Clip review</span><h1>${c.title}</h1></div><span class="grow"></span>
       <span class="muted">Clip score <b style="color:var(--gold)">${c.score}</b></span>
-      <span class="rate" aria-label="Your rating ${c.rating} of 5">${stars(c.rating)}</span>
+      <span class="rate" role="img" aria-label="Your rating ${c.rating} of 5">${stars(c.rating)}</span>
       ${favorite(c)}<a class="btn" href="#studio">${icon('studio')}Edit</a><a class="btn gold" href="#share?id=${c.id}">${icon('share')}Share</a></div>
     <div class="cd">
       <div>
@@ -542,7 +558,7 @@ function clip() {
         ${c.id !== impact.clip ? `<div class="vbar">Sample frame · ${c.dur}</div></div>
           <aside class="panel score"><h2>Impact Overview</h2><p>Analysis runs on this PC when you request it. Wait for the match and any clip saves to finish.</p><a href="#clip" class="btn gold">View example report</a></aside></div>` : `
         <div class="vbar"><button class="btn sq sm ghost" data-play aria-label="Play sample timeline">${icon('play')}</button><span class="tc num"><span id="clock">0:11.8</span> <span class="muted">/ 0:28</span></span><span class="grow"></span><button class="chip" aria-pressed="false" data-toggle>0.5×</button><span class="muted">Sample timeline · still frame</span></div>
-        <section class="panel lanes" aria-label="Moments timeline"><header><span class="bar"></span><h3>Moments</h3><span class="grow"></span><span class="muted" style="font-size:12.5px">Select a moment to jump there</span></header>
+        <section class="panel lanes" aria-label="Moments timeline"><header><span class="bar"></span><h2>Moments</h2><span class="grow"></span><span class="muted" style="font-size:12.5px">Select a moment to jump there</span></header>
           <div class="lrow"><span class="lab">Time</span><div class="ln"><div class="ruler">${[0, 5, 10, 15, 20, 25].map((t) => `<span style="position:absolute;left:${p(t)}">${t}s</span>`).join('')}</div></div></div>
           <div class="lrow"><span class="lab">Fight</span><div class="ln"><div class="fightspan" style="left:${p(4)};width:calc(${p(22)} - ${p(4)})">Fight 1 · won (estimate) · 5 enemies / 1 ally down</div><div class="playhead" style="left:${p(11.8)}"></div></div></div>
           <div class="lrow"><span class="lab">You</span><div class="ln">${impact.events.filter((e) => e.kind === 'final').map((e) => evBtn(e, 'final', 'Final')).join('')}${evBtn(impact.events[4], 'assist', 'Assist')}<div class="playhead" style="left:${p(11.8)}"></div></div></div>
@@ -551,19 +567,19 @@ function clip() {
         </section>
       </div>
       <aside>
-        <section class="panel"><header><span class="bar"></span><h3>Impact Overview</h3><span class="grow"></span><span class="muted" style="font-size:12px">Local · estimate</span></header>
+        <section class="panel"><header><span class="bar"></span><h2>Impact Overview</h2><span class="grow"></span><span class="muted" style="font-size:12px">Local · estimate</span></header>
           <div class="score">
             <div class="row1"><span class="word">${impact.bandLabel}</span></div>
-            <div class="scale" aria-label="Rating scale, ${impact.bandLabel} selected">${BANDS.map((b, k) => `<span class="${k === i ? 'on' : ''}">${b.replace('Very ', 'V. ')}</span>`).join('')}</div>
+            <div class="scale" role="img" aria-label="Rating scale, ${impact.bandLabel} selected">${BANDS.map((b, k) => `<span class="${k === i ? 'on' : ''}">${b.replace('Very ', 'V. ')}</span>`).join('')}</div>
             <div class="conf"><span class="g" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i></span><div><b>Medium confidence</b><p>${impact.confidenceWhy}</p></div></div>
             <p style="margin:14px 0 0;font-size:14.5px">${impact.headline}</p>
-            
+
           </div>
         </section>
     <div class="sub3">
-      <section class="panel"><header><span class="bar"></span><h3>Why this rating</h3></header><ul class="rl">
+      <section class="panel"><header><span class="bar"></span><h2>Why this rating</h2></header><ul class="rl">
         ${impact.reasons.map((r) => `<li class="${r.kind}"><span class="pts num">${r.points ? (r.points > 0 ? '+' + r.points : '−' + -r.points) : 'i'}</span><span>${r.text}${r.heuristic ? '<span class="est">Estimate</span>' : ''}</span>${r.t != null ? `<button data-time="${r.t}" class="tc-btn num">${r.t.toFixed(1)}s</button>` : '<span></span>'}</li>`).join('')}</ul></section>
-      <section class="panel"><header><span class="bar" style="background:var(--info)"></span><h3>Next time</h3></header><ul class="rl">
+      <section class="panel"><header><span class="bar" style="background:var(--info)"></span><h2>Next time</h2></header><ul class="rl">
         ${impact.suggestions.map((s) => `<li class="info"><span class="pts" style="color:var(--info)">${icon('target')}</span><span>${s.text}</span><button data-time="${s.t}" class="tc-btn num">${s.t.toFixed(1)}s</button></li>`).join('')}
         <li class="info"><span class="pts">?</span><span class="muted">Not seen: ${impact.unknowns.join(' ')}</span><span></span></li></ul></section>
     </div></aside></div>`}
@@ -592,7 +608,7 @@ function studio() {
         <div class="prop"><span>Lower third</span><button class="sw" role="switch" aria-checked="true" aria-label="Lower third"></button></div>
         <div class="prop"><span>Transition</span><span class="dd">Hard cut</span></div></div></aside>
     </div>
-    <div class="rack" aria-label="Clip rack"><span class="lab">Rack</span>${clips.slice(0, 8).map((c) => { const inR = reel.v1.some((s) => s.c === c.id); return `<div class="it ${inR ? 'in' : ''}"><div class="th" style="${thumb(c.seed)}">${inR ? '<span>In reel</span>' : ''}</div><small>${c.title}</small></div>`; }).join('')}</div>
+    <div class="rack" role="region" tabindex="0" aria-label="Clip rack"><span class="lab">Rack</span>${clips.slice(0, 8).map((c) => { const inR = reel.v1.some((s) => s.c === c.id); return `<div class="it ${inR ? 'in' : ''}"><div class="th" style="${thumb(c.seed)}">${inR ? '<span>In reel</span>' : ''}</div><small>${c.title}</small></div>`; }).join('')}</div>
     <section class="tl" aria-label="Timeline">
       <div class="corner"></div><div class="rl2">${['0s', '10s', '20s', '30s', '40s', '50s', '1:00', '1:10'].map((t) => `<span>${t}</span>`).join('')}</div>
       <div class="tlab">${icon('text')}Text</div><div class="lane"><div class="blk txt" style="left:22%;width:14%"><span>Opening pick</span></div><div class="blk txt" style="left:70%;width:12%"><span>Overtime</span></div></div>
@@ -609,7 +625,7 @@ const pick = (name, vals) => `<select class="dd" aria-label="${name}">${options(
 function settings() {
   const sw = (on, l) => `<button class="sw" role="switch" aria-checked="${on}" aria-label="${l}"></button>`;
   const row = (name, hint, field) => `<div class="srow"><div><b>${name}</b><small>${hint}</small></div>${field}</div>`;
-  const panel = (title, body) => `<section class="panel"><header><span class="bar"></span><h3>${title}</h3></header>${body}</section>`;
+  const panel = (title, body) => `<section class="panel"><header><span class="bar"></span><h2>${title}</h2></header>${body}</section>`;
   return shell(`<main class="page">
     <div class="ph"><div><span class="kick">Changes save automatically</span><h1>Settings</h1></div></div>
     <div class="sgrid">
@@ -657,11 +673,11 @@ function share() {
 const rx = p => `<div class="rx">
   ${[['hype','flame','Hype'],['gg','gg','GG'],['clean','clean','Clean']].map(([kind,glyph,label]) =>
     `<button class="rb" data-post="${p.id}" data-reaction="${kind}" aria-pressed="${p.mine === kind}">${icon(glyph)}${label} ${p[kind]}</button>`).join('')}
-  <span class="rb" style="margin-left:auto;background:none;border:0;cursor:default">${icon('comment')}${p.comments}</span><button class="btn sq sm ghost" aria-label="Report or block ${users[p.user].handle}" title="Report or block">${icon('flag')}</button></div>`;
-const cTabs = (k) => `<div class="ph"><div><span class="kick">Shared by players · sample accounts</span><h1>Community</h1></div><span class="grow"></span>
+  <span class="rb" style="margin-left:auto;background:none;border:0;cursor:default">${icon('comment')}${p.comments}</span><button class="btn sq sm ghost" data-safety="${p.id}" aria-label="Report or block ${users[p.user].handle}" title="Report or block">${icon('flag')}</button></div>`;
+const cTabs = (k) => `<div class="ph"><div><span class="kick">${k === 'l' ? 'Sample clip rankings · Community votes and views only' : 'Shared by players · sample accounts'}</span><h1>Community</h1></div><span class="grow"></span>
   <a class="chip" href="#community" data-active="${k === 'f'}">Feed</a><a class="chip" href="#leaderboard" data-active="${k === 'l'}">Leaderboard</a><span style="width:8px"></span><a class="btn gold" href="#share">${icon('share')}Share a clip</a></div>`;
 
-const postCard = p => `<article class="fc"><a class="th" aria-label="Watch ${p.title}" href="#watch?id=${p.seed}" style="${thumb(p.seed)}"><span>${p.dur}</span></a><div class="bd"><div class="u">${avatar(p.user, 20)}<b>${users[p.user].handle}</b>· ${p.ago} ago</div><h4>${p.title}</h4><div class="muted" style="font-size:12.5px;margin-top:2px">${p.hero} · ${fmt(p.views)} views</div>${rx(p)}</div></article>`;
+const postCard = p => `<article class="fc"><a class="th" aria-label="Watch ${p.title}" href="#watch?id=${p.seed}" style="${thumb(p.seed)}"><span>${p.dur}</span></a><div class="bd"><div class="u">${avatar(p.user, 20)}<b>${users[p.user].handle}</b>· ${p.ago} ago</div><h3>${p.title}</h3><div class="muted" style="font-size:12.5px;margin-top:2px">${p.hero} · ${fmt(p.views)} views</div>${rx(p)}</div></article>`;
 
 function community() {
   const c = cotd.community;
@@ -669,7 +685,7 @@ function community() {
     <div class="cot">
       <a class="hero" href="#watch?id=${c.seed}" style="${thumb(c.seed)}"><span class="rank1">${c.day} winner</span><div class="in"><span class="k">${icon('trophy')}Clip of the Day</span><h2>${c.title}</h2><div class="by">${avatar(c.user, 28)}<b>${users[c.user].handle}</b>· ${c.hero}</div>
         <div class="votes"><div><b class="num">${c.voters}</b><small>Community voters</small></div><span class="btn gold">${icon('play')}Watch</span></div></div></a>
-      <section class="panel"><header><span class="bar"></span><h3>This week · top 5</h3><span class="grow"></span><a class="muted" href="#leaderboard" style="font-size:12.5px">Full table</a></header>
+      <section class="panel"><header><span class="bar"></span><h2>This week · top 5</h2><span class="grow"></span><a class="muted" href="#leaderboard" style="font-size:12.5px">Full table</a></header>
         <ul class="rl mini">${leaderboard.slice(0, 5).map((r) => `<li><span class="pts num" style="color:${r.rank === 1 ? 'var(--gold)' : 'var(--text-2)'}">${r.rank}</span><span class="th" style="${thumb(r.seed)}"></span><span style="min-width:0"><b>${r.title}</b><span class="muted" style="font-size:12px">${users[r.user].handle}</span></span><span class="big num" style="font-size:18px">${r.votes}</span></li>`).join('')}</ul>
         <div style="padding:10px 14px;border-top:1px solid var(--line);display:flex;gap:10px;align-items:center;font-size:13px"><span style="color:var(--gold)">${icon('crown')}</span><span style="flex:1"><b>Staff pick:</b> ${cotd.staff.title}</span></div></section>
     </div>
@@ -691,11 +707,11 @@ function lb() {
   return shell(`<main class="page">${cTabs('l')}
     <div class="ph" style="margin-bottom:14px"><div style="display:flex;gap:6px">${['This week', 'Last 24 hours', 'All time'].map((t, k) => `<button class="chip" data-group="lw" aria-pressed="${k === 0}">${t}</button>`).join('')}</div><select class="dd" aria-label="Hero" id="hero">${options(heroes)}</select><span class="grow"></span><span class="muted c" style="font-weight:700">Rank by</span><button class="chip" data-group="lr" aria-pressed="true">Votes</button><button class="chip" data-group="lr" aria-pressed="false">Views</button></div>
     <div id="ranks"></div>
-    <p class="note">${icon('info')}Ranked by SixStack community votes and views. Not game stats.</p>
+    <p class="note">${icon('info')}Rankings use SixStack community votes and views only.</p>
   </main>`);
 }
 
-const art = () => `<div class="art"><a class="brand" href="#library">${logo(44)}</a><h1>Six<span>Stack</span></h1><p>Save a play. Review the fight. Cut a reel for your stack.</p>
+const art = () => `<div class="art"><a class="brand" href="#library" aria-label="SixStack home">${logo(44)}</a><h1>Six<span>Stack</span></h1><p>Save a play. Review the fight. Cut a reel for your stack.</p>
   <div class="feat"><div><b>Auto</b><small>Clips on Finals</small></div><div><b>Impact</b><small>Per-fight report</small></div><div><b>Studio</b><small>Reels in minutes</small></div></div></div>`;
 function signin() {
   return `<main class="auth">${art()}<div class="form">
@@ -704,7 +720,7 @@ function signin() {
     <a class="btn oa dc" href="#account">${icon('discord')}Continue with Discord</a>
     <a class="btn oa gg" href="#account?google">${icon('google')}Continue with Google</a>
     <div class="div">OR</div><a class="btn oa" href="#library">Use without an account</a>
-    <p class="fine">Community sign-in is optional. Only use sample details here. This preview never connects to a provider.</p></div></main>${sampleNote('Mockup · sample data')}`;
+    <p class="fine">Community sign-in is optional. Only use sample details here. This preview never connects to a provider.</p></div>${sampleNote()}</main>`;
 }
 function bindCommunity(k) {
   const filter = document.querySelector('#hero');
@@ -720,10 +736,10 @@ function bindCommunity(k) {
     } else {
       const metric = index('lr') ? 'views' : 'votes';
       const period = index('lw');
-      const rows = leaderboard.filter(matches).map((r,i) => {
+      const rows = leaderboard.map((r,i) => {
         const factor = [1, .2 + i * .08, 1 + i * .25][period];
         return {...r, votes: Math.round(r.votes * factor), views: Math.round(r.views * factor)};
-      }).sort((a,b) => b[metric] - a[metric]);
+      }).filter(matches).sort((a,b) => b[metric] - a[metric]);
       rows.forEach((r,i) => { r.rank = i + 1; });
       document.querySelector('#ranks').innerHTML = rankings(rows,metric);
     }
@@ -787,7 +803,7 @@ function bindPlayer(studio) {
 }
 
 function bindStudio() {
-  document.querySelector('#export').onclick = () => document.querySelector('dialog').showModal();
+  document.querySelector('#export').onclick = () => document.querySelector('.stbar dialog').showModal();
   const screen = document.querySelector('.screen');
   const inspector = document.querySelector('#properties');
   const original = inspector.innerHTML;
@@ -840,7 +856,7 @@ function account() {
     <label class="cb"><input type="checkbox" required>I have read the Privacy summary.</label>
     <div class="betaflag">${icon('spark')}<b>Private beta — all Pro features unlocked</b></div>
     <button class="btn gold oa" disabled>Create sample account</button>
-    <a class="btn ghost oa" href="#signin">Sign out instead</a></form></main>${sampleNote()}`;
+    <a class="btn ghost oa" href="#signin">Sign out instead</a></form>${sampleNote()}</main>`;
 }
 
 function bindForm(form) {
@@ -878,6 +894,18 @@ function bindSettings() {
 }
 
 document.addEventListener('click', e => {
+  const safety = e.target.closest('[data-safety]');
+  if (safety) {
+    const dialog = document.querySelector('#safety');
+    const post = posts.find(p => p.id === safety.dataset.safety);
+    const status = dialog.querySelector('[role=status]');
+    dialog.querySelector('form').reset();
+    status.textContent = '';
+    dialog.querySelector('h2').textContent = 'Report or block ' + users[post.user].handle;
+    dialog.querySelector('#report').onclick = () => { status.textContent = 'Report preview complete. Nothing sent.'; };
+    dialog.querySelector('#block').onclick = () => { status.textContent = 'In the app, blocking hides this account’s clips and comments.'; };
+    dialog.showModal();
+  }
   const fav = e.target.closest('[data-fav]');
   if (fav) {
     const c = byId(fav.dataset.fav);
@@ -901,15 +929,18 @@ document.addEventListener('click', e => {
 });
 
 window.afterRender = k => {
+  document.querySelectorAll('dialog[open]').forEach(d => d.close());
   clearInterval(playback);
   playback = null;
   if (document.querySelector('[data-play]')) bindPlayer(k === 'studio');
   document.body.classList.toggle('has-ticker', k === 'settings');
-  if (k === 'library') bindLibrary();
+  if (document.querySelector('.library')) bindLibrary();
   if (k === 'settings') bindSettings();
   if (k === 'account' || k === 'share') bindForm(document.querySelector('form'));
   if (k === 'community' || k === 'leaderboard') bindCommunity(k);
   if (k === 'studio') bindStudio();
+  const active = document.querySelector('.chip[data-active=true]');
+  if (active) active.setAttribute('aria-current', 'page');
 };
 router({ library, clip, studio, settings, community, leaderboard: lb, signin, account, share, watch }, 'library');
 </script>
