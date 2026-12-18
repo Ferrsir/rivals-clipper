@@ -10,9 +10,9 @@ say which game the tool works with.
 
 ## FFmpeg (bundled `resources/native/ffmpeg.exe` and `ffprobe.exe`)
 
-FFmpeg 9.0, copyright the FFmpeg developers (https://ffmpeg.org), built as SixStack's minimal LGPL distribution with `--disable-gpl --disable-nonfree`. License: GNU LGPL version 2.1 or later; full text is installed as `native/ffmpeg-LICENSE.txt`. The actual configure line is installed as `native/ffmpeg-buildconf.txt`.
+FFmpeg 9.0.2, copyright the FFmpeg developers (https://ffmpeg.org), built as SixStack's minimal LGPL distribution with `--disable-gpl --disable-nonfree`. License: GNU LGPL version 2.1 or later; full text is installed as `native/ffmpeg-LICENSE.txt`. The actual configure line is installed as `native/ffmpeg-buildconf.txt`.
 
-Matching source tarballs, SHA-256 manifest and build scripts: https://github.com/Ferrsir/sixstack-third-party-source/releases/tag/ffmpeg-9.0-sixstack-lgpl-1 . Build instructions and source manifest also ship in `native/ffmpeg-build-README.txt` and `native/ffmpeg-sources.json`. See the release's verification status before distributing a build.
+Matching source tarballs, SHA-256 manifest and build scripts: https://github.com/Ferrsir/sixstack-third-party-source/releases/tag/ffmpeg-9.0.2-sixstack-lgpl-1 . Build instructions and source manifest also ship in `native/ffmpeg-build-README.txt` and `native/ffmpeg-sources.json`. See the release's verification status before distributing a build.
 
 Included libraries/headers: FreeType 2.13.3 under FTL (portions copyright (c) 1996–2024 The FreeType Project, www.freetype.org; all rights reserved), HarfBuzz 10.2.0 (MIT), nv-codec-headers 12.1.14.0 (MIT), AMD AMF headers 1.5.3 (MIT), Intel oneVPL 2.17.0 (MIT), zlib 1.3.1 (zlib license). Their notices are installed under `native/ffmpeg-licenses`. Static GCC runtimes are GPL-3.0 with the GCC Runtime Library Exception; MinGW CRT/headers/pthreads use their component licenses. Exact source packages are listed in `native/ffmpeg-runtime-sources.json`, with installed runtime notices under `native/ffmpeg-licenses`. No GPU drivers or fonts are redistributed.
 

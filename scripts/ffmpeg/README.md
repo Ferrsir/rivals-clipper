@@ -1,6 +1,6 @@
 # SixStack minimal Windows x64 FFmpeg
 
-Source release: https://github.com/Ferrsir/sixstack-third-party-source/releases/tag/ffmpeg-9.0-sixstack-lgpl-1
+Source release: https://github.com/Ferrsir/sixstack-third-party-source/releases/tag/ffmpeg-9.0.2-sixstack-lgpl-1
 
 Build under MSYS2 MINGW64: install make, patch, diffutils, mingw-w64-x86_64-{gcc,cmake,ninja,pkgconf,python,nasm}; run `bash scripts/ffmpeg/build.sh` from the repository root. The GitHub workflow `.github/workflows/ffmpeg.yml` performs this build and publishes an artifact; it does not create application releases. Copy that artifact to `native/bin` before packaging.
 

@@ -37,7 +37,7 @@ async function main() {
       JSON.parse(fs.readFileSync(path.join(__dirname, `ffmpeg/${name}.json`), 'utf8')), 'Packaged source manifest differs from the reviewed pins');
   }
   const notices = fs.readFileSync(path.join(resources, 'THIRD_PARTY_NOTICES.md'), 'utf8');
-  assert.ok(notices.includes('https://github.com/Ferrsir/sixstack-third-party-source/releases/tag/ffmpeg-9.0-sixstack-lgpl-1'), 'Missing FFmpeg source download URL');
+  assert.ok(notices.includes('https://github.com/Ferrsir/sixstack-third-party-source/releases/tag/ffmpeg-9.0.2-sixstack-lgpl-1'), 'Missing FFmpeg source download URL');
   const help = spawnSync(path.join(resources, 'native/ffmpeg.exe'), ['-hide_banner', '-h', 'filter=gfxcapture'], { encoding: 'utf8', windowsHide: true });
   assert.equal(help.status, 0);
   assert.match(help.stdout, /window_exe/);

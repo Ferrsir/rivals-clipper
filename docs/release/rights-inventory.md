@@ -1,8 +1,8 @@
 # Current FFmpeg migration status (2026-12-17)
 
-The candidate replaces the Gyan full build with FFmpeg 9.0 LGPL-2.1-or-later. All seven library/header input tarballs are SHA-256 pinned in `scripts/ffmpeg/sources.json`; build and feature verification are in `scripts/ffmpeg`. FreeType uses FTL, HarfBuzz/NVIDIA/AMF/oneVPL use MIT, zlib uses its zlib license. `ffmpeg-static` is removed from dependencies and packaging; Linux tests use distro FFmpeg. Windows uses Media Foundation in place of x264 and LGPL filters in place of perspective/eq/boxblur. See `ffmpeg-features.md`.
+The candidate replaces the Gyan full build with FFmpeg 9.0.2 LGPL-2.1-or-later. All seven library/header input tarballs are SHA-256 pinned in `scripts/ffmpeg/sources.json`; build and feature verification are in `scripts/ffmpeg`. FreeType uses FTL, HarfBuzz/NVIDIA/AMF/oneVPL use MIT, zlib uses its zlib license. `ffmpeg-static` is removed from dependencies and packaging; Linux tests use distro FFmpeg. Windows uses Media Foundation in place of x264 and LGPL filters in place of perspective/eq/boxblur. See `ffmpeg-features.md`.
 
-Source release: https://github.com/Ferrsir/sixstack-third-party-source/releases/tag/ffmpeg-9.0-sixstack-lgpl-1 . **Complete-source gate remains open until the Windows binary, exact runtime/toolchain sources and verification receipt are published and checked.** Previous Gyan distributions retain their source-offer obligation. The historical audit below describes the old installer and is retained as evidence, not as the candidate inventory.
+Source release: https://github.com/Ferrsir/sixstack-third-party-source/releases/tag/ffmpeg-9.0.2-sixstack-lgpl-1 . **Complete-source gate remains open until the Windows binary, exact runtime/toolchain sources and verification receipt are published and checked.** Previous Gyan distributions retain their source-offer obligation. The historical audit below describes the old installer and is retained as evidence, not as the candidate inventory.
 
 ---
 
