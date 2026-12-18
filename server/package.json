@@ -1,0 +1,7 @@
+{
+  "name": "sixstack-community-server",
+  "private": true,
+  "version": "0.0.0",
+  "description": "SixStack community backend (Phase A). Node built-ins only: node:http, node:sqlite, node:crypto.",
+  "engines": { "node": ">=22.13" }
+}

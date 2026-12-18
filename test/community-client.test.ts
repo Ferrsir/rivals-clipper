@@ -1,0 +1,304 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { CONSENT_COPY, communityEnabled } from '../src/shared/community';
+import type { ClipSidecar } from '../src/shared/types';
+import { pickAutoShare } from '../src/main/community/auto-share';
+import { CommunityClient, CommunityError, startLoopback } from '../src/main/community/client';
+import { registerCommunityIpc } from '../src/main/community/ipc';
+import { CommunityStore, sanitizeCommunity } from '../src/main/community/settings';
+import { TokenStore } from '../src/main/community/token-store';
+import { harness, mp4, type Harness } from './helpers/community-server';
+
+const consent = (over: Record<string, unknown> = {}) => ({ textVersion: CONSENT_COPY.version, acceptedAt: Date.now(), ownsContent: true, understandsNamesVisible: true, ...over });
+
+function sidecar(id: string, over: Partial<ClipSidecar> = {}): ClipSidecar {
+  return { version: 1, id, videoFile: '', createdAt: 1000, startTimeEpoch: 0, durationMs: 10000, trigger: 'auto', hero: 'Storm', match: {} as never, events: [], ultUsedBeforeKills: false, video: { width: 1920, height: 1080, fps: 60 }, audioTracks: [], useMic: false, score: 10, tags: [], scoreBreakdown: {}, ...over } as ClipSidecar;
+}
+
+interface Rig { h: Harness; client: CommunityClient; store: CommunityStore; tmp: string; lib: string; staging: string; clips: Map<string, ClipSidecar>; calls: { copy: number; fetch: number }; ipcHandlers: Map<string, (e: unknown, ...a: any[]) => any>; cleanup(): Promise<void>; addClip(id: string, over?: Partial<ClipSidecar>, video?: Buffer): ClipSidecar }
+
+async function rig(opts: { env?: Record<string, string>; copyOverride?: (video: string, dir: string) => Promise<string>; fetchImpl?: typeof fetch } = {}): Promise<Rig> {
+  const h = await harness(opts.env);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'community-client-'));
+  const lib = path.join(tmp, 'library'); const staging = path.join(tmp, 'staging');
+  fs.mkdirSync(lib);
+  const store = new CommunityStore(path.join(tmp, 'community.json'));
+  store.update((s) => { s.serverUrl = h.base; });
+  let token: string | undefined;
+  const clips = new Map<string, ClipSidecar>();
+  const calls = { copy: 0, fetch: 0 };
+  const realFetch = opts.fetchImpl ?? fetch;
+  const client = new CommunityClient({
+    store, tokens: { get: () => token, set: (t) => { token = t; }, clear: () => { token = undefined; } },
+    stagingDir: staging,
+    fetch: ((...a: Parameters<typeof fetch>) => { calls.fetch++; return realFetch(...a); }) as typeof fetch,
+    // The "browser": hit the provider callback with a fake code, then follow the redirect to the loopback listener.
+    openExternal: async (url) => {
+      const state = new URL(url).searchParams.get('state')!;
+      const cb = await fetch(`${h.base}/v1/auth/callback?code=${encodeURIComponent('fake:me:Meeee:m@x.io')}&state=${state}`, { redirect: 'manual' });
+      void fetch(cb.headers.get('location')!);
+    },
+    readClip: (videoFile) => { const c = [...clips.values()].find((x) => x.videoFile === videoFile); if (!c) throw new Error('That file is not a clip in your library.'); return { videoFile, sidecar: c }; },
+    makeShareCopy: async (video, dir) => {
+      calls.copy++;
+      if (opts.copyOverride) return opts.copyOverride(video, dir);
+      const out = path.join(dir, path.basename(video).replace('.mp4', '_gameonly.mp4'));
+      fs.writeFileSync(out, mp4(7)); // a re-rendered copy, deliberately different from the original
+      return out;
+    },
+  });
+  const ipcHandlers = new Map<string, (e: unknown, ...a: any[]) => any>();
+  return {
+    h, client, store, tmp, lib, staging, clips, calls, ipcHandlers,
+    addClip(id, over = {}, video = mp4(12)) { const f = path.join(lib, `${id}.mp4`); fs.writeFileSync(f, video); const c = sidecar(id, { videoFile: f, ...over }); clips.set(id, c); return c; },
+    async cleanup() { await h.close(); fs.rmSync(tmp, { recursive: true, force: true }); },
+  };
+}
+
+test('flag: off in shipped builds, on only for beta/explicit opt-in with a server URL', () => {
+  assert.equal(communityEnabled({ beta: false, serverUrl: 'http://aurora:8787' }), false);
+  assert.equal(communityEnabled({ beta: true }), false);
+  assert.equal(communityEnabled({ beta: true, serverUrl: 'ftp://x' }), false);
+  assert.equal(communityEnabled({ beta: true, serverUrl: 'http://aurora:8787' }), true);
+  assert.equal(communityEnabled({ beta: false, serverUrl: 'http://aurora:8787', env: { SIXSTACK_COMMUNITY: '1' } }), true);
+});
+
+test('end to end: sign in (loopback), publish a COPY, view page, unpublish, delete purges the server file; local file untouched', async () => {
+  const r = await rig();
+  try {
+    const clip = r.addClip('c1');
+    const before = fs.readFileSync(clip.videoFile);
+    assert.equal(r.client.signedIn(), false);
+    await assert.rejects(r.client.signIn('nope'), /not available/);
+    const { account } = await r.client.signIn('fake');
+    assert.equal(account.displayName, 'Meeee');
+    assert.equal(r.client.signedIn(), true);
+
+    const out = await r.client.publish({ videoFile: clip.videoFile, title: 'My penta', hero: 'Storm', visibility: 'public', consent: consent() });
+    const page = await fetch(out.pageUrl);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /My penta/);
+    const stored = r.h.db.prepare('SELECT storage_key k, size_bytes s FROM clips').get() as { k: string; s: number };
+    assert.deepEqual(r.h.storage.read(stored.k), mp4(7), 'the server holds the share copy, not the library original');
+    assert.notDeepEqual(r.h.storage.read(stored.k), before);
+    assert.deepEqual(fs.readFileSync(clip.videoFile), before, 'library original untouched');
+    assert.deepEqual(fs.readdirSync(r.staging), [], 'staging copy removed');
+    assert.equal(r.store.get().shared.c1.cloudId.length > 5, true);
+    await assert.rejects(r.client.publish({ videoFile: clip.videoFile, title: 'Again', visibility: 'public', consent: consent() }), /already shared/);
+
+    await r.client.unpublish('c1');
+    assert.equal((await fetch(out.pageUrl)).status, 404);
+    assert.equal(r.store.get().shared.c1.visibility, 'private');
+    await r.client.deleteShared('c1');
+    assert.equal(fs.existsSync(r.h.storage.path(stored.k)), false, 'deletion purged the stored copy');
+    assert.equal(r.store.get().shared.c1, undefined);
+    assert.deepEqual(fs.readFileSync(clip.videoFile), before, 'local file still untouched after delete');
+    await assert.rejects(r.client.unpublish('c1'), /not shared/);
+
+    const mine = await r.client.mine();
+    assert.equal(mine.clips.length, 0);
+    await r.client.signOut();
+    assert.equal(r.client.signedIn(), false);
+  } finally { await r.cleanup(); }
+});
+
+test('consent gating: nothing is copied or sent unless both boxes are ticked with the current wording', async () => {
+  const r = await rig();
+  try {
+    const clip = r.addClip('c1');
+    await r.client.signIn('fake');
+    const base = r.calls.fetch;
+    const tries: Array<Record<string, unknown>> = [{ ownsContent: false }, { understandsNamesVisible: false }, { textVersion: 'old' }, { acceptedAt: 0 }];
+    for (const t of tries) {
+      await assert.rejects(r.client.publish({ videoFile: clip.videoFile, title: 'T', visibility: 'public', consent: consent(t) as never }), (e: CommunityError) => e.code === 'consent_required');
+    }
+    await assert.rejects(r.client.publish({ videoFile: clip.videoFile, title: 'T', visibility: 'public', consent: undefined as never }));
+    await assert.rejects(r.client.publish({ videoFile: clip.videoFile, title: '  ', visibility: 'public', consent: consent() }), (e: CommunityError) => e.code === 'consent_required');
+    await assert.rejects(r.client.publish({ videoFile: clip.videoFile, title: 'T', visibility: 'private' as never, consent: consent() }));
+    assert.equal(r.calls.copy, 0, 'no share copy was even made');
+    assert.equal(r.calls.fetch, base, 'no request was sent');
+    assert.equal(fs.existsSync(r.staging), false);
+  } finally { await r.cleanup(); }
+});
+
+test('publish requires sign-in and a library clip; never uploads the original or a file outside staging', async () => {
+  const r1 = await rig();
+  try {
+    const clip = r1.addClip('c1');
+    await assert.rejects(r1.client.publish({ videoFile: clip.videoFile, title: 'T', visibility: 'public', consent: consent() }), (e: CommunityError) => e.code === 'signed_out');
+    await r1.client.signIn('fake');
+    await assert.rejects(r1.client.publish({ videoFile: '/etc/passwd', title: 'T', visibility: 'public', consent: consent() }), /not a clip in your library/);
+  } finally { await r1.cleanup(); }
+  const originals: string[] = [];
+  const r2 = await rig({ copyOverride: async (video) => { originals.push(video); return video; } });
+  try {
+    const clip = r2.addClip('c1');
+    await r2.client.signIn('fake');
+    await assert.rejects(r2.client.publish({ videoFile: clip.videoFile, title: 'T', visibility: 'public', consent: consent() }), (e: CommunityError) => e.code === 'not_a_copy');
+    assert.equal(fs.existsSync(clip.videoFile), true, 'the original is not deleted by cleanup');
+    assert.equal(r2.h.db.prepare('SELECT COUNT(*) n FROM clips').get()!.n, 0);
+  } finally { await r2.cleanup(); }
+});
+
+test('failure after the cloud clip is created leaves no cloud clip; cancel mid-upload does too', async () => {
+  const r = await rig({ env: { COMMUNITY_MAX_CLIP_SECONDS: '5' } });
+  try {
+    const clip = r.addClip('c1');
+    await r.client.signIn('fake');
+    await assert.rejects(r.client.publish({ videoFile: clip.videoFile, title: 'Too long', visibility: 'public', consent: consent() }), (e: CommunityError) => e.code === 'clip_too_long');
+    assert.equal(r.store.get().shared.c1, undefined);
+    assert.equal((r.h.db.prepare(`SELECT COUNT(*) n FROM clips WHERE upload_state!='deleted'`).get() as { n: number }).n, 0);
+    assert.deepEqual(fs.readdirSync(r.staging), []);
+  } finally { await r.cleanup(); }
+  const ctl = new AbortController();
+  let rr: Rig | undefined;
+  rr = await rig({ fetchImpl: ((url: string, init?: RequestInit) => { if (init?.method === 'PUT') { ctl.abort(); } return fetch(url, init); }) as typeof fetch });
+  try {
+    const clip = rr.addClip('c1');
+    await rr.client.signIn('fake');
+    await assert.rejects(rr.client.publish({ videoFile: clip.videoFile, title: 'T', visibility: 'public', consent: consent() }, { signal: ctl.signal }), (e: CommunityError) => e.code === 'cancelled');
+    assert.equal((rr.h.db.prepare(`SELECT COUNT(*) n FROM clips WHERE upload_state!='deleted'`).get() as { n: number }).n, 0, 'cancel mid-upload leaves no cloud clip');
+    assert.deepEqual(fs.readdirSync(rr.staging), []);
+  } finally { await rr.cleanup(); }
+});
+
+test('offline server: friendly error, clips unaffected, signed-out app unaffected', async () => {
+  const r = await rig();
+  try {
+    const clip = r.addClip('c1');
+    await r.client.signIn('fake');
+    await r.h.close();
+    await assert.rejects(r.client.mine(), (e: CommunityError) => e.code === 'offline');
+    await assert.rejects(r.client.publish({ videoFile: clip.videoFile, title: 'T', visibility: 'public', consent: consent() }), (e: CommunityError) => e.code === 'offline');
+    assert.equal(fs.existsSync(clip.videoFile), true);
+    assert.deepEqual(fs.readdirSync(r.staging), []);
+  } finally { fs.rmSync(r.tmp, { recursive: true, force: true }); }
+});
+
+test('an expired/revoked session clears the local token', async () => {
+  const r = await rig();
+  try {
+    await r.client.signIn('fake');
+    r.h.db.exec('DELETE FROM sessions');
+    await assert.rejects(r.client.mine(), (e: CommunityError) => e.status === 401);
+    assert.equal(r.client.signedIn(), false);
+  } finally { await r.cleanup(); }
+});
+
+test('delete account via the client wipes server data and local share records', async () => {
+  const r = await rig();
+  try {
+    const clip = r.addClip('c1');
+    await r.client.signIn('fake');
+    await r.client.publish({ videoFile: clip.videoFile, title: 'T', visibility: 'public', consent: consent() });
+    await r.client.deleteAccount();
+    assert.deepEqual(r.store.get().shared, {});
+    assert.equal(r.client.signedIn(), false);
+    assert.equal(fs.readdirSync(`${r.h.dir}/objects`).length, 0);
+  } finally { await r.cleanup(); }
+});
+
+test('report and block through the client', async () => {
+  const r = await rig();
+  try {
+    await r.client.signIn('fake');
+    const other = await r.h.signIn('other', 'Other');
+    const pub = await r.h.publish(other.token);
+    assert.equal((await r.client.report('clip', pub.id, 'spam', 'meh') as { ok: boolean }).ok, true);
+    await r.client.block(other.id);
+    await assert.rejects(r.client.report('clip', pub.id, 'spam'), /not found/i, 'blocked content is hidden from the blocker');
+  } finally { await r.cleanup(); }
+});
+
+test('IPC: disabled builds expose only {enabled:false}; enabled builds require consent for auto-share', async () => {
+  const r = await rig();
+  try {
+    let on = false;
+    const clip1 = r.addClip('c1');
+    const ctl = registerCommunityIpc({ ipc: { handle: (ch, fn) => r.ipcHandlers.set(ch, fn) }, client: r.client, store: r.store, enabled: () => on, allClips: () => [...r.clips.values()] });
+    const call = (ch: string, ...a: unknown[]) => Promise.resolve().then(() => r.ipcHandlers.get(ch)!({}, ...a));
+    assert.deepEqual(await call('community:state'), { enabled: false });
+    await assert.rejects(call('community:publish', { videoFile: clip1.videoFile }), /not enabled/);
+    await assert.rejects(call('community:signIn', 'fake'), /not enabled/);
+    assert.equal(await ctl.onClipsChanged(), undefined);
+    on = true;
+    const st = await call('community:state');
+    assert.equal(st.enabled, true); assert.equal(st.signedIn, false); assert.deepEqual(st.providers, ['fake']);
+    assert.equal(st.autoShare.enabled, false, 'auto-share is off by default');
+    assert.equal(st.copy.version, CONSENT_COPY.version);
+    await call('community:signIn', 'fake');
+    // Publish through IPC enforces consent in the main process, whatever the renderer sends.
+    await assert.rejects(call('community:publish', { videoFile: clip1.videoFile, title: 'T', visibility: 'public', consent: { textVersion: CONSENT_COPY.version, ownsContent: true } }), /Confirm the publishing statements/);
+    assert.equal(r.calls.copy, 0);
+    await assert.rejects(call('community:setAutoShare', { enabled: true, topX: 2, consent: consent({ understandsNamesVisible: false }) }), /Confirm the publishing statements/);
+    assert.equal(r.store.get().autoShare.enabled, false);
+    const pub = await call('community:publish', { videoFile: clip1.videoFile, title: 'Via IPC', hero: 'Storm', visibility: 'unlisted', consent: consent() });
+    assert.match(pub.pageUrl, /\/c\//);
+  } finally { await r.cleanup(); }
+});
+
+test('auto-share: picks top X by rating then score, off by default, needs consent, no resharing, honours quota', async () => {
+  const clips = [sidecar('a', { score: 50 }), sidecar('b', { score: 10, rating: 5 }), sidecar('c', { score: 90 }), sidecar('d', { score: 20, rating: 3 }), sidecar('e', { score: 80 })];
+  assert.deepEqual(pickAutoShare(clips, 3, {}).map((c) => c.id), ['b', 'd', 'c'], 'rated clips first, then score');
+  assert.deepEqual(pickAutoShare(clips, 3, { b: {} }).map((c) => c.id), ['d', 'c'], 'already shared clips inside the top X are not re-sent and do not pull in extras');
+  assert.deepEqual(pickAutoShare(clips, 0, {}), []);
+
+  const r = await rig({ env: { COMMUNITY_QUOTA_CLIPS: '2' } });
+  try {
+    for (const c of clips) r.addClip(c.id, { score: c.score, rating: c.rating });
+    const ctl = registerCommunityIpc({ ipc: { handle: (ch, fn) => r.ipcHandlers.set(ch, fn) }, client: r.client, store: r.store, enabled: () => true, allClips: () => [...r.clips.values()] });
+    const call = (ch: string, ...a: unknown[]) => Promise.resolve().then(() => r.ipcHandlers.get(ch)!({}, ...a));
+    await r.client.signIn('fake');
+    assert.deepEqual(await ctl.onClipsChanged(), undefined, 'off by default: nothing happens');
+    assert.deepEqual(await call('community:autoShareNow'), { shared: 0, skipped: [] });
+    assert.equal(r.h.db.prepare('SELECT COUNT(*) n FROM clips').get()!.n, 0);
+    assert.equal((await call('community:setAutoShare', { enabled: true, topX: 3, visibility: 'unlisted', consent: consent() })).enabled, true);
+    const res = await ctl.onClipsChanged();
+    assert.equal(res!.shared, 2, 'quota of 2 stops the third');
+    assert.equal(res!.skipped.length, 1);
+    assert.deepEqual(Object.keys(r.store.get().shared).sort(), ['b', 'd']);
+    assert.equal(Object.values(r.store.get().shared).every((s) => s.auto && s.visibility === 'unlisted'), true);
+    assert.equal((await ctl.onClipsChanged())!.shared, 0, 'nothing is shared twice');
+    await call('community:setAutoShare', { enabled: false, topX: 3 });
+    assert.equal(r.store.get().autoShare.enabled, false);
+    assert.equal(r.store.get().autoShare.consent, undefined, 'turning it off clears the stored consent');
+  } finally { await r.cleanup(); }
+});
+
+test('settings: auto-share cannot be enabled without a consent record; bad values are clamped', () => {
+  const s = sanitizeCommunity({ serverUrl: 'http://x:1/', autoShare: { enabled: true, topX: 9999, visibility: 'bogus' }, shared: { a: { cloudId: 'c', pageUrl: 'p', visibility: 'public' }, b: { cloudId: 1 } } });
+  assert.equal(s.autoShare.enabled, false);
+  assert.equal(s.autoShare.topX, 50);
+  assert.equal(s.autoShare.visibility, 'unlisted');
+  assert.equal(s.serverUrl, 'http://x:1');
+  assert.deepEqual(Object.keys(s.shared), ['a']);
+});
+
+test('token store: encrypted when the OS allows, never plain text when it does not', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tok-'));
+  try {
+    const crypto = (avail: boolean) => ({ available: () => avail, encrypt: (s: string) => Buffer.from('ENC:' + s.split('').reverse().join('')), decrypt: (b: Buffer) => b.toString().slice(4).split('').reverse().join('') });
+    const f = path.join(dir, 's.bin');
+    const a = new TokenStore(f, crypto(true)); a.set('secret-token');
+    assert.equal(fs.readFileSync(f).toString().includes('secret-token'), false);
+    assert.equal(new TokenStore(f, crypto(true)).get(), 'secret-token');
+    a.clear(); assert.equal(fs.existsSync(f), false);
+    const g = path.join(dir, 'plain.bin');
+    const b = new TokenStore(g, crypto(false)); b.set('t'); assert.equal(fs.existsSync(g), false); assert.equal(b.get(), 't');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('loopback listener only accepts /cb with a ticket and times out', async () => {
+  const l = await startLoopback(60_000);
+  assert.equal((await fetch(l.redirectUri.replace('/cb', '/other') + '?ticket=x')).status, 404);
+  assert.equal((await fetch(l.redirectUri)).status, 404);
+  assert.equal((await fetch(l.redirectUri + '?ticket=abc')).status, 200);
+  assert.equal(await l.ticket, 'abc');
+  l.close();
+  const t = await startLoopback(20);
+  await assert.rejects(t.ticket, /timed out/);
+  t.close();
+});
