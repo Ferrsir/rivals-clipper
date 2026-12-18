@@ -1,6 +1,11 @@
 name: Private beta artifact
 on:
   workflow_dispatch:
+    inputs:
+      recipient:
+        description: Owner's public age recipient (age1… or age1pq1…). Never enter a private key.
+        required: true
+        type: string
 permissions:
   contents: read
 jobs:
@@ -11,6 +16,13 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate the public recipient with pinned age
+        shell: pwsh
+        env:
+          BETA_RECIPIENT: ${{ inputs.recipient }}
+        run: ./scripts/protect-beta.ps1 -Prepare
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -32,24 +44,31 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
-          npm run dist -- --config.extraMetadata.version=0.5.2-beta.${{ github.run_number }} --config.appId=com.ferris.rivalsclipper.beta --config.productName="Rivals Clipper Beta" --config.nsis.shortcutName="SixStack Beta" --config.nsis.uninstallDisplayName="SixStack Beta" --config.win.artifactName='RivalsClipperBeta-Setup-${version}.${ext}' --config.win.signAndEditExecutable=false
+          # Keep PE resource editing enabled so the unsigned app gets the 6S icon.
+          npm run dist -- --config.extraMetadata.version=0.5.2-beta.${{ github.run_number }} --config.appId=com.ferris.rivalsclipper.beta --config.productName="Rivals Clipper Beta" --config.nsis.shortcutName="SixStack Beta" --config.nsis.uninstallDisplayName="SixStack Beta" --config.win.artifactName='RivalsClipperBeta-Setup-${version}.${ext}' --config.win.signExecutable=false
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Get-FileHash release/*.exe -Algorithm SHA256 | Format-List | Out-File release/SHA256SUMS.txt
       - run: node scripts/verify-package.cjs
         env:
           BETA_PACKAGE: '1'
       - name: Record exact packaged FFmpeg build
         run: node scripts/record-ffmpeg-build.cjs
-      - uses: actions/upload-artifact@v4
+      - name: Verify unsigned beta icons, silent install and isolated GUI relaunch
+        shell: pwsh
+        timeout-minutes: 8
+        env:
+          BETA_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: ./scripts/verify-windows-beta.ps1
+      - name: Encrypt the verified beta and supporting files for the owner
+        shell: pwsh
+        env:
+          BETA_RECIPIENT: ${{ inputs.recipient }}
+        run: ./scripts/protect-beta.ps1
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: SixStack-private-beta-${{ github.run_number }}
           path: |
-            release/RivalsClipperBeta-Setup-*.exe
-            release/SHA256SUMS.txt
-            docs/beta/*.md
-            docs/release/third-party/ffmpeg-minimal-*.txt
-            docs/release/third-party/ffmpeg-minimal-build-info.json
-            native/bin/ffmpeg-*.json
-            native/bin/ffmpeg-toolchain.txt
+            ${{ runner.temp }}/sixstack-encrypted-only/SixStack-Beta.zip.age
+            ${{ runner.temp }}/sixstack-encrypted-only/SHA256SUMS.txt
+          compression-level: 0
           retention-days: 14
           if-no-files-found: error
