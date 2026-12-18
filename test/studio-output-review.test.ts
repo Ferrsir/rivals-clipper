@@ -28,7 +28,7 @@ test('the final fade cannot obscure a kill with less than half a second of payof
   try {
     const project=createProject({styleId:'beat-cuts'}),timeline=planFor(project,null,30);
     timeline.duration=10;timeline.kills=[9.7];
-    const job=buildAssembleJob({inputs:[],timeline,style:project.style,mix:project.mix,format:FORMATS.reels,size:{width:320,height:568},fps:30,music:null,anyMic:false,preview:true,encoder:{name:'libx264'},output:path.join(dir,'out.mp4'),workDir:dir});
+    const job=buildAssembleJob({inputs:[],timeline,style:project.style,mix:project.mix,format:FORMATS.reels,size:{width:320,height:568},fps:30,music:null,anyMic:false,preview:true,encoder:{name:(process.platform === 'win32' ? 'h264_mf' : 'libx264')},output:path.join(dir,'out.mp4'),workDir:dir});
     assert.doesNotMatch(job.filter.split('[vout]')[0],/fade=t=out/);
   } finally {fs.rmSync(dir,{recursive:true,force:true});}
 });
@@ -37,7 +37,7 @@ test('render review sends actual extracted frames and cannot approve a silent mu
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'reel-review-test-'));
   try {
     const file=path.join(dir,'render.mp4');
-    execFileSync(ffmpeg,['-v','error','-y','-f','lavfi','-i','color=blue:s=320x568:r=30:d=1','-f','lavfi','-i','anullsrc=r=48000:cl=stereo','-t','1','-c:v','libx264','-c:a','aac',file]);
+    execFileSync(ffmpeg,['-v','error','-y','-f','lavfi','-i','color=blue:s=320x568:r=30:d=1','-f','lavfi','-i','anullsrc=r=48000:cl=stereo','-t','1','-c:v',(process.platform === 'win32' ? 'h264_mf' : 'libx264'),'-c:a','aac',file]);
     const project=createProject({styleId:'raw'});
     project.music={trackId:'song',file:'song.mp3',title:'Song',start:0};
     let called=false;
@@ -71,7 +71,7 @@ test('AI clip selection receives real source contact sheets and cleans temporary
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'clip-evidence-test-'));
   try {
     const file=path.join(dir,'source.mp4');
-    execFileSync(ffmpeg,['-v','error','-y','-f','lavfi','-i','testsrc2=s=320x180:r=30:d=1','-an','-c:v','libx264',file]);
+    execFileSync(ffmpeg,['-v','error','-y','-f','lavfi','-i','testsrc2=s=320x180:r=30:d=1','-an','-c:v',(process.platform === 'win32' ? 'h264_mf' : 'libx264'),file]);
     const clip:ClipSidecar={version:1,id:'verified-source',videoFile:file,durationMs:1000,createdAt:0,startTimeEpoch:0,trigger:'auto',hero:'MAGIK',match:{},events:[{type:'kill',at:300}],ultUsedBeforeKills:false,video:{width:320,height:180,fps:30},audioTracks:[],useMic:false,score:15,tags:[],scoreBreakdown:{}};
     let evidence='';
     const ideas=await aiIdeas({status:async()=>({signedIn:true,provider:'codex'}),ask:async opts=>{

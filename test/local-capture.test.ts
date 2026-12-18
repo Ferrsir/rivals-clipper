@@ -170,11 +170,11 @@ test('native GPU recording stays on GPU and never upscales a smaller monitor', (
 });
 
 test('CPU fallback fits within 1920x1080 at 60 fps even on ultrawide monitors', () => {
-  const format = planRecording({ ...DEFAULT_SETTINGS, fps: 120 }, { width: 3840, height: 1080 }, { id: 'x264', gpuFrames: false });
+  const format = planRecording({ ...DEFAULT_SETTINGS, fps: 120 }, { width: 3840, height: 1080 }, { id: 'mf', gpuFrames: false });
   assert.equal(format.width, 1920);
   assert.equal(format.height, 540);
   assert.equal(format.fps, 60);
-  const portrait = planRecording(DEFAULT_SETTINGS, { width: 2160, height: 3840 }, { id: 'x264', gpuFrames: false });
+  const portrait = planRecording(DEFAULT_SETTINGS, { width: 2160, height: 3840 }, { id: 'mf', gpuFrames: false });
   assert.ok(portrait.width <= 1920 && portrait.height <= 1080);
 });
 
@@ -187,7 +187,7 @@ test('recording preserves aspect ratio and the chosen bitrate', () => {
 
 test('the live source only matches the game executable, including when its window is absent', () => {
   assert.equal(gameWindowSource(60), "gfxcapture=window_exe='(?i)^Marvel-Win64-Shipping[.]exe$':capture_cursor=0:max_framerate=60");
-  assert.ok(recordArgs({ outputIdx: 4, fps: 60, bitrateKbps: 8000, encoder: { id: 'x264', gpuFrames: false } }).includes(gameWindowSource(60)));
+  assert.ok(recordArgs({ outputIdx: 4, fps: 60, bitrateKbps: 8000, encoder: { id: 'mf', gpuFrames: false } }).includes(gameWindowSource(60)));
 });
 
 const NVIDIA: GpuAdapter = { index: 0, vendorId: '10de', deviceId: '2c02', name: 'NVIDIA GeForce RTX 5080', vendor: 'nvidia' };
@@ -201,7 +201,7 @@ test('adapter line and video size are read from ffmpeg output', () => {
 test('monitor on the GeForce: NVENC with GPU frames first', () => {
   const c = encoderCandidates([NVIDIA, AMD]);
   assert.deepEqual(c[0], { id: 'nvenc', gpuFrames: true });
-  assert.equal(c[c.length - 1].id, 'x264');
+  assert.equal(c[c.length - 1].id, 'mf');
 });
 
 test('monitor on the motherboard (AMD iGPU): AMF on the iGPU first, NVENC by copy as a fallback', () => {
@@ -218,7 +218,7 @@ test('record command keeps 1 s keyframes, no B-frames and no audio', () => {
   assert.equal(at('-bf'), '0');
   assert.ok(args.includes('-an'));
   assert.equal(videoFilter({ outputIdx: 0, fps: 60, bitrateKbps: 1, encoder: { id: 'nvenc', gpuFrames: true } }), undefined);
-  assert.match(videoFilter({ outputIdx: 0, fps: 60, bitrateKbps: 1, encoder: { id: 'x264', gpuFrames: false }, scaleHeight: 1080, height: 1440 })!, /hwdownload.*scale=-2:1080/);
+  assert.match(videoFilter({ outputIdx: 0, fps: 60, bitrateKbps: 1, encoder: { id: 'mf', gpuFrames: false }, scaleHeight: 1080, height: 1440 })!, /hwdownload.*scale=-2:1080/);
 });
 
 test('mux puts game audio on track 1 and mic on track 2', () => {
@@ -332,4 +332,17 @@ test('later clips exclude all GOPs that belong to the preceding saved clip', () 
   const first = b.endCapture(b.beginCapture(60_000, now), now - 1500)!;
   const second = b.endCapture(b.beginCapture(60_000, now, first.endEpoch))!;
   assert.ok(second.startEpoch >= first.endEpoch);
+});
+
+
+test('software fallback uses Media Foundation without x264-only options', () => {
+  const args = recordArgs({ outputIdx: 0, fps: 60, bitrateKbps: 8000, encoder: { id: 'mf', gpuFrames: false } });
+  assert.equal(args[args.indexOf('-c:v') + 1], 'h264_mf');
+  assert.equal(args[args.indexOf('-hw_encoding') + 1], '0');
+  for (const flag of ['-crf', '-preset', '-tune']) assert.ok(!args.includes(flag));
+});
+
+
+test('old x264 recorder preferences migrate to the Windows software fallback', () => {
+  assert.equal(localOptions({ localEncoder: 'x264' as never }).localEncoder, 'mf');
 });

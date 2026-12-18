@@ -33,8 +33,7 @@
       "renderer/**/*",
       "build/icon.png",
       "package.json",
-      "!node_modules/@tesseract.js-data/eng/4.0.0/**",
-      "!node_modules/ffmpeg-static/ffmpeg.exe"
+      "!node_modules/@tesseract.js-data/eng/4.0.0/**"
     ],
     "win": {
       "target": "nsis",
@@ -71,18 +70,17 @@
         "filter": [
           "rc-audio.exe",
           "ffmpeg.exe",
-          "ffmpeg-LICENSE.txt"
+          "ffprobe.exe",
+          "ffmpeg-*.txt",
+          "ffmpeg-sources.json",
+          "ffmpeg-licenses/**",
+          "ffmpeg-runtime-sources.json"
         ]
-      },
-      {
-        "from": "docs/release/third-party/ffmpeg-9.0.2-gyan-full_build-README.txt",
-        "to": "native/ffmpeg-build-README.txt"
       }
     ]
   },
   "dependencies": {
     "@tesseract.js-data/eng": "1.0.0",
-    "ffmpeg-static": "5.3.0",
     "tesseract.js": "7.0.0"
   },
   "devDependencies": {

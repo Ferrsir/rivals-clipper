@@ -27,7 +27,7 @@ async function main() {
     const video = path.join(dir, 'blank.mp4');
     try {
       const ffmpeg = process.env.FFMPEG_PATH ?? candidates()[0] ?? 'ffmpeg';
-      execFileSync(ffmpeg, ['-hide_banner','-loglevel','error','-f','lavfi','-i','color=black:s=1280x720:r=10:d=1','-c:v','libx264',video]);
+      execFileSync(ffmpeg, ['-hide_banner','-loglevel','error','-f','lavfi','-i','color=black:s=1280x720:r=10:d=1','-c:v',process.platform === 'win32' ? 'h264_mf' : 'libx264',video]);
       const report = await runHarness({ffmpeg,video,ocr:false,labels:readLabels(path.resolve('test/fixtures/detection/blank.labels.json'))});
       console.log(formatReport(report));
       const out = arg(args, '--json');

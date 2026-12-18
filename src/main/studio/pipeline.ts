@@ -306,7 +306,7 @@ export async function renderProject(o: PipelineOpts): Promise<string[]> {
       music: project.music ? { file: project.music.file, start: tl.musicStart } : null,
       anyMic,
       preview: req.preview,
-      encoder: req.preview ? { name: 'libx264' } : o.encoder,
+      encoder: req.preview ? { name: process.platform === 'win32' ? 'h264_mf' : 'libx264' } : o.encoder,
       output: out,
       noMusicAudio,
       workDir,

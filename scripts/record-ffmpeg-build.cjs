@@ -6,19 +6,20 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const binary = path.join(root, 'release/win-unpacked/resources/native/ffmpeg.exe');
-const expected = '589e50b766d251afdf181dd664d40bd94407e200b019989fd7468c7d118a28d0';
-assert.equal(createHash('sha256').update(fs.readFileSync(binary)).digest('hex'), expected, 'Unrecognized bundled FFmpeg');
+const expected = createHash('sha256').update(fs.readFileSync(binary)).digest('hex');
 const out = path.join(root, 'docs/release/third-party');
 for (const flag of ['version', 'buildconf']) {
   const result = spawnSync(binary, [`-${flag}`], { encoding: 'utf8', windowsHide: true });
   assert.equal(result.status, 0, result.error?.message || result.stderr);
   const output = result.stdout + result.stderr;
-  assert.match(output, /9\.0\.2-full_build-www\.gyan\.dev/);
-  assert.match(output, /--enable-gpl/);
+  assert.match(output, /sixstack-lgpl-1/);
+  assert.match(output, /--disable-gpl/);
+  assert.match(output, /--disable-nonfree/);
+  assert.ok(!output.includes('--enable-gpl'));
   assert.ok(!output.includes('--enable-nonfree'), 'Nonredistributable FFmpeg configuration');
-  fs.writeFileSync(path.join(out, `ffmpeg-9.0.2-${flag}.txt`), output);
+  fs.writeFileSync(path.join(out, `ffmpeg-minimal-${flag}.txt`), output);
 }
-fs.writeFileSync(path.join(out, 'ffmpeg-9.0.2-build-info.json'), JSON.stringify({
+fs.writeFileSync(path.join(out, 'ffmpeg-minimal-build-info.json'), JSON.stringify({
   exeSha256: expected,
   commit: process.env.GITHUB_SHA || null,
   runUrl: process.env.GITHUB_SERVER_URL && `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`,

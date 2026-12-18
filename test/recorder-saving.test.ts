@@ -26,7 +26,7 @@ async function recorder(t: TestContext, bin = ffmpeg, badFolder = false) {
     exitCode: null as number | null, kill() { this.exitCode = 0; setImmediate(() => events.emit('close', 0)); return true; } });
   const rec = new LocalRecorder(msg => messages.push(msg), {
     ffmpeg: async () => bin,
-    probe: async () => ({ ok: true, width: 640, height: 360, encoder: { id: 'x264', gpuFrames: false }, adapters: [], tried: [] }),
+    probe: async () => ({ ok: true, width: 640, height: 360, encoder: { id: 'mf', gpuFrames: false }, adapters: [], tried: [] }),
     audioHelperPath: () => undefined,
     spawnVideo: () => { queueMicrotask(() => child.stdout.write(fixture)); return child as unknown as ChildProcessWithoutNullStreams; },
   });

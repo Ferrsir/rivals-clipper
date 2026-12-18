@@ -4,7 +4,10 @@ on:
 permissions:
   contents: read
 jobs:
+  ffmpeg:
+    uses: ./.github/workflows/ffmpeg.yml
   beta:
+    needs: ffmpeg
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -14,7 +17,12 @@ jobs:
           cache: npm
       - run: npm ci
       # Studio render tests run real ffmpeg/ffprobe, as in build.yml.
-      - run: choco install ffmpeg -y --no-progress
+      - uses: actions/download-artifact@v4
+        with:
+          name: minimal-ffmpeg-windows-x64
+          path: native/bin
+      - shell: pwsh
+        run: '"${{ github.workspace }}/native/bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append'
       - run: npm run typecheck
       - run: npm test
       - run: npm run build:native
@@ -39,9 +47,9 @@ jobs:
             release/RivalsClipperBeta-Setup-*.exe
             release/SHA256SUMS.txt
             docs/beta/*.md
-            docs/release/third-party/ffmpeg-9.0.2-*.txt
-            docs/release/third-party/ffmpeg-9.0.2-build-info.json
-            docs/release/third-party/ffmpeg-source-manifest.json
-            docs/release/third-party/ffmpeg-source-status.md
+            docs/release/third-party/ffmpeg-minimal-*.txt
+            docs/release/third-party/ffmpeg-minimal-build-info.json
+            native/bin/ffmpeg-*.json
+            native/bin/ffmpeg-toolchain.txt
           retention-days: 14
           if-no-files-found: error

@@ -9,3 +9,4 @@ native/bin/
 __pycache__/
 dist-server/
 community-data/
+.ffmpeg-build/
