@@ -72,11 +72,11 @@ export class FrameSource extends EventEmitter {
   }
 
   /** Nothing is written to disk, so ffmpeg can simply be ended. */
-  stop(): void {
+  stop(signal: NodeJS.Signals = 'SIGTERM'): void {
     const p = this.proc;
     if (!p) return;
     this.proc = undefined;
-    p.kill();
+    p.kill(signal);
   }
 
   get running(): boolean {

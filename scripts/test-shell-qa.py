@@ -38,7 +38,8 @@ def run():
                 page.on("pageerror", lambda e: errors.append(str(e)))
                 page.expose_function("qaInvoke", lambda ch, a: backends[which].call(ch, a))
                 root = clips_root if which == "clips" else empty_root
-                page.add_init_script(f"window.qaRoot={json.dumps(str(root))};window.qaOnboarded={str(onboarded).lower()};" + CLIPPER_INIT)
+                page.add_init_script(f"window.qaRoot={json.dumps(str(root))};window.qaOnboarded={str(onboarded).lower()};" + CLIPPER_INIT +
+                                     "window.impactBridge = {invoke: be, on: noop};")
                 page.goto(UI.as_uri())
                 return page
 
@@ -120,7 +121,20 @@ def run():
             expect(page.locator("#clipPlaybackStatus")).to_contain_text("Recorded duration")
             page.locator("#showClipFile").click()
             assert page.evaluate("qa.calls.at(-1)[0]") == "clip:show"
+            panel = page.locator(".impact")
+            expect(panel.get_by_role("checkbox")).not_to_be_checked()
+            expect(panel.get_by_text("AI commentary", exact=True)).to_have_count(0)
+            panel.get_by_role("button", name="Analyse impact").click()
+            expect(panel.locator(".impact-band")).to_have_text("Not enough evidence", timeout=15000)
+            expect(panel.locator(".impact-headline")).to_contain_text("unconfirmed KO")
+            assert "null" not in panel.inner_text()
+            shots(page, "impact-unconfirmed")
             page.keyboard.press("Escape"); expect(page.locator("#clipPlayer")).to_be_hidden()
+            cards.first.locator(".watch").click()
+            expect(panel.get_by_role("button", name="Re-analyse")).to_be_visible()
+            panel.locator(".impact-time").first.click()
+            expect(page.locator("#clipVideo")).to_have_js_property("paused", False)
+            page.keyboard.press("Escape")
 
             # ---------- settings ----------
             page.get_by_role("button", name="Settings", exact=True).click()

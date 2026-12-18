@@ -9,7 +9,7 @@
 // They were measured from gameplay footage at default HUD settings and can be tuned per player with
 // a calibration file (see docs/local-mode.md).
 
-export type RegionId = 'feed' | 'ko' | 'banner' | 'top' | 'map' | 'outcome' | 'subtitle' | 'portrait' | 'status' | 'respawn' | 'deathcard';
+export type RegionId = 'feed' | 'ko' | 'banner' | 'top' | 'map' | 'outcome' | 'subtitle' | 'portrait' | 'status' | 'respawn' | 'deathcard' | 'ult';
 export type Anchor = 'left' | 'center' | 'right';
 
 export interface RegionSpec {
