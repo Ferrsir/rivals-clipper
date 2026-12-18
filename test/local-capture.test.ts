@@ -341,3 +341,8 @@ test('software fallback uses Media Foundation without x264-only options', () => 
   assert.equal(args[args.indexOf('-hw_encoding') + 1], '0');
   for (const flag of ['-crf', '-preset', '-tune']) assert.ok(!args.includes(flag));
 });
+
+
+test('old x264 recorder preferences migrate to the Windows software fallback', () => {
+  assert.equal(localOptions({ localEncoder: 'x264' as never }).localEncoder, 'mf');
+});

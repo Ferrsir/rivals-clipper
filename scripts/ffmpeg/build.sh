@@ -29,10 +29,11 @@ import json,sys,tarfile,pathlib
 for s in json.load(open(sys.argv[1])):
  dst=pathlib.Path(sys.argv[2])/'src'/s['name']
  dst.mkdir(parents=True,exist_ok=True)
- with tarfile.open(pathlib.Path(sys.argv[2])/'sources'/s['file']) as t:
+ with tarfile.open(pathlib.Path(sys.argv[2])/'sources'/s['file'], mode='r|*') as t:
   # Strip archive's top-level directory.
-  for m in t.getmembers():
+  for m in t:
    m.name='/'.join(m.name.split('/')[1:])
+   if s['name']=='amf' and not (m.name.startswith('amf/public/include/') or m.name=='LICENSE.txt'): continue
    if m.name: t.extract(m,dst,filter='data')
 PY
 cmake_build() {
@@ -85,7 +86,9 @@ cp "$repo/scripts/ffmpeg/README.md" "$out/ffmpeg-build-README.txt"
 mkdir -p "$out/ffmpeg-licenses"
 cp "$work/src/freetype/docs/FTL.TXT" "$out/ffmpeg-licenses/FreeType.txt"
 cp "$work/src/harfbuzz/COPYING" "$out/ffmpeg-licenses/HarfBuzz.txt"
-sed -n '1,/\*\//p' "$work/src/nv-codec-headers/include/ffnvcodec/nvEncodeAPI.h" > "$out/ffmpeg-licenses/NVIDIA.txt"
+for header in "$work/src/nv-codec-headers/include/ffnvcodec/"*.h; do
+  sed -n '1,/\*\//p' "$header" > "$out/ffmpeg-licenses/$(basename "$header").txt"
+done
 cp "$work/src/amf/LICENSE.txt" "$out/ffmpeg-licenses/AMF.txt"
 cp "$work/src/libvpl/LICENSE" "$out/ffmpeg-licenses/oneVPL.txt"
 cp "$work/src/zlib/LICENSE" "$out/ffmpeg-licenses/zlib.txt"

@@ -5,6 +5,7 @@ ff = str(out / 'ffmpeg.exe')
 def run(*args):
     return subprocess.check_output([ff, '-hide_banner', *args], stderr=subprocess.STDOUT, text=True)
 conf = run('-buildconf')
+assert 'sixstack-lgpl-1' in run('-version')
 assert '--disable-gpl' in conf and '--disable-nonfree' in conf
 assert '--enable-gpl' not in conf and '--enable-nonfree' not in conf
 assert 'LGPL version 2.1' in run('-L')

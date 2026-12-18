@@ -26,12 +26,16 @@ async function main() {
 
   const unpacked = path.resolve(__dirname, '../release/win-unpacked');
   const resources = path.join(unpacked, 'resources');
-  for (const file of ['native/rc-audio.exe', 'native/ffmpeg.exe', 'native/ffprobe.exe', 'native/ffmpeg-buildconf.txt', 'native/ffmpeg-sources.json', 'native/ffmpeg-LICENSE.txt', 'native/ffmpeg-build-README.txt', 'THIRD_PARTY_NOTICES.md', 'LICENSE.txt',
+  for (const file of ['native/rc-audio.exe', 'native/ffmpeg.exe', 'native/ffprobe.exe', 'native/ffmpeg-buildconf.txt', 'native/ffmpeg-sources.json', 'native/ffmpeg-runtime-sources.json', 'native/ffmpeg-LICENSE.txt', 'native/ffmpeg-build-README.txt', 'THIRD_PARTY_NOTICES.md', 'LICENSE.txt',
     'app.asar.unpacked/node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz']) {
     assert.ok(fs.existsSync(path.join(resources, file)), `Missing packaged dependency: ${file}`);
   }
   assert.ok(fs.existsSync(path.join(unpacked, 'LICENSES.chromium.html')), 'Missing Chromium notices (LICENSES.chromium.html)');
   assert.ok(['LICENSE.electron.txt', 'LICENSE'].some(f => fs.existsSync(path.join(unpacked, f))), 'Missing Electron license');
+  for (const name of ['sources', 'runtime-sources']) {
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(resources, `native/ffmpeg-${name}.json`), 'utf8')),
+      JSON.parse(fs.readFileSync(path.join(__dirname, `ffmpeg/${name}.json`), 'utf8')), 'Packaged source manifest differs from the reviewed pins');
+  }
   const notices = fs.readFileSync(path.join(resources, 'THIRD_PARTY_NOTICES.md'), 'utf8');
   assert.ok(notices.includes('https://github.com/Ferrsir/sixstack-third-party-source/releases/tag/ffmpeg-9.0-sixstack-lgpl-1'), 'Missing FFmpeg source download URL');
   const help = spawnSync(path.join(resources, 'native/ffmpeg.exe'), ['-hide_banner', '-h', 'filter=gfxcapture'], { encoding: 'utf8', windowsHide: true });
