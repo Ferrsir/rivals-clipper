@@ -27,7 +27,7 @@ export const ADMIN_JS = String.raw`(function () {
   }
   function mb(b) { return (b / 1048576).toFixed(1) + ' MB'; }
   function when(t) { return t ? new Date(t).toISOString().replace('T', ' ').slice(0, 16) : ''; }
-  function actions() { var d = el('div', { class: 'act' }); for (var i = 0; i < arguments.length; i++) d.append(arguments[i]); return d; }
+  function actions() { var d = el('div', { class: 'act' }); for (var i = 0; i < arguments.length; i++) if (arguments[i] != null) d.append(arguments[i]); return d; }
   function link(id, text) { return el('a', { href: '/c/' + encodeURIComponent(id), text: text || id, target: '_blank', rel: 'noopener' }); }
 
   var views = {

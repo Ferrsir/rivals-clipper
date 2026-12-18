@@ -3,7 +3,7 @@ leaderboards, Clip of the Day, sharing and account deletion, at 400/900/1280 px.
 
 Runs the REAL community server (in-process, fake OAuth provider, real ffmpeg thumbnails) and the REAL desktop client + IPC
 handlers (scripts/qa-community-backend.cjs); Electron and the OAuth browser are stubbed. Needs: npm run build,
-npm run server:build, Python Playwright with Chromium, ffmpeg.
+npm run server:build, Python Playwright with Chromium, ffmpeg, ffprobe and OpenSSL.
 Run: python scripts/test-community-qa.py     Screenshots: SCREENSHOT_DIR=docs/ui/qa-2026-12/community-signin python ...
 """
 import base64
@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from urllib.parse import parse_qs, urlparse
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
@@ -91,6 +92,8 @@ def exercise(root):
             page.on("dialog", lambda d: (dialogs.append(d.message), d.dismiss()))
             page.expose_function("qaInvoke", lambda ch, a: be.call(ch, a))
             page.add_init_script(f"window.qaRoot={json.dumps(str(root))};window.qaOnboarded=true;" + CLIPPER_INIT +
+                                 "window.clipper.betaState=async()=>({beta:true,accepted:false,enabled:false});"
+                                 "window.clipper.betaConsent=async(logs,names)=>window.qa.choice=[logs,names];"
                                  "window.communityBridge={invoke:(ch,...a)=>qaInvoke(ch,a)};")
             page.set_default_timeout(10000)
             page.goto(UI.as_uri())
@@ -107,12 +110,26 @@ def exercise(root):
             def no_sideways_scroll(label):
                 for w in WIDTHS:
                     page.set_viewport_size({"width": w, "height": 900}); page.wait_for_timeout(120)
+                    assert page.evaluate("""() => {
+                        const title = document.querySelector('#pageTitle').getBoundingClientRect();
+                        const status = document.querySelector('#status').getBoundingClientRect();
+                        return title.right <= status.left || title.bottom <= status.top;
+                    }"""), f"{label} status overlaps title at {w}px"
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), f"{label} scrolls sideways at {w}px"
                 page.set_viewport_size({"width": 1280, "height": 900})
 
             def login(code=None, cancel=False):
                 be.call("qa:login", [{"cancel": True} if cancel else {"code": code}])
 
+            consent = page.get_by_role("dialog", name="Private beta consent")
+            expect(consent).to_be_visible()
+            expect(consent.get_by_text("Local kill-feed names")).to_be_visible()
+            shots("00-beta-consent")
+            consent.get_by_role("button", name="Continue without saving names").click()
+            assert page.evaluate("window.qa.choice") == [False, False]
+            page.reload()
+            consent.get_by_role("button", name="Allow local names and continue").click()
+            assert page.evaluate("window.qa.choice") == [False, True]
             view = page.locator("#tab-community")
             tab = page.locator('.tab[data-tab="community"]')
             expect(tab).to_be_visible()
@@ -319,6 +336,8 @@ def exercise(root):
             btn.click()
             expect(view.get_by_text("Signed in as")).to_contain_text("NovaStorm2", timeout=15000)  # returning user: no setup step
             assert page.get_by_role("heading", name="Create your SixStack account").count() == 0
+            expect(cards.first).to_be_visible()
+            shots("11-returning-user")
 
             print('delete account with 30-day grace, then cancel by signing in', flush=True)
             # ---------- delete account with 30-day grace, then cancel by signing in ----------
@@ -348,17 +367,33 @@ def exercise(root):
                         assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), f"{name_} scrolls sideways at {width}px"
                 w.close()
 
+            # Google can be configured independently. A separate provider account needs its own consent.
+            view.get_by_role('tab', name='Account').click()
+            be.call('qa:google', [True])
+            view.get_by_role('button', name='Sign out').click()
+            view.get_by_role('button', name='Continue with Google').click()
+            expect(view.get_by_text('You are signed in with Google', exact=False)).to_be_visible()
+            expect(page.locator('#cNewName')).to_have_value('')
+            view.get_by_role('button', name='Sign out instead').click()
+            expect(view.get_by_role('button', name='Continue with Discord')).to_be_visible()
+            be.call('qa:google', [False])
             staff = ctx.new_page()
             staff.goto(be.base + '/admin')
             expect(staff.get_by_role('link', name='Continue with Discord')).to_be_visible()
             # Perform the same synthetic OAuth round trip with a Secure, HttpOnly staff cookie.
             start = ctx.request.get(be.base + '/admin/login?provider=discord', max_redirects=0, ignore_https_errors=True)
-            from urllib.parse import parse_qs, urlparse
             state = parse_qs(urlparse(start.headers['location']).query)['state'][0]
             staff.goto(be.base + '/v1/auth/callback?code=fake:boss:Admin&state=' + state)
             staff.get_by_role('button', name='Reports').click()
             expect(staff.get_by_text('Last-second hold', exact=False).first).to_be_visible()
             expect(staff.get_by_role('button', name='Sign out')).to_be_visible()
+            expect(staff.locator('table')).not_to_contain_text('null')
+            if OUTPUT:
+                staff.screenshot(path=str(Path(OUTPUT) / "staff-reports-1280.png"))
+            staff.get_by_role('button', name='Dismiss').first.click()
+            expect(staff.get_by_text('No open reports.')).to_be_visible()
+            staff.get_by_role('button', name='Sign out').click()
+            expect(staff.get_by_role('link', name='Continue with Discord')).to_be_visible()
             staff.close()
             browser.close()
         assert not errors, errors

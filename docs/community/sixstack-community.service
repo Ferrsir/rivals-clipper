@@ -9,6 +9,7 @@ EnvironmentFile=%h/.config/sixstack-community.env
 ExecStart=/usr/bin/node dist-server/server/src/main.js
 Restart=on-failure
 NoNewPrivileges=true
+UMask=0077
 ProtectSystem=strict
 ReadWritePaths=%h/sixstack-community-data
 PrivateTmp=true

@@ -1,169 +1,134 @@
-# Running the SixStack community server on Aurora (friends beta)
+# SixStack private community on Aurora
 
-Nothing here is deployed or exposed by the repository: this describes how the owner runs it. Scope: COM-A1..A9
-(accounts and first-time account creation, publish/unpublish/delete, feed, views, reactions, comments, up-votes,
-Clip of the Day, community clip leaderboards, report/block/takedown, staff web console, thumbnails). Limited
-hosting by owner decision: only clips a user explicitly shares, plus the optional off-by-default "auto-share my
-top X clips" (default X = 5, Unlisted).
+The server binds to `127.0.0.1:8787`. The beta client and server default to
+`https://aurora-server.tail56439f.ts.net:8443`. Port 443 belongs to T3. The owner manages TLS and
+Funnel separately. Installing or testing this code does not enable Funnel.
 
-## Owner decisions applied as defaults (2026-12-17)
+**Keep `COMMUNITY_PUBLIC_DISCOVERY=0`.** With that default, invited members must finish account setup
+before browsing the feed, comments, heroes, clip details, rankings or Clip of the Day. The web root and
+archive show an invitation notice. Anonymous visitors can read the policy pages, see which providers
+are configured and open the staff login screen. Responses carry a no-index header.
 
-| Decision | Where it lives | Default |
-| --- | --- | --- |
-| Storage | `COMMUNITY_TOTAL_QUOTA_GB` / `COMMUNITY_QUOTA_MB` | **45 GB total**, **5 GB per user** (uploads past either are refused: `server_full` / `quota_exceeded`) |
-| Auto-share | desktop `DEFAULT_AUTO_SHARE` | off, top **5**, **Unlisted** |
-| Shared clip length | `COMMUNITY_MAX_CLIP_SECONDS` (+ desktop check) | **60 s** |
-| Account deletion | `COMMUNITY_DELETION_GRACE_DAYS` | clips hidden at once, **30-day grace** (signing in again cancels), then erased by the hourly sweep |
-| Approval | server | the uploader self-approves; staff can limit/remove (no pre-approval queue) |
-| Sign-in | Discord or Google only | no passwords exist anywhere in SixStack |
-| Audience | `COMMUNITY_ALLOW` | owner + friends; anyone else is told they are "not on the private beta list" |
+**Anyone with an exact share link can watch**, including people outside the beta. Both Public and Unlisted
+links show the clip, display name, title, hero, Finals and aggregate counts. Comments stay inside the app.
+Public clips appear in the members' feed. Unlisted clips stay out of lists and rankings. Unpublish or
+delete a clip to revoke shared access. No-index directives cannot stop a recipient copying a video.
+Only an explicit value of `1` enables anonymous web/API discovery of Public clips and comments.
+Leave that switch off for this beta, including after upgrades.
 
-## What it is
+## Provision accounts
 
-`server/`: one Node process, **no npm dependencies** (`node:http`, `node:sqlite`, `node:crypto`). Needs
-**Node 22.13+** (built-in SQLite). State lives in one directory (`COMMUNITY_DATA_DIR`): `community.sqlite`
-(+WAL) and `objects/*.mp4` (local-disk object storage). Clips are served only through short-lived HMAC-signed
-URLs; deleting a clip, removing it as staff, or deleting an account unlinks the file immediately.
+1. Create a Discord OAuth app and register exactly
+   `https://aurora-server.tail56439f.ts.net:8443/v1/auth/callback`. Use the client ID and secret for
+   the authorization code flow with `identify email`. No bot or password is required.
+2. Google is optional. A Web application client uses the same redirect and `openid email profile`.
+   In testing mode, add Google test users separately. Leave both Google variables blank for Discord-only
+   service. Only providers with both values appear.
+3. Use Discord Developer Mode to copy numeric user IDs. Prefer `discord:<id>` or `google:<sub>` to
+   an email. A verified provider email can also match. Provider accounts remain distinct even when
+   emails match. For example, a synthetic owner and two friends would use
 
-```
-npm ci && npm run server:build        # produces dist-server/
-node dist-server/server/src/main.js   # reads the environment below
-```
+   ```ini
+   COMMUNITY_ALLOW=discord:100000000000000001,discord:100000000000000002,friend@example.invalid
+   COMMUNITY_ADMINS=discord:100000000000000001
+   COMMUNITY_PUBLIC_DISCOVERY=0
+   ```
 
-## Environment (all secrets stay out of the repo)
+4. Put the owner on **both** lists. Empty or missing `COMMUNITY_ALLOW` denies everyone, including staff.
+   Restart the service after editing the environment. Removing an invitation also denies existing tokens.
+   To remove staff rights, edit the admin list and restart. For immediate moderation use the console's
+   Suspend action, which also hides the account's clips and revokes its sessions. Removing an invitation
+   alone does not revoke already shared links.
+5. In the beta app, open **Community** and choose the configured provider. After browser authorization,
+   return to the app. Choose a unique 3–24 character display name, optionally enter a private Rivals
+   username, confirm age 13+, accept the terms and acknowledge the privacy summary. The app does not
+   automatically publish the provider's name. Sign in again with the same provider to recover the account.
+   Signing in during the deletion grace period cancels deletion.
 
-| Variable | Meaning | Default |
-| --- | --- | --- |
-| `COMMUNITY_SIGNING_SECRET` | **Required**, 32+ chars (`openssl rand -hex 32`). Signs upload/media URLs. Rotating it invalidates live links only. | none |
-| `COMMUNITY_PUBLIC_URL` | Public origin as clients/browsers reach it. **Owner's hosting: `https://aurora-server.tail56439f.ts.net:8443`** (Tailscale Funnel). Used in OAuth redirect and signed URLs. Desktop clients refuse a non-https server URL (plain http only for localhost). | `http://127.0.0.1:PORT` |
-| `COMMUNITY_HOST` / `COMMUNITY_PORT` | Bind address / port. Keep `127.0.0.1` and let Tailscale/the tunnel front it. | `127.0.0.1` / `8787` |
-| `COMMUNITY_DATA_DIR` | SQLite + objects | `./community-data` |
-| `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | Discord OAuth app | unset (provider off) |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google OAuth client | unset (provider off) |
-| `COMMUNITY_ALLOW` | Comma list of who may sign in: `discord:<userId>`, `google:<sub>` or an email. **Set this for the friends beta.** Empty = anyone who can reach the server. | empty |
-| `COMMUNITY_ADMINS` | Same format; these accounts get the staff role (takedown/suspend/report queue). Put the owner here. | empty |
-| `COMMUNITY_MAX_CLIP_MB` / `COMMUNITY_MAX_CLIP_SECONDS` | Per-clip caps | 100 / 60 |
-| `COMMUNITY_QUOTA_MB` / `COMMUNITY_QUOTA_CLIPS` | Per-user stored bytes / clip count | 5120 / 250 |
-| `COMMUNITY_TOTAL_QUOTA_GB` | All users together | 45 |
-| `COMMUNITY_UPLOADS_PER_DAY` | Uploads one account may start per 24 h | 20 |
-| `COMMUNITY_DELETION_GRACE_DAYS` | Undo window after "Delete account" | 30 |
-| `COMMUNITY_FFMPEG` | ffmpeg binary for server thumbnails (`apt install ffmpeg`). Missing = a generated placeholder card is shown instead | `ffmpeg` on PATH |
-| `COMMUNITY_VOTE_MIN_ACCOUNT_DAYS` | Voter account age before a vote counts for Clip of the Day (weight ramps to full at 14 days) | 3 |
-| `COMMUNITY_COTD_MIN_VOTERS` / `COMMUNITY_MAX_VOTES_PER_DAY` | Distinct voters a winner needs / counted votes one account may cast per UTC day | 3 / 3 |
-| `COMMUNITY_VOTE_VELOCITY_PER_HOUR` | Votes beyond this per clip per hour stop counting | 40 |
-| `COMMUNITY_SESSION_DAYS` | Session lifetime | 30 |
-| `COMMUNITY_AUTO_LIMIT_REPORTS` | Distinct reporters that auto-limit a clip pending review | 3 |
+## Install the unprivileged service
 
-A commented template is in `docs/community/sixstack-community.env.example`. Put them in a root-only file, e.g. `~/.config/sixstack-community.env` (`chmod 600`), never in git.
+Use Node 22.13+ with built-in SQLite, npm and ffmpeg. The runtime has no third-party packages.
+Use a dedicated checkout at `~/sixstack`. Back up an existing data directory before starting this version.
+Schema 2 ends legacy sessions and clears legacy email claims. Existing members must sign in again and
+finish setup before their previous clips become visible.
 
-## Unprivileged user service (systemd --user)
-
-`~/.config/systemd/user/sixstack-community.service`:
-
-```ini
-[Unit]
-Description=SixStack community server (friends beta)
-After=network-online.target
-
-[Service]
-WorkingDirectory=%h/sixstack
-EnvironmentFile=%h/.config/sixstack-community.env
-ExecStart=/usr/bin/node dist-server/server/src/main.js
-Restart=on-failure
-NoNewPrivileges=true
-ProtectSystem=strict
-ReadWritePaths=%h/sixstack-community-data
-PrivateTmp=true
-
-[Install]
-WantedBy=default.target
+```sh
+cd "$HOME/sixstack"
+npm ci --ignore-scripts
+npm run server:build
+node -e "require('node:sqlite')"
+command -v ffmpeg
+umask 077
+mkdir -p "$HOME/.config/systemd/user" "$HOME/sixstack-community-data"
+envfile="$HOME/.config/sixstack-community.env"
+if [ ! -e "$envfile" ]; then
+  install -m 600 docs/community/sixstack-community.env.example "$envfile"
+  sed -i "s|^COMMUNITY_DATA_DIR=.*|COMMUNITY_DATA_DIR=$HOME/sixstack-community-data|" "$envfile"
+  sed -i "s|^COMMUNITY_SIGNING_SECRET=.*|COMMUNITY_SIGNING_SECRET=$(openssl rand -hex 32)|" "$envfile"
+fi
+chmod 600 "$envfile"
+unit="$HOME/.config/systemd/user/sixstack-community.service"
+sed "s|^ExecStart=/usr/bin/node |ExecStart=$(command -v node) |" docs/community/sixstack-community.service > "$unit"
+systemd-analyze --user verify "$unit"
 ```
 
-```
-systemctl --user daemon-reload && systemctl --user enable --now sixstack-community
-loginctl enable-linger "$USER"        # keep it running after logout
-```
+Edit the protected environment file locally to fill the OAuth and invitation values. Never commit the
+file or include it in screenshots. Set `COMMUNITY_FFMPEG` to an absolute path if the binary is outside
+the service PATH. If using a version manager, regenerate the unit when moving Node. The sandboxed unit
+allows writes under `~/sixstack-community-data`. Keep the directory and `ReadWritePaths` in sync.
 
-No root, no open ports on the LAN (binds loopback).
-
-## Reaching it: Tailscale Funnel on port 8443 (owner decision)
-
-Port 443 on the Aurora machine is taken by T3 (tailnet-only), so the community server uses Funnel's second
-port. **Not run by this repo; the owner (or the parent session after approval) runs it on Aurora:**
-
-```
-tailscale funnel --bg --https=8443 http://127.0.0.1:8787     # public: anyone with the URL can reach it
-tailscale funnel status                                       # confirm, and  tailscale funnel --https=8443 off  to stop
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now sixstack-community
+# On subsequent builds or invitation changes
+systemctl --user restart sixstack-community
+curl -fsS http://127.0.0.1:8787/health
+curl -fsS http://127.0.0.1:8787/v1/providers
+curl -sS -o /dev/null -w '%{http_code}\\n' http://127.0.0.1:8787/v1/feed
 ```
 
-`COMMUNITY_PUBLIC_URL=https://aurora-server.tail56439f.ts.net:8443` and the OAuth redirect URI is
-`https://aurora-server.tail56439f.ts.net:8443/v1/auth/callback`. Funnel is public, so "Public" clips and the
-read-only web pages (`/`, `/c/<id>`, `/cotd`) are world-readable; sign-in is still limited to `COMMUNITY_ALLOW`
-(owner + friends) and the desktop app only talks https to this URL. Keep the server bound to `127.0.0.1`.
+Expect schema 2, the configured providers with `publicDiscovery: false` and HTTP 401. Inspect
+`journalctl --user -u sixstack-community` for startup failures. Lingering must be enabled for the user
+if the service should survive logout. Only the owner should expose the HTTPS endpoint after these checks
+and review of the draft Terms, privacy wording and takedown process.
 
-**Client IPs.** Behind Funnel every connection arrives from loopback. The server therefore reads the address the
-proxy appended to `X-Forwarded-For` (the last entry) **only when the TCP peer is loopback**; from any other peer
-the header is ignored. Per-IP limits (600 requests/min) and anonymous page-view dedupe use that address, and
-signed-in requests are additionally limited per account (120/min), so one noisy visitor no longer shares a bucket
-with everyone. Do not expose the port on a non-loopback interface without a proxy that sets the header itself.
+The local proxy must append or replace `X-Forwarded-For` with the actual client IP. Only loopback peers
+are trusted and only the final valid position is used. Limits are 600 requests/min per IP and 120/min
+per signed-in account with additional action limits. Keep the underlying HTTP listener on loopback.
 
-Fallback for friends only: `tailscale serve --bg --https=443 http://127.0.0.1:8787` keeps it tailnet-only.
-Later (open beyond friends): a Cloudflare Tunnel or reverse proxy to the same loopback port plus an edge rate
-limit, and the pre-launch items below.
+## Operating limits
 
-The desktop app finds the server through `SIXSTACK_COMMUNITY_URL` (environment) or `community.json` in the app's
-user data folder (`{"serverUrl": "https://..."}`). The Community tab only appears in beta builds with a server
-URL (or when `SIXSTACK_COMMUNITY=1`). The URL must be `https://` (plain `http://` is accepted only for
-`localhost`/`127.0.0.1`, because it carries the 30-day login token and uploads).
+| Setting | Default and effect |
+| --- | --- |
+| `COMMUNITY_SIGNING_SECRET` | Required, at least 32 characters. Rotation invalidates signed media and upload URLs. |
+| `COMMUNITY_HOST`, `COMMUNITY_PORT` | `127.0.0.1`, `8787` |
+| `COMMUNITY_DATA_DIR` | Defaults to `./community-data`. The unit uses the absolute directory above. |
+| `COMMUNITY_TOTAL_QUOTA_GB`, `COMMUNITY_QUOTA_MB`, `COMMUNITY_QUOTA_CLIPS` | 45 GB total, 5120 MB and 250 clips per member, including pending reservations. Allow extra disk for thumbnails, SQLite and backups. |
+| `COMMUNITY_MAX_CLIP_SECONDS`, `COMMUNITY_MAX_CLIP_MB` | 60 seconds, 100 MB. The uploader approves their own post. |
+| `COMMUNITY_UPLOADS_PER_DAY` | 20 starts per rolling 24 hours |
+| `COMMUNITY_SESSION_DAYS`, `COMMUNITY_DELETION_GRACE_DAYS` | 30 days each. Shared access ends immediately on deletion. The hourly sweep purges data after the grace period. |
+| `COMMUNITY_AUTO_LIMIT_REPORTS` | 3 distinct reporters hide a clip pending review |
+| `COMMUNITY_VOTE_MIN_ACCOUNT_DAYS`, `COMMUNITY_COTD_MIN_VOTERS` | 3 days, 3 distinct voters. One vote per account per clip, 5 seconds watched, no self-votes. |
+| `COMMUNITY_MAX_VOTES_PER_DAY`, `COMMUNITY_VOTE_VELOCITY_PER_HOUR` | 3 votes per UTC day per member, 40 per clip per hour |
+| `COMMUNITY_FFMPEG` | `ffmpeg`. Missing thumbnails use an SVG fallback and retry in the hourly sweep. |
 
-## Deploy checklist (after the owner approves public access)
+The desktop beta uses the Aurora URL automatically. `SIXSTACK_COMMUNITY_URL` overrides the setting in
+`community/community.json` under Electron user data. Packaged builds require HTTPS. Development builds
+also accept loopback HTTP for API tests. Stable builds retain the existing explicit development override
+`SIXSTACK_COMMUNITY=1` with a configured server. Auto-share starts off, top five, Unlisted. Sign-out clears
+auto-share consent. Every new manual upload requires both publishing confirmations.
 
-1. On Aurora: `git clone`/pull this repo to `~/sixstack`, `npm ci && npm run server:build`, `sudo apt install ffmpeg` if missing (thumbnails).
-2. Create the Discord (and optionally Google) OAuth app with the redirect URI above; fill `~/.config/sixstack-community.env` from `docs/community/sixstack-community.env.example` (`chmod 600`), set `COMMUNITY_ALLOW` and `COMMUNITY_ADMINS`.
-3. Install `docs/community/sixstack-community.service` as a user unit, `systemctl --user enable --now sixstack-community`, `loginctl enable-linger "$USER"`.
-4. Check `curl http://127.0.0.1:8787/health` → `{"ok":true,"schema":2}`.
-5. Only then (public exposure): `tailscale funnel --bg --https=8443 http://127.0.0.1:8787`, open `/admin`, sign in, and set the desktop beta's `SIXSTACK_COMMUNITY_URL` (or `community.json`) to the https URL.
+At `/admin`, use an invited staff account to review reports, remove or limit clips, suspend and restore
+accounts, void votes, recompute a finished day, override a pick or inspect the audit log. The browser uses
+a 12-hour HttpOnly, Secure (HTTPS), SameSite=Strict session. Make consistent backups of `community.sqlite`
+and `objects/` together while stopped, or use the SQLite backup API and coordinate media changes.
+Test restoration separately before relying on backups.
 
-## What the owner must create
+## Local verification without provider credentials
 
-1. **Discord app**: <https://discord.com/developers/applications> → New Application → OAuth2. Add redirect
-   `<COMMUNITY_PUBLIC_URL>/v1/auth/callback`. Copy Client ID/Secret into the env file. Scopes used: `identify email`.
-2. **Google OAuth client** (optional): Google Cloud console → APIs & Services → Credentials → OAuth client ID
-   (type *Web application*), same redirect URI. Consent screen in *Testing* mode with your friends listed as test
-   users is enough for the beta. Scopes: `openid email profile`.
-3. Find each friend's Discord user id (Developer Mode → right-click → Copy User ID) or email and list them in
-   `COMMUNITY_ALLOW`; put yours in `COMMUNITY_ADMINS`.
-4. A data directory with enough disk (a 30 s clip is about 20 MB; quota is 1 GB per user by default) and a backup
-   of `COMMUNITY_DATA_DIR` (`sqlite3 community.sqlite ".backup ..."` plus `objects/`). The restore drill from
-   the design doc (COM-A1) is still to do.
-
-## Operating it
-
-- `GET /health` → `{ok:true, schema:N}` (point an uptime check here; schema is 2 for this release).
-- **Staff console (web): `<COMMUNITY_PUBLIC_URL>/admin`.** Sign in with the same Discord/Google account listed in
-  `COMMUNITY_ADMINS` (a normal OAuth round trip that ends in an HttpOnly, SameSite=Strict cookie; every console
-  request also sends a custom header, so other sites cannot ride the cookie). It shows: overview (accounts, clips,
-  storage used vs. the 45 GB cap, open reports, vote-velocity alerts), the report queue (dismiss / remove clip /
-  remove comment / suspend), clips (limit, approve, remove with a reason shown to the uploader, disqualify from
-  Clip of the Day, void votes), accounts (suspend/restore), Clip of the Day (set/clear the staff pick, recompute a
-  closed day after voiding votes, archive) and the audit log (`mod_actions`).
-- Staff API (same data, bearer token of an admin account): `GET /v1/admin/{overview,reports,clips,accounts,audit,cotd}`,
-  `POST /v1/admin/reports/:id/resolve`, `…/clips/:id/{remove,limit,approve,disqualify}`, `…/comments/:id/remove`,
-  `…/accounts/:id/{suspend,restore}`, `…/votes/void`, `…/cotd`, `…/cotd/:day/recompute`. Every action is in `mod_actions`.
-- Hourly sweep: abandons uploads never completed within 24 h, expires sessions, **finishes account deletions whose
-  30 days are up** (clips, comments, votes, views, consents erased; the row is kept as an anonymous tombstone),
-  freezes finished Clip-of-the-Day days, and makes thumbnails for clips that lack one.
-- Moderation model: the uploader approves their own post; reports from 3 distinct accounts auto-limit a clip
-  (hidden from feed and pages, still visible to its owner) until staff review it. Comments can be reported too.
-- Clip of the Day: one community-voted clip per UTC day, frozen by the sweep shortly after midnight (also computed
-  lazily when someone asks for a finished day) plus an optional staff pick that overrides it; community totals are
-  hidden until the day closes. Rules: no self-votes, voters must watch 5 s, account age ≥ 3 days (weight ramps to
-  full at 14 days), one vote per clip, 3 counted votes per voter per UTC day, ≥ 3 distinct voters, per-clip hourly
-  velocity cap, staff can void votes and disqualify a clip, then recompute.
-- Backups: `sqlite3 community.sqlite ".backup …"` plus `objects/` (videos `*.mp4`, thumbnails `*.jpg`).
-
-## Before anything leaves the friends circle
-
-Terms/Privacy text and the consent wording reviewed (design §9, §13), a takedown contact, backups tested, TLS +
-edge rate limits, and a decision on retention and who pays. None of this server is hardened for anonymous public
-traffic yet.
+Run `npm test` for invitation, verification, moderation, ranking, consent, storage and anonymous-access
+tests. For the full desktop flow, install Python Playwright with Chromium, OpenSSL, ffmpeg and ffprobe.
+Run `npm run build && npm run server:build`, then `python3 scripts/test-community-qa.py`.
+The harness uses temporary SQLite and media, a local TLS proxy and synthetic OAuth responses.
+See [QA evidence](../ui/qa-2026-12/community-signin/README.md). This covers local operation only.
+Real provider configuration, Windows browser handoff and the deployed proxy need an owner smoke test.

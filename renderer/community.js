@@ -46,7 +46,11 @@
   const status = el('p', { class: 'community-status', role: 'status', 'aria-live': 'polite' });
   const alertBox = el('div', { class: 'community-alert hidden', role: 'alert' });
   const say = (m) => { status.textContent = m || ''; };
-  const fail = (m) => { alertBox.textContent = m || ''; alertBox.classList.toggle('hidden', !m); };
+  const fail = (m) => {
+    alertBox.textContent = m || '';
+    alertBox.classList.toggle('hidden', !m);
+    if (m) alertBox.scrollIntoView({ block: 'nearest' });
+  };
   const call = async (ch, ...a) => {
     try { fail(''); return await bridge.invoke(ch, ...a); }
     catch (e) {
@@ -64,11 +68,12 @@
   function betaBadge() {
     const e = state.entitlements;
     if (!e || !e.beta) return null;
-    const list = e.features.filter((f) => f.tier === 'pro-candidate');
+    const list = e.proCandidatesUnlocked;
     return el('details', { class: 'community-beta' },
       el('summary', { text: 'Private beta · all Pro features unlocked' }),
       el('p', { class: 'community-note', text: 'All available Pro tools are free during this beta. AI editing requires your own provider account.' }),
-      el('ul', { class: 'community-feature-list' }, list.map((f) => el('li', {}, el('strong', { text: f.label }), el('span', { class: 'community-note', text: ` ${f.exists ? 'Unlocked' : 'Not built yet'} · ${f.description}` })))));
+      el('ul', { class: 'community-feature-list' }, list.map((f) => el('li', {}, el('strong', { text: f.label }), el('span', { class: 'community-note', text: ` · ${f.description}` })))),
+      el('p', { class: 'community-note', text: 'Not built yet · Batch creation, usage tiers and advanced creator analytics.' }));
   }
 
   const focusHeading = () => { const h = view.querySelector('h2'); if (h) { h.tabIndex = -1; h.focus(); } };
@@ -97,7 +102,7 @@
       box.append(el('p', { class: 'community-note', text: 'Sign-in is unavailable. The beta owner needs to configure Discord or Google.' }), el('button', { type: 'button', text: 'Retry', onclick: () => refresh() }));
     } else {
       box.append(el('div', { class: 'community-signin' },
-        providers.map((p) => el('button', { type: 'button', class: 'community-primary community-provider', 'data-provider': p, text: `Continue with ${providerLabel(p)}`, onclick: (ev) => signIn(p, ev.currentTarget) }))));
+        providers.map((p) => el('button', { type: 'button', class: 'community-primary community-provider', 'data-provider': p, text: `Continue with ${providerLabel(p)}`, onclick: () => signIn(p) }))));
     }
     box.append(
       el('p', { class: 'community-note' }, 'We never see or store your password. Your provider sends an account ID and may send a verified email. Both stay private.'),
@@ -108,7 +113,7 @@
     return box;
   }
 
-  async function signIn(provider, btn) {
+  async function signIn(provider) {
     flash = ''; say(`Finish signing in with ${providerLabel(provider)} in your browser, then come back here.`);
     for (const b of view.querySelectorAll('.community-provider')) b.disabled = true;
     const r = await call('community:signIn', provider);
@@ -116,7 +121,7 @@
     if (r && r.restored) flash = 'Welcome back. Your scheduled account deletion was cancelled.';
     await refresh();
     if (!r) for (const b of view.querySelectorAll('.community-provider')) b.disabled = false;
-    if (!r && btn) btn.focus();
+    if (!r) view.querySelector('.community-provider')?.focus({ preventScroll: true });
   }
 
   // ---------- first-time account creation ----------
@@ -512,6 +517,7 @@
   }
 
   async function refresh() {
+    if (!state) view.replaceChildren(alertBox, status, el('p', { text: 'Connecting to Community…' }));
     try { state = await bridge.invoke('community:state'); } catch (e) { fail(clean(e)); return; }
     view.replaceChildren(alertBox, status);
     panelHost = undefined;

@@ -74,3 +74,8 @@
 .community-view .community-feature-list li + li { margin-top: 8px; }
 .community-view .community-clipbody { max-width: 100%; }
 .community-view .community-card > label:not(.check) { display: block; margin: 8px 0; }
+@media (max-width: 520px) {
+  body[data-tab="community"] .page-title { flex-basis: 100%; }
+  body[data-tab="community"] .topbar { gap: 4px; }
+  body[data-tab="community"] #pageSub { display: none; }
+}

@@ -1,6 +1,7 @@
 /** Electron wiring for the community client. Kept out of main.ts so the rest of the app stays untouched. */
 import { app, ipcMain, safeStorage, shell } from 'electron';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import type { ClipSidecar } from '../../shared/types';
 import { communityEnabled } from '../../shared/community';
 import { sidecarPath } from '../clip-store';
@@ -8,7 +9,7 @@ import { exportClip } from '../ffmpeg';
 import fs from 'node:fs';
 import { CommunityClient } from './client';
 import { registerCommunityIpc } from './ipc';
-import { CommunityStore } from './settings';
+import { CommunityStore, resolveServerUrl } from './settings';
 import { TokenStore } from './token-store';
 
 export function setupCommunity(o: {
@@ -20,7 +21,10 @@ export function setupCommunity(o: {
 }) {
   const dir = path.join(app.getPath('userData'), 'community');
   const store = new CommunityStore(path.join(dir, 'community.json'));
-  const tokens = new TokenStore(path.join(dir, 'session.bin'), {
+  // A server override must never inherit the bearer credential for another origin.
+  const origin = resolveServerUrl(store.get(), process.env, o.beta, app.isPackaged);
+  const key = createHash('sha256').update(origin ?? '').digest('hex').slice(0, 24);
+  const tokens = new TokenStore(path.join(dir, `session-${key}.bin`), {
     available: () => safeStorage.isEncryptionAvailable(),
     encrypt: (t) => safeStorage.encryptString(t),
     decrypt: (b) => safeStorage.decryptString(b),

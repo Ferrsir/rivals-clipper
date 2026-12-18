@@ -118,10 +118,11 @@ export function registerAdmin(c0: AppCtx, o: { providers: string[]; social: Soci
   });
   add('POST', '/v1/admin/accounts/:id/suspend', 'admin', async (c) => {
     const b = await readJson(c.req); exact(b, ['reason'], ['reason']);
+    const reason = str(b.reason, 'reason', 300, 1);
     const r = q.run(`UPDATE accounts SET status='suspended' WHERE id=? AND status='active' AND role!='staff'`, c.params[0]);
     if (!r.changes) throw new ApiError(404, 'not_found', 'No active account with that id.');
     q.run('DELETE FROM sessions WHERE account_id=?', c.params[0]);
-    audit(c.account!.id, 'account', c.params[0], 'suspend', str(b.reason, 'reason', 300, 1));
+    audit(c.account!.id, 'account', c.params[0], 'suspend', reason);
     return { ok: true };
   });
   add('POST', '/v1/admin/accounts/:id/restore', 'admin', (c) => {

@@ -27,12 +27,14 @@ candidate" only means the [product brief](master-product-brief.md) lists the fea
 
 ## What "on by default" means for the two beta settings
 
-- **Community**: enabled by the beta flag, but still opt-in end to end: it needs a server URL (`SIXSTACK_COMMUNITY_URL`
-  or `community.json`, https only), a Discord/Google sign-in, the first-time account step (display name, 13+,
-  Terms and Privacy), and the two publishing checkboxes for every clip (or auto-share, off by default).
-- **Kill-feed OCR evidence** (`localScreenEvidence`): defaults to `true` for a fresh beta install
-  (`betaDefaultSettings()`, applied only when no settings file exists yet), and, like all beta capture, does not
-  start until the beta consent screen is accepted. Existing beta installs keep whatever they chose; stable stays `false`.
+- The Community tab appears automatically in beta builds. Opening it contacts the default Aurora HTTPS
+  origin for available providers. A server override can be set with `SIXSTACK_COMMUNITY_URL` or
+  `community/community.json`. Invited members choose their own display name, confirm 13+, accept the Terms
+  and acknowledge Privacy. Publishing requires separate rights and visibility confirmations.
+- Fresh beta settings enable `localScreenEvidence` as a proposed choice. A separate consent record gates
+  the detector. Only **Allow local names and continue** permits saving visible kill-feed names locally.
+  **Continue without saving names** disables it. Legacy consent to diagnostics alone never authorizes name
+  storage. The choice can be changed under Settings → Privacy & feedback. Stable defaults remain unchanged.
 
 ## Community feature list (Phase A part 2)
 

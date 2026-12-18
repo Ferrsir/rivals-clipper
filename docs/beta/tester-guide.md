@@ -4,7 +4,9 @@ For the owner and 2–3 invited testers only. Get the owner-shared beta installe
 
 Install SixStack Beta in its own directory, never the stable installation directory. Beta has its own app identity, profile and default video library. Do not point it at your stable library. Back up any footage first. Never run stable and beta simultaneously (capture/hotkeys conflict).
 
-On first launch read the consent dialog. Error logging defaults off. No analytics or feedback uploads occur. Review Settings, library path, game audio and microphone before playing. New beta libraries start with microphone recording off; enable it only if wanted. Optional AI/provider and publishing features contact external services only through their existing controls; these are outside the beta test.
+On first launch read the consent dialog. Error logging defaults off. No analytics or feedback uploads occur. Review Settings, library path, game audio and microphone before playing. New beta libraries start with microphone recording off; enable it only if wanted. Choose whether SixStack may save visible kill-feed names locally. You can decline and keep recording. To change this later, use Settings → Privacy & feedback.
+
+Community is optional. Once the owner enables the server and invites your account, open Community and use Discord or another listed provider. Set a display name, confirm your age and review the terms and privacy summary. Your recording library stays local. Anyone with a shared link can watch and see your display name, even for Unlisted clips. Review video, names and audio before sharing. Auto-share starts off. Unpublish a clip to revoke the link. Deleting your account hides its clips immediately and gives you 30 days to undo deletion by signing in again.
 
 Test manual replay, Practice Range exclusion, own kills/assists/death and spectating behavior, game start/exit/alt-tab, game-only sound with Discord/music playing, mic settings, Library playback/favorites/editing and a local Studio import/trim/export. Report expected versus actual behavior, steps, frequency, and approximate time. Follow docs/release/acceptance.md for hardware evidence; synthetic tests do not establish gameplay accuracy.
 
@@ -12,7 +14,7 @@ Settings → Send feedback / Report bug accepts text, an optional PNG you choose
 
 Updates are manual: close beta and install the next owner-shared **beta** artifact in the same beta directory. Beta never checks/downloads stable releases. To uninstall, use Windows Installed apps; media/profile files remain for manual backup or deletion. Beta profile: `%APPDATA%/RivalsClipperBeta`; default media: your Videos/RivalsClipperBeta folder.
 
-Known issues: unsigned installer warnings; native hard crashes may leave no error record; redaction is best effort; assists/HDR/unusual HUD layouts and hardware audio/performance remain unverified. No central accounts/community service exists. Detection is heuristic; do not rely on it for every kill. See docs/local-mode.md for capture limitations. Do not redistribute beyond invited testers or post gameplay without permission.
+Known issues: unsigned installer warnings; native hard crashes may leave no error record; redaction is best effort; assists/HDR/unusual HUD layouts and hardware audio/performance remain unverified. Detection is heuristic; do not rely on it for every kill. See docs/local-mode.md for capture limitations. Do not redistribute beyond invited testers or post gameplay without permission.
 
 ## Minimal LGPL FFmpeg candidate
 
