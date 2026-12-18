@@ -1,0 +1,523 @@
+[
+  {
+    "name": "FFmpeg",
+    "version": "9.0.2 (946fcce07b)",
+    "repo": "FFmpeg/FFmpeg",
+    "ref": "946fcce07b"
+  },
+  {
+    "name": "AMF",
+    "version": "v1.5.2-2-gc35f613",
+    "repo": "GPUOpen-LibrariesAndSDKs/AMF",
+    "ref": "c35f613"
+  },
+  {
+    "name": "aom",
+    "version": "v3.15.0-25-g023743a7d7",
+    "url": "https://aomedia.googlesource.com/aom/+archive/023743a7d7.tar.gz",
+    "ref": "023743a7d7"
+  },
+  {
+    "name": "aribb24",
+    "version": "v1.0.3-5-g5e9be27",
+    "repo": "nkoriyama/aribb24",
+    "ref": "5e9be27"
+  },
+  {
+    "name": "aribcaption",
+    "version": "1.1.2",
+    "repo": "xqq/libaribcaption",
+    "ref": "v1.1.2"
+  },
+  {
+    "name": "AviSynthPlus",
+    "version": "v3.7.5-383-g5c82777b",
+    "repo": "AviSynth/AviSynthPlus",
+    "ref": "5c82777b"
+  },
+  {
+    "name": "bs2b",
+    "version": "3.1.0",
+    "url": "https://downloads.sourceforge.net/project/bs2b/libbs2b/3.1.0/libbs2b-3.1.0.tar.bz2"
+  },
+  {
+    "name": "cairo",
+    "version": "1.18.5",
+    "url": "https://gitlab.freedesktop.org/cairo/cairo/-/archive/1.18.5/cairo-1.18.5.tar.gz"
+  },
+  {
+    "name": "chromaprint",
+    "version": "1.6.1",
+    "repo": "acoustid/chromaprint",
+    "ref": "v1.6.1"
+  },
+  {
+    "name": "codec2",
+    "version": "1.2.0-108-g310777b1",
+    "repo": "drowe67/codec2",
+    "ref": "310777b1"
+  },
+  {
+    "name": "dav1d",
+    "version": "1.5.4-4-ga34e0685",
+    "url": "https://code.videolan.org/videolan/dav1d/-/archive/a34e0685/dav1d-a34e0685.tar.gz",
+    "ref": "a34e0685"
+  },
+  {
+    "name": "davs2",
+    "version": "1.7-1-gb41cf11",
+    "repo": "pkuvcl/davs2",
+    "ref": "b41cf11"
+  },
+  {
+    "name": "dvdnav",
+    "version": "7.0.0-18-g8147ccd",
+    "url": "https://code.videolan.org/videolan/libdvdnav/-/archive/8147ccd/libdvdnav-8147ccd.tar.gz",
+    "ref": "8147ccd"
+  },
+  {
+    "name": "dvdread",
+    "version": "7.1.1-125-g0f30df5",
+    "url": "https://code.videolan.org/videolan/libdvdread/-/archive/0f30df5/libdvdread-0f30df5.tar.gz",
+    "ref": "0f30df5"
+  },
+  {
+    "name": "ffnvcodec",
+    "version": "n13.1.15.0-1-geddcea9",
+    "repo": "FFmpeg/nv-codec-headers",
+    "ref": "eddcea9"
+  },
+  {
+    "name": "flite",
+    "version": "v2.2-55-g6c9f20d",
+    "repo": "festvox/flite",
+    "ref": "6c9f20d"
+  },
+  {
+    "name": "freetype",
+    "version": "VER-2-14-3",
+    "repo": "freetype/freetype",
+    "ref": "VER-2-14-3"
+  },
+  {
+    "name": "frei0r",
+    "version": "v3.5.0-4-g5585a36",
+    "repo": "dyne/frei0r",
+    "ref": "5585a36"
+  },
+  {
+    "name": "fribidi",
+    "version": "v1.0.16-19-gc928e4c",
+    "repo": "fribidi/fribidi",
+    "ref": "c928e4c"
+  },
+  {
+    "name": "gsm",
+    "version": "1.0.24",
+    "url": "https://www.quut.com/gsm/gsm-1.0.24.tar.gz"
+  },
+  {
+    "name": "harfbuzz",
+    "version": "14.4.0-108-g64e2b532",
+    "repo": "harfbuzz/harfbuzz",
+    "ref": "64e2b532"
+  },
+  {
+    "name": "ladspa-sdk",
+    "version": "1.17",
+    "url": "https://www.ladspa.org/download/ladspa_sdk_1.17.tgz"
+  },
+  {
+    "name": "lame",
+    "version": "3.100",
+    "url": "https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz"
+  },
+  {
+    "name": "lc3",
+    "version": "1.1.3",
+    "repo": "google/liblc3",
+    "ref": "v1.1.3"
+  },
+  {
+    "name": "lcms2",
+    "version": "2.16",
+    "repo": "mm2/Little-CMS",
+    "ref": "lcms2.16"
+  },
+  {
+    "name": "lensfun",
+    "version": "v0.3.95-2012-g12f5976c",
+    "repo": "lensfun/lensfun",
+    "ref": "12f5976c"
+  },
+  {
+    "name": "libass",
+    "version": "0.17.5-8-gb2fe9d8",
+    "repo": "libass/libass",
+    "ref": "b2fe9d8"
+  },
+  {
+    "name": "libbluray",
+    "version": "1.5.1",
+    "url": "https://code.videolan.org/videolan/libbluray/-/archive/1.5.1/libbluray-1.5.1.tar.gz"
+  },
+  {
+    "name": "libcaca",
+    "version": "0.99.",
+    "gap": "Truncated version in packager README; exact revision unknown."
+  },
+  {
+    "name": "libcdio-paranoia",
+    "version": "10.2",
+    "gap": "README says 10.2, but upstream archives encode a second libcdio version; exact pairing unknown."
+  },
+  {
+    "name": "libgme",
+    "version": "0.6.6",
+    "repo": "libgme/game-music-emu",
+    "ref": "0.6.6"
+  },
+  {
+    "name": "libilbc",
+    "version": "v3.0.4-346-g6adb26d4a4",
+    "repo": "TimothyGu/libilbc",
+    "ref": "6adb26d4a4"
+  },
+  {
+    "name": "libjxl",
+    "version": "v0.12-snapshot-14-g0754c260",
+    "repo": "libjxl/libjxl",
+    "ref": "0754c260"
+  },
+  {
+    "name": "libmodplug",
+    "version": "0.8.9.0",
+    "url": "https://downloads.sourceforge.net/project/modplug-xmms/libmodplug/0.8.9.0/libmodplug-0.8.9.0.tar.gz"
+  },
+  {
+    "name": "libopencore-amrnb",
+    "version": "0.1.6",
+    "url": "https://downloads.sourceforge.net/project/opencore-amr/opencore-amr/opencore-amr-0.1.6.tar.gz"
+  },
+  {
+    "name": "libopencore-amrwb",
+    "version": "0.1.6",
+    "url": "https://downloads.sourceforge.net/project/opencore-amr/opencore-amr/opencore-amr-0.1.6.tar.gz"
+  },
+  {
+    "name": "libplacebo",
+    "version": "v7.360.0-124-g3330a51",
+    "repo": "haasn/libplacebo",
+    "ref": "3330a51"
+  },
+  {
+    "name": "libsoxr",
+    "version": "0.1.3",
+    "repo": "chirlu/soxr",
+    "ref": "0.1.3"
+  },
+  {
+    "name": "libssh",
+    "version": "0.12.2",
+    "url": "https://www.libssh.org/files/0.12/libssh-0.12.2.tar.xz"
+  },
+  {
+    "name": "libtheora",
+    "version": "v1.2.0",
+    "repo": "xiph/theora",
+    "ref": "v1.2.0"
+  },
+  {
+    "name": "libwebp",
+    "version": "v1.6.0-249-g1f34635",
+    "repo": "webmproject/libwebp",
+    "ref": "1f34635"
+  },
+  {
+    "name": "openal-soft",
+    "version": "1.25.2-48-g7532541",
+    "repo": "kcat/openal-soft",
+    "ref": "7532541"
+  },
+  {
+    "name": "openapv",
+    "version": "v0.3.0.0-9-ga5312e4",
+    "repo": "AcademySoftwareFoundation/openapv",
+    "ref": "a5312e4"
+  },
+  {
+    "name": "OpenCL-Headers",
+    "version": "",
+    "gap": "Exact source origin/revision not established; no substitute selected."
+  },
+  {
+    "name": "openjpeg2",
+    "version": "2.5.4",
+    "repo": "uclouvain/openjpeg",
+    "ref": "v2.5.4"
+  },
+  {
+    "name": "openmpt",
+    "version": "libopenmpt-0.6.30-3-g6c0a06bc",
+    "repo": "OpenMPT/openmpt",
+    "ref": "6c0a06bc"
+  },
+  {
+    "name": "opus",
+    "version": "v1.6.1-68-g503d81b1",
+    "repo": "xiph/opus",
+    "ref": "503d81b1"
+  },
+  {
+    "name": "qrencode",
+    "version": "4.1.1",
+    "repo": "fukuchi/libqrencode",
+    "ref": "v4.1.1"
+  },
+  {
+    "name": "quirc",
+    "version": "1.2",
+    "repo": "dlbeer/quirc",
+    "ref": "v1.2"
+  },
+  {
+    "name": "rav1e",
+    "version": "p20250624-8-g31435de",
+    "repo": "xiph/rav1e",
+    "ref": "31435de"
+  },
+  {
+    "name": "rist",
+    "version": "0.2.20",
+    "url": "https://code.videolan.org/rist/librist/-/archive/v0.2.20/librist-v0.2.20.tar.gz"
+  },
+  {
+    "name": "rubberband",
+    "version": "v4.0.0",
+    "repo": "breakfastquay/rubberband",
+    "ref": "v4.0.0"
+  },
+  {
+    "name": "SDL",
+    "version": "release-2.32.0-234-gb90ac9502",
+    "repo": "libsdl-org/SDL",
+    "ref": "b90ac9502"
+  },
+  {
+    "name": "shine",
+    "version": "3.1.1",
+    "repo": "toots/shine",
+    "ref": "v3.1.1"
+  },
+  {
+    "name": "snappy",
+    "version": "1.2.2",
+    "repo": "google/snappy",
+    "ref": "1.2.2"
+  },
+  {
+    "name": "speex",
+    "version": "Speex-1.2.1-51-g0589522",
+    "repo": "xiph/speex",
+    "ref": "0589522"
+  },
+  {
+    "name": "srt",
+    "version": "v1.5.7-7-gcae8f62",
+    "repo": "Haivision/srt",
+    "ref": "cae8f62"
+  },
+  {
+    "name": "SVT-AV1",
+    "version": "v4.2.0-cqp-extended-52-g0c1c4deca",
+    "gap": "Exact source origin/revision not established; no substitute selected."
+  },
+  {
+    "name": "SVT-JPEG-XS",
+    "version": "v0.9.0-96-g43cc4b4",
+    "repo": "OpenVisualCloud/SVT-JPEG-XS",
+    "ref": "43cc4b4"
+  },
+  {
+    "name": "twolame",
+    "version": "0.4.0",
+    "url": "https://downloads.sourceforge.net/project/twolame/twolame/0.4.0/twolame-0.4.0.tar.gz"
+  },
+  {
+    "name": "uavs3d",
+    "version": "1.2",
+    "repo": "uavs3/uavs3d",
+    "ref": "1.2"
+  },
+  {
+    "name": "VAAPI",
+    "version": "2.25.0.",
+    "gap": "Truncated version in packager README; exact revision unknown."
+  },
+  {
+    "name": "vidstab",
+    "version": "v1.1.2-214-ge2445c4",
+    "repo": "georgmartius/vid.stab",
+    "ref": "e2445c4"
+  },
+  {
+    "name": "vmaf",
+    "version": "v3.2.0-13-gf85a8536",
+    "repo": "Netflix/vmaf",
+    "ref": "f85a8536"
+  },
+  {
+    "name": "vo-amrwbenc",
+    "version": "0.1.3",
+    "url": "https://downloads.sourceforge.net/project/opencore-amr/vo-amrwbenc/vo-amrwbenc-0.1.3.tar.gz"
+  },
+  {
+    "name": "vorbis",
+    "version": "v1.3.7-37-g1b75110b",
+    "repo": "xiph/vorbis",
+    "ref": "1b75110b"
+  },
+  {
+    "name": "VPL",
+    "version": "2.17",
+    "repo": "intel/libvpl",
+    "ref": "v2.17.0"
+  },
+  {
+    "name": "vpx",
+    "version": "v1.17.0-57-gd2413e2ca",
+    "repo": "webmproject/libvpx",
+    "ref": "d2413e2ca"
+  },
+  {
+    "name": "vulkan-loader",
+    "version": "v1.4.362-11-gbde79ad2",
+    "repo": "KhronosGroup/Vulkan-Loader",
+    "ref": "bde79ad2"
+  },
+  {
+    "name": "vvenc",
+    "version": "v1.14.0-177-g8370641",
+    "repo": "fraunhoferhhi/vvenc",
+    "ref": "8370641"
+  },
+  {
+    "name": "whisper.cpp",
+    "version": "1.9.4",
+    "repo": "ggml-org/whisper.cpp",
+    "ref": "v1.9.4"
+  },
+  {
+    "name": "x264",
+    "version": "v0.165.3223",
+    "gap": "Exact source origin/revision not established; no substitute selected."
+  },
+  {
+    "name": "x265",
+    "version": "4.3-45-g116b875",
+    "ref": "116b875",
+    "repo": "videolan/x265"
+  },
+  {
+    "name": "xavs2",
+    "version": "1.4",
+    "repo": "pkuvcl/xavs2",
+    "ref": "1.4"
+  },
+  {
+    "name": "xevd",
+    "version": "0.7.0",
+    "repo": "mpeg5/xevd",
+    "ref": "v0.7.0"
+  },
+  {
+    "name": "xeve",
+    "version": "0.7.0",
+    "repo": "mpeg5/xeve",
+    "ref": "v0.7.0"
+  },
+  {
+    "name": "xvid",
+    "version": "v1.3.7",
+    "url": "https://downloads.xvid.com/downloads/xvidcore-1.3.7.tar.gz"
+  },
+  {
+    "name": "zeromq",
+    "version": "4.3.5",
+    "repo": "zeromq/libzmq",
+    "ref": "v4.3.5"
+  },
+  {
+    "name": "zimg",
+    "version": "release-3.0.6-253-g67e0603",
+    "repo": "sekrit-twc/zimg",
+    "ref": "67e0603"
+  },
+  {
+    "name": "zvbi",
+    "version": "v0.2.45",
+    "repo": "zapping-vbi/zvbi",
+    "ref": "v0.2.45"
+  },
+  {
+    "name": "packager-build-scripts-reference",
+    "version": "reference only; NOT exact build recipe",
+    "repo": "GyanD/media-autobuild_suite",
+    "ref": "05070f3f3151140a5c644ccd175c824cbf3513c9"
+  },
+  {
+    "name": "bzlib",
+    "version": "",
+    "gap": "Enabled in packager README but exact version/source revision is absent."
+  },
+  {
+    "name": "gmp",
+    "version": "",
+    "gap": "Enabled in packager README but exact version/source revision is absent."
+  },
+  {
+    "name": "gnutls",
+    "version": "",
+    "gap": "Enabled in packager README but exact version/source revision is absent."
+  },
+  {
+    "name": "iconv",
+    "version": "",
+    "gap": "Enabled in packager README but exact version/source revision is absent."
+  },
+  {
+    "name": "libmysofa",
+    "version": "",
+    "gap": "Enabled in packager README but exact version/source revision is absent."
+  },
+  {
+    "name": "libxml2",
+    "version": "",
+    "gap": "Enabled in packager README but exact version/source revision is absent."
+  },
+  {
+    "name": "lzma",
+    "version": "",
+    "gap": "Enabled in packager README but exact version/source revision is absent."
+  },
+  {
+    "name": "libfontconfig",
+    "version": "",
+    "gap": "Enabled in packager README but exact version/source revision is absent."
+  },
+  {
+    "name": "zlib",
+    "version": "",
+    "gap": "Enabled in packager README but exact version/source revision is absent."
+  },
+  {
+    "name": "libcdio",
+    "version": "",
+    "gap": "Enabled in packager README but exact version/source revision is absent."
+  },
+  {
+    "name": "libmfx",
+    "version": "",
+    "gap": "Enabled in packager README but exact version/source revision is absent."
+  }
+]
