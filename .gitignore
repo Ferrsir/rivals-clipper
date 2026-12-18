@@ -8,3 +8,5 @@ native/bin/
 __pycache__/
 dist-server/
 community-data/
+# Local-only evaluation against a private clip library (never commit clips, frames or names)
+/local-eval/

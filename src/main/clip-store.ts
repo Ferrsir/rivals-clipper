@@ -5,6 +5,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { ClipSidecar } from '../shared/types';
 import { scoreClip } from './scoring';
+import { cleanClipData, migrateSidecar } from './clip-clean';
 import { writeFileAtomic } from './settings';
 
 export function sidecarPath(videoFile: string): string {
@@ -18,7 +19,8 @@ export function clipFileName(now: Date, kills: number, hero?: string): string {
   return `${stamp}-${String(now.getMilliseconds()).padStart(3, '0')}-${randomUUID().slice(0, 8)}_${kills}k_${safeHero}`;
 }
 
-export function writeSidecar(clip: Omit<ClipSidecar, 'score' | 'tags' | 'scoreBreakdown'>): ClipSidecar {
+export function writeSidecar(raw: Omit<ClipSidecar, 'score' | 'tags' | 'scoreBreakdown'>): ClipSidecar {
+  const clip = cleanClipData(raw, true);
   const { score, tags, breakdown } = scoreClip(clip);
   const full: ClipSidecar = { ...clip, score, tags, scoreBreakdown: breakdown };
   writeFileAtomic(sidecarPath(clip.videoFile), JSON.stringify(full, null, 2));
@@ -29,7 +31,7 @@ export function updateSidecar(videoFile: string, patch: Partial<ClipSidecar>): C
   const p = sidecarPath(videoFile);
   if (!fs.existsSync(p)) return undefined;
   const current = JSON.parse(fs.readFileSync(p, 'utf8')) as ClipSidecar;
-  const merged = { ...current, ...patch };
+  const merged = cleanClipData({ ...current, ...patch });
   const { score, tags, breakdown } = scoreClip(merged);
   const full = { ...merged, score, tags, scoreBreakdown: breakdown };
   writeFileAtomic(p, JSON.stringify(full, null, 2));
@@ -47,7 +49,7 @@ export function listClips(clipsFolder: string, limit = 200): ClipSidecar[] {
       else if (e.name.endsWith('.json')) {
         try {
           const c = JSON.parse(fs.readFileSync(p, 'utf8')) as ClipSidecar;
-          if (c.version === 1 && c.videoFile) out.push(c);
+          if (c.version === 1 && c.videoFile) out.push(migrateSidecar(c));
         } catch {
           /* skip broken sidecars */
         }

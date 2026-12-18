@@ -68,7 +68,6 @@ export class LocalRecorder implements ClipRecorder {
   private lastStart?: { settings: Settings; game: GameProcess; clipsFolder: string };
   private stderrTail: string[] = [];
   private saving = new Set<Promise<void>>();
-  private lastClipEnd = -Infinity;
   /** Bumped by every start() and stop(), so a start that is still probing knows it was overtaken. */
   private gen = 0;
   private tearingDown?: Promise<void>;
@@ -224,8 +223,10 @@ export class LocalRecorder implements ClipRecorder {
   async startClip(fileName: string, pastDurationMs: number, onDone: (v: SavedVideo) => void): Promise<void> {
     if (this.active) return;
     if (this.stopping || !this.info || !this.ff || !this.lastStart) throw new Error('Local recorder is not running');
-    // Never reach back into the previous clip, but always keep the full pre-roll (plus detection lag) before this kill.
-    const handle = this.ts.beginCapture(pastDurationMs, Date.now(), Math.max(this.lastClipEnd, Date.now() - pastDurationMs - 2000));
+    // Always keep the full pre-roll (plus detection lag) before this kill. A kill soon after the previous
+    // clip used to be clamped to that clip's end, which cut its pre-roll to nothing (2-4 s clips with the
+    // kill at the very start); overlapping footage with the previous clip is the lesser evil.
+    const handle = this.ts.beginCapture(pastDurationMs, Date.now());
     // The audio rings only hold about the pre-roll. A clip can run for maxClipSeconds, so keep its audio
     // from the clip's first frame (less a second of slack) until it is saved.
     const from = (this.ts.captureStart(handle) ?? Date.now() - pastDurationMs) - 1000;
@@ -383,7 +384,6 @@ export class LocalRecorder implements ClipRecorder {
       return { duration: 0, startTimeEpoch: until, error: 'No video in the replay buffer yet' };
     }
     const { startEpoch, endEpoch } = result;
-    this.lastClipEnd = Math.max(this.lastClipEnd, endEpoch);
     // Audio arrives ~150 ms behind real time; wait until it covers the end of the video.
     const audio = this.audio;
     const deadline = Date.now() + 1500;

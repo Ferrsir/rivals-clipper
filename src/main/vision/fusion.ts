@@ -27,6 +27,7 @@
 // Pure logic: time comes in with the observations, so it is unit-tested with recorded sequences.
 
 import type { FinalHitEvidence } from '../../shared/types';
+import { cleanVictimName } from '../clip-clean';
 import type { Observation } from './detectors';
 import type { RegionId } from './layout';
 
@@ -521,7 +522,9 @@ export class ScreenFusion {
     return { source: 'local-hud-kill-feed', rowId: f.id, victim };
   }
 
-  private emitKill(at: number, victim: string | undefined, finalHit?: FinalHitEvidence): void {
+  private emitKill(at: number, rawVictim: string | undefined, finalHit?: FinalHitEvidence): void {
+    // Bot rows read as "ilk DEADPQOOL-Easy": snap them to the roster before they are compared or stored.
+    const victim = rawVictim === undefined || finalHit ? rawVictim : cleanVictimName(rawVictim) ?? rawVictim;
     if (this.o.strictKills && (!victim || normalizeName(victim).length < 3)) return;
     // You can't KO yourself: a "kill" whose victim is your own name is your death row read a second time
     // (seen on every death in the 2026-11-09 log), and it clipped the death and the spectating after it.
@@ -549,7 +552,8 @@ export class ScreenFusion {
     return false;
   }
 
-  private emitAssist(at: number, victim: string | undefined): void {
+  private emitAssist(at: number, rawVictim: string | undefined): void {
+    const victim = rawVictim === undefined ? undefined : cleanVictimName(rawVictim) ?? rawVictim;
     if (victim && this.isMyName(victim)) return this.ignore(at, 'assist', victim, 'your own death');
     this.checkPractice(at);
     this.assists++;

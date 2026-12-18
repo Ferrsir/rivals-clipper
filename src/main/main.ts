@@ -434,7 +434,8 @@ function onClipSaved(video: SavedVideo, clip: PendingClip) {
     startTimeEpoch: video.startTimeEpoch,
     durationMs: video.duration,
     trigger: clip.trigger,
-    hero: clip.hero,
+    // A clip that started before the hero was read takes the hero known now (it is still the same match).
+    hero: clip.hero ?? state.myHero,
     match: { ...clip.match, outcome: clip.matchSource.outcome },
     events: clip.events,
     ultUsedBeforeKills: clip.ultUsedBeforeKills,
@@ -449,6 +450,7 @@ function onClipSaved(video: SavedVideo, clip: PendingClip) {
   if (!rule && clip.matchSource === state.context) matchClips.push(saved.videoFile);
   const access = tagAccess();
   const approvedAtSave = access && tagConsent.allows(access) ? access : undefined;
+  if (!saved.hero) heroLessClips.push({ file: saved.videoFile, at: Date.now(), ctx: clip.matchSource });
   const check = checkSavedClip(saved, clip).then((final) => {
     if (!final) return;
     if (rule) {
@@ -473,6 +475,26 @@ function onClipSaved(video: SavedVideo, clip: PendingClip) {
     updater.idle();
   });
   clipChecks.add(check);
+}
+
+/** Clips saved before the hero was read. When it is read a little later in the same session, they get it. */
+const heroLessClips: Array<{ file: string; at: number; ctx: object }> = [];
+const HERO_BACKFILL_MS = 15 * 60_000;
+
+function backfillHero(hero: string | undefined) {
+  if (!hero) return;
+  const now = Date.now();
+  while (heroLessClips.length) {
+    const c = heroLessClips.shift()!;
+    // Only the match it was played in: heroes change between matches.
+    if (now - c.at > HERO_BACKFILL_MS || c.ctx !== state.context) continue;
+    try {
+      const updated = updateSidecar(c.file, { hero });
+      if (updated) pushClip(updated);
+    } catch {
+      /* the clip may have been moved or deleted */
+    }
+  }
 }
 
 /** Saved clips still being checked, so closing the app waits for them. */
@@ -734,6 +756,7 @@ function onInfoUpdate(feature: string, key: string, value: unknown) {
   // The hero seen while the clip records is the clip's hero. A clip can start before the new match's
   // hero is recognised (2026-11-09 19:26: a Magik penta started while the last match's Deadpool was still set).
   if (key === 'local_hero' && pending && state.myHero) pending.hero = state.myHero;
+  if (key === 'local_hero') backfillHero(state.myHero);
   if (learned) {
     try {
       fs.writeFileSync(paths(settings.rootFolder).heroRoles, JSON.stringify(state.heroRoles, null, 2));

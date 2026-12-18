@@ -4,6 +4,7 @@
 
 import type { ClipEvent, HeroRole, MatchContext } from '../shared/types';
 import { exactHero } from './studio/clip-rules';
+import { normalizeHero } from './clip-clean';
 
 export interface RosterEntry {
   name?: string;
@@ -112,7 +113,7 @@ export class MatchState {
   }
 
   get myHero(): string | undefined {
-    return this.local?.character_name ?? this.detectedHero;
+    return normalizeHero(this.local?.character_name) ?? this.detectedHero;
   }
 
   teammatesAlive(): number | undefined {
