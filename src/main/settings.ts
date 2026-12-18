@@ -50,7 +50,7 @@ export interface Settings {
   /** Local recorder: which monitor to record, counted on the graphics card that drives the main monitor (0 = main). */
   captureMonitor: number;
   /** Local recorder: video encoder. 'auto' picks the one on the card your monitor is plugged into. */
-  localEncoder: 'auto' | 'nvenc' | 'amf' | 'qsv' | 'x264';
+  localEncoder: 'auto' | 'nvenc' | 'amf' | 'qsv' | 'mf';
   /** Your in-game name, so the kill feed can tell your kills from your deaths. Empty = learn it from the feed. */
   playerName: string;
   /** In-game HUD scale (1 = default). */
@@ -213,11 +213,11 @@ export function localOptions(s: Partial<Settings>) {
     const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
     return typeof n === 'number' && Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
   };
-  const encoders = ['auto', 'nvenc', 'amf', 'qsv', 'x264'] as const;
+  const encoders = ['auto', 'nvenc', 'amf', 'qsv', 'mf'] as const;
   return {
     engine: (['auto', 'overwolf', 'local'] as const).includes(s.engine as never) ? (s.engine as Settings['engine']) : 'local',
     captureMonitor: Math.round(num(s.captureMonitor, 0, 7, 0)),
-    localEncoder: encoders.includes(s.localEncoder as never) ? (s.localEncoder as Settings['localEncoder']) : 'auto',
+    localEncoder: (s.localEncoder as string) === 'x264' ? 'mf' : encoders.includes(s.localEncoder as never) ? (s.localEncoder as Settings['localEncoder']) : 'auto',
     playerName: typeof s.playerName === 'string' ? s.playerName.trim().slice(0, 40) : '',
     hudAspect: num(s.hudAspect, 0, 5, 0),
     hudScale: Math.round(num(s.hudScale, 0.5, 1.5, 1) * 100) / 100,

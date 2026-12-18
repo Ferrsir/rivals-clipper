@@ -16,7 +16,7 @@ for (const failure of ['close', 'exit-before-close', 'signal-before-close', 'err
     let interruptions = 0;
     const rec = new LocalRecorder(() => {}, {
       ffmpeg: async () => 'synthetic-capture',
-      probe: async () => ({ ok: true, width: 640, height: 360, encoder: { id: 'x264', gpuFrames: false }, adapters: [], tried: [] }),
+      probe: async () => ({ ok: true, width: 640, height: 360, encoder: { id: 'mf', gpuFrames: false }, adapters: [], tried: [] }),
       audioHelperPath: () => undefined,
       onInterrupted: () => interruptions++,
       spawnVideo: () => {

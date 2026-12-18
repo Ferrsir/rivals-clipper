@@ -100,7 +100,7 @@ Tick *Upload when it's done* in the export window to upload as soon as the expor
 
 Cancelling a render stops its FFmpeg jobs. Closing the app cancels and waits for active Studio renders while finishing captured clip saves. MP4 exports are only published under their final names after conversion succeeds.
 
-Exports use the ffmpeg build bundled with the app (from the `ffmpeg-static` package, GPL licensed), and can use your graphics card (NVENC, AMF or Quick Sync) when available.
+Exports use the ffmpeg build bundled with the app (minimal LGPL FFmpeg built from pinned sources; see `scripts/ffmpeg/README.md`), and can use your graphics card (NVENC, AMF or Quick Sync) when available.
 
 ## Settings worth knowing
 

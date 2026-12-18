@@ -1,5 +1,5 @@
 // Finds an ffmpeg that can do the Studio's work and checks what it supports.
-// Order: the bundled ffmpeg-static build (known to have libx264 and every filter we use),
+// Order: the bundled LGPL Windows build,
 // FFMPEG_PATH, the Overwolf recorder's copy, then whatever is on PATH.
 
 import { execFile } from 'node:child_process';
@@ -14,7 +14,7 @@ export interface FfmpegInfo {
   problem?: string;
 }
 
-const REQUIRED_FILTERS = ['perspective', 'eq', 'tmix', 'framerate', 'chromashift', 'sidechaincompress', 'loudnorm', 'atempo', 'concat'];
+const REQUIRED_FILTERS = ['geq', 'zoompan', 'lut', 'gblur', 'hue', 'tmix', 'framerate', 'chromashift', 'sidechaincompress', 'loudnorm', 'atempo', 'concat'];
 
 function run(bin: string, args: string[], timeoutMs = 15000): Promise<{ code: number; out: string; err: string }> {
   return new Promise((resolve) => {
@@ -30,12 +30,7 @@ function bundled(): string | undefined {
       const native = path.join(process.resourcesPath, 'native', 'ffmpeg.exe');
       if (fs.existsSync(native)) return native;
     }
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    let p = require('ffmpeg-static') as string | null;
-    if (!p) return undefined;
-    // Packaged apps keep binaries outside the asar archive.
-    p = p.replace(`app.asar${require('node:path').sep}`, `app.asar.unpacked${require('node:path').sep}`);
-    return fs.existsSync(p) ? p : undefined;
+    return undefined;
   } catch {
     return undefined;
   }
@@ -58,7 +53,8 @@ export async function findFfmpeg(recorderFfmpeg?: string, force = false): Promis
     const encoders = await run(bin, ['-hide_banner', '-encoders']);
     const required = process.platform === 'win32' ? [...REQUIRED_FILTERS, 'gfxcapture'] : REQUIRED_FILTERS;
     const missing = required.filter((f) => !new RegExp(`\\s${f}\\s`).test(filters.out));
-    if (!/\slibx264\s/.test(encoders.out)) missing.push('libx264');
+    const software = process.platform === 'win32' ? 'h264_mf' : 'libx264';
+    if (!new RegExp(`\\s${software}\\s`).test(encoders.out)) missing.push(software);
     if (missing.length) {
       lastProblem = `ffmpeg at ${bin} is missing ${missing.join(', ')}.`;
       continue;

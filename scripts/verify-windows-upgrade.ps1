@@ -71,9 +71,11 @@ function Launch-And-Close([string] $title) {
 }
 Install $old
 Probe '0.5.1' 'seed'
-$ffmpeg = Join-Path $install 'resources/native/ffmpeg.exe'
+# The installed binary is still the old release. Exercise the candidate encoder here.
+$candidateNative = (Resolve-Path 'release/win-unpacked/resources/native').Path
+$ffmpeg = Join-Path $candidateNative 'ffmpeg.exe'
 $media = Join-Path $library 'clips/synthetic.mp4'
-& $ffmpeg -nostdin -v error -f lavfi -i 'color=c=blue:s=160x90:r=24:d=1' -f lavfi -i 'sine=f=880:d=1' -c:v libx264 -c:a aac -shortest $media
+& $ffmpeg -nostdin -v error -f lavfi -i 'color=c=blue:s=160x90:r=24:d=1' -f lavfi -i 'sine=f=880:d=1' -c:v h264_mf -hw_encoding 0 -b:v 500k -pix_fmt nv12 -c:a aac -shortest $media
 if ($LASTEXITCODE -ne 0) { throw 'Synthetic media creation failed.' }
 Probe '0.5.1'
 # The published 0.5.1 window is still titled 'Rivals Clipper'; the candidate is 'SixStack'.
@@ -84,6 +86,13 @@ foreach ($f in $files) { $before[$f] = (Get-FileHash -LiteralPath (Join-Path $li
 $pointerBefore = (Get-FileHash -LiteralPath (Join-Path $testProfile 'library-root.txt')).Hash
 $oldAsar = (Get-FileHash -LiteralPath $asar).Hash
 Install $new
+foreach ($tool in @('ffmpeg.exe', 'ffprobe.exe')) {
+  $expected = (Get-FileHash -LiteralPath (Join-Path $candidateNative $tool)).Hash
+  if ((Get-FileHash -LiteralPath (Join-Path $install "resources/native/$tool")).Hash -ne $expected) {
+    throw "Upgrade did not install the verified $tool."
+  }
+}
+$ffmpeg = Join-Path $install 'resources/native/ffmpeg.exe'
 if ((Get-FileHash -LiteralPath $asar).Hash -eq $oldAsar) { throw 'Upgrade did not replace app.asar.' }
 Probe $version
 Launch-And-Close 'SixStack'

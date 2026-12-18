@@ -1,0 +1,26 @@
+[
+  {
+    "name": "mingw-w64-gcc-16.2.0-7",
+    "url": "https://repo.msys2.org/mingw/sources/mingw-w64-gcc-16.2.0-7.src.tar.zst",
+    "file": "mingw-w64-gcc-16.2.0-7.src.tar.zst",
+    "sha256": "bdd1b2cd820cd67d38b42a174180bdd589b80b97af1a8b042d6c4da9176bac93"
+  },
+  {
+    "name": "mingw-w64-crt-14.0.0.r777.g38da246f8-2",
+    "url": "https://repo.msys2.org/mingw/sources/mingw-w64-crt-14.0.0.r777.g38da246f8-2.src.tar.zst",
+    "file": "mingw-w64-crt-14.0.0.r777.g38da246f8-2.src.tar.zst",
+    "sha256": "21652f591b9a7230b89ff0635c86eb0c9fabb90fef31527325ccea2f357b5566"
+  },
+  {
+    "name": "mingw-w64-headers-14.0.0.r777.g38da246f8-2",
+    "url": "https://repo.msys2.org/mingw/sources/mingw-w64-headers-14.0.0.r777.g38da246f8-2.src.tar.zst",
+    "file": "mingw-w64-headers-14.0.0.r777.g38da246f8-2.src.tar.zst",
+    "sha256": "3808ed566c0e73b7958ceab07e540d28395c512bbf8d295ea1b25b7ce93e2331"
+  },
+  {
+    "name": "mingw-w64-winpthreads-14.0.0.r777.g38da246f8-2",
+    "url": "https://repo.msys2.org/mingw/sources/mingw-w64-winpthreads-14.0.0.r777.g38da246f8-2.src.tar.zst",
+    "file": "mingw-w64-winpthreads-14.0.0.r777.g38da246f8-2.src.tar.zst",
+    "sha256": "7d9ae822487749732b49471da08490e239f3d690ff23faf6e18fe4faa5913c7a"
+  }
+]
