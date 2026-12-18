@@ -10,3 +10,5 @@ __pycache__/
 dist-server/
 community-data/
 .ffmpeg-build/
+# Local-only evaluation against a private clip library (never commit clips, frames or names)
+/local-eval/

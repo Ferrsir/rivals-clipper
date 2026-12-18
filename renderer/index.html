@@ -1,10 +1,11 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="broadcast">
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file: data: blob: https:; media-src file: blob: https:; style-src 'self'">
   <title>SixStack</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="broadcast.css">
   <link rel="stylesheet" href="beta.css">
   <link rel="stylesheet" href="community.css">
   <link rel="stylesheet" href="impact.css">
@@ -64,18 +65,18 @@
       <button class="tab active" data-tab="clipper" title="Clips" aria-current="page" aria-controls="tab-clipper"><svg><use href="#i-clips"/></svg><span>Clips</span></button>
       <button class="tab" data-tab="studio" title="Studio" aria-controls="tab-studio"><svg><use href="#i-studio"/></svg><span>Studio</span></button>
       <button class="tab" data-tab="settings" title="Settings" aria-controls="tab-settings"><svg><use href="#i-settings"/></svg><span>Settings</span></button>
+      <div id="status" class="status" role="status">Starting…</div>
       <div class="sidebar-foot">
         <button type="button" class="account" id="accountBadge" title="AI account settings"></button>
       </div>
     </nav>
 
     <main class="content" id="mainContent">
-      <header class="topbar">
+      <header class="sr-only">
         <div class="page-title">
           <h1 id="pageTitle" tabindex="-1">Clips</h1>
           <p id="pageSub" class="muted">Review and rank your saved clips.</p>
         </div>
-        <div id="status" class="status" role="status">Starting…</div>
       </header>
       <div id="packagesWarning" class="notice error hidden" role="alert"></div>
 

@@ -91,6 +91,8 @@ export function isPracticeMode(ctx: MatchContext): boolean {
 export class MatchState {
   localName?: string;
   private detectedHero?: string;
+  /** A delayed recorder callback can use live reads only within this life. */
+  heroLife = 0;
   roster = new Map<number, RosterEntry>();
   context: MatchContext = {};
   heroRoles: Record<string, HeroRole>;
@@ -112,7 +114,7 @@ export class MatchState {
   }
 
   get myHero(): string | undefined {
-    return this.local?.character_name ?? this.detectedHero;
+    return exactHero(this.local?.character_name) ?? this.detectedHero;
   }
 
   teammatesAlive(): number | undefined {
@@ -157,6 +159,7 @@ export class MatchState {
         else this.detectedHero = exactHero(value) ?? this.detectedHero;
         return false;
       case 'match_id':
+        if (this.context.matchId !== undefined && this.context.matchId !== String(value)) this.resetHeroLife();
         this.context.matchId = String(value);
         return false;
       case 'game_type':
@@ -184,7 +187,16 @@ export class MatchState {
     return false;
   }
 
+  resetHeroLife(): void {
+    this.heroLife++;
+    this.detectedHero = undefined;
+    // The roster may still be needed for alive/spectating checks.
+    const local = this.local;
+    if (local) delete local.character_name;
+  }
+
   onDeath(now: number): void {
+    this.resetHeroLife();
     this.lastDeathAt = now;
   }
 
@@ -203,14 +215,14 @@ export class MatchState {
 
   onMatchStart(): void {
     this.lastDeathAt = -Infinity;
-    // The hero is kept: match_start also fires mid-match (the match bar returns after the scoreboard),
-    // and the portrait matcher only reports a hero when it changes. A clip takes the newest hero anyway.
+    this.resetHeroLife();
     this.context = { round: 0 };
     this.ultHistory = [];
     this.recentFeed = [];
   }
 
   onRoundStart(): void {
+    this.resetHeroLife();
     this.context.round = (this.context.round ?? 0) + 1;
   }
 

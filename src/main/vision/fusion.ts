@@ -27,6 +27,7 @@
 // Pure logic: time comes in with the observations, so it is unit-tested with recorded sequences.
 
 import type { FinalHitEvidence } from '../../shared/types';
+import { cleanVictimName } from '../clip-clean';
 import type { Observation } from './detectors';
 import type { RegionId } from './layout';
 
@@ -205,7 +206,7 @@ export class ScreenFusion {
   private outcomeUntil = -Infinity;
   private nextOutcomeAt = 0;
   private nextSubtitleAt = 0;
-  private subtitleHero?: string;
+  private subtitleHero?: { name: string; view: number };
   private mapRequests: number[] = [];
   private mapKnown = false;
   private hudVerified: boolean;
@@ -357,13 +358,14 @@ export class ScreenFusion {
         break;
       }
       case 'subtitle': {
-        if (!this.playerName || !r) break;
+        // Subtitle crop IDs are frame timestamps. Old OCR may finish after a life or match change.
+        if (!this.playerName || !r || this.hudGoneReported || id < Math.max(this.deadAt, this.matchStartAt, this.hudLostAt)) break;
         // Only a speaker explicitly associated with our exact player name can identify us.
         const escaped = this.playerName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const match = r.text.match(new RegExp('(?:^|\\n)\\s*([A-Z][A-Z &-]{2,35})\\s*\\(' + escaped + '\\)\\s*:', 'i'));
         const hero = match?.[1].trim().toUpperCase();
-        if (hero && hero !== this.subtitleHero) {
-          this.subtitleHero = hero;
+        if (hero && (hero !== this.subtitleHero?.name || this.subtitleHero.view !== this.strictView)) {
+          this.subtitleHero = { name: hero, view: this.strictView };
           this.sink.infoUpdate('game_info', 'local_hero', hero);
         }
         break;
@@ -521,7 +523,9 @@ export class ScreenFusion {
     return { source: 'local-hud-kill-feed', rowId: f.id, victim };
   }
 
-  private emitKill(at: number, victim: string | undefined, finalHit?: FinalHitEvidence): void {
+  private emitKill(at: number, rawVictim: string | undefined, finalHit?: FinalHitEvidence): void {
+    // Bot rows read as "ilk DEADPQOOL-Easy": snap them to the roster before they are compared or stored.
+    const victim = rawVictim === undefined || finalHit ? rawVictim : cleanVictimName(rawVictim) ?? rawVictim;
     if (this.o.strictKills && (!victim || normalizeName(victim).length < 3)) return;
     // You can't KO yourself: a "kill" whose victim is your own name is your death row read a second time
     // (seen on every death in the 2026-11-09 log), and it clipped the death and the spectating after it.
@@ -549,7 +553,8 @@ export class ScreenFusion {
     return false;
   }
 
-  private emitAssist(at: number, victim: string | undefined): void {
+  private emitAssist(at: number, rawVictim: string | undefined): void {
+    const victim = rawVictim === undefined ? undefined : cleanVictimName(rawVictim) ?? rawVictim;
     if (victim && this.isMyName(victim)) return this.ignore(at, 'assist', victim, 'your own death');
     this.checkPractice(at);
     this.assists++;

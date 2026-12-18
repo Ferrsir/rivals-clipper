@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ClipSidecar } from '../shared/types';
 import { heroOf } from './studio/clip-rules';
+import { migrateSidecar } from './clip-clean';
 import { readLocalMatch } from '../shared/local-match';
 import { readFavoritedAt, readUserDetails } from '../shared/clip-details';
 
@@ -202,9 +203,11 @@ function readSidecar(file: string): ClipSidecar | undefined {
     else delete c.userDetails;
     if (readFavoritedAt(c.favoritedAt) === undefined) delete c.favoritedAt;
     // Older clips kept the raw text read off the screen ("CBSBEADPOOL"); show the real hero name.
-    const hero = heroOf(c);
-    if (hero) c.hero = hero;
-    return c;
+    // (also hero tags, victim names and repeated kill reports: see clip-clean.ts)
+    const migrated = migrateSidecar(c);
+    const hero = migrated.hero ?? heroOf(migrated);
+    if (hero) migrated.hero = hero;
+    return migrated;
   } catch {
     return undefined; // broken or half-written sidecar
   }

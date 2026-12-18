@@ -1,6 +1,7 @@
 /* global clipper */
 const $ = (id) => document.getElementById(id);
 let clips = [];
+const displayHero = (c) => c.hero ?? (c.heroGuess ? `${c.heroGuess}?` : 'Unknown hero');
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 const aiReady = () => !!(ai && ai.provider !== 'none' && ai[ai.provider]?.loggedIn);
 // Electron wraps main-process errors; people only need the sentence the handler wrote.
@@ -91,7 +92,7 @@ function watchClip(c) {
   video.src = 'file:///' + normalized.split('/').map((part, i) => i === 0 && /^[A-Z]:$/i.test(part) ? part : encodeURIComponent(part)).join('/');
   const hits = finalHits(c);
   const manualTitle = c.userDetails?.title ? `${c.userDetails.title} — ` : '';
-  $('clipTitle').textContent = `${manualTitle}${c.hero ?? 'Unknown hero'} · ${hitLabel(hits.length)}${c.match.map ? ` · ${c.match.map}` : ''}`;
+  $('clipTitle').textContent = `${manualTitle}${displayHero(c)} · ${hitLabel(hits.length)}${c.match.map ? ` · ${c.match.map}` : ''}`;
   $('clipMarkers').replaceChildren(...hits.map((e, i) => {
     const button = document.createElement('button');
     const seconds = Math.max(0, (e.at - c.startTimeEpoch) / 1000);
@@ -181,7 +182,7 @@ function editDetails(c) {
   savedDetails = { title: c.userDetails?.title ?? '', description: c.userDetails?.description ?? '' };
   $('detailsTitle').value = c.userDetails?.title ?? '';
   $('detailsDescription').value = c.userDetails?.description ?? '';
-  $('detailsClipName').textContent = `${c.hero ?? 'Unknown hero'}${c.match.map ? ` · ${c.match.map}` : ''}`;
+  $('detailsClipName').textContent = `${displayHero(c)}${c.match.map ? ` · ${c.match.map}` : ''}`;
   $('detailsStatus').textContent = '';
   updateDetailsCounts();
   updateRestore();
@@ -245,15 +246,16 @@ function clipRow(c) {
       <img class="clip-cover" loading="lazy" alt="" src="file:///${esc(c.videoFile.replace(/\\/g, '/').replace(/\.mp4$/i, '.cover.jpg'))}">
       <span class="kills ${tier}">${killLabel}</span>
       <span class="play"><svg><use href="#i-play"/></svg></span>
-      <span class="score">score <b>${esc(c.score)}</b></span>
       <span class="dur">${dur}</span>
     </button>
     <div class="meta">
-      <div class="clip-title">${c.userDetails?.title
+      <div class="clip-title">
+        <span class="score">score <b>${esc(c.score)}</b></span>
+        ${c.userDetails?.title
         ? `<strong class="user-title" title="${esc(c.userDetails.title)}">${esc(c.userDetails.title)}</strong>`
-        : `<strong>${esc(c.hero ?? 'Unknown hero')}</strong>${c.match.map ? `<span class="map">${esc(c.match.map)}</span>` : ''}`}
+        : `<strong>${esc(displayHero(c))}</strong>${c.match.map ? `<span class="map">${esc(c.match.map)}</span>` : ''}`}
         <button class="fav${c.favoritedAt ? ' on' : ''}" aria-pressed="${c.favoritedAt ? 'true' : 'false'}" aria-label="Favorite" title="${c.favoritedAt ? 'Remove from favorites' : 'Add to favorites'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-8-5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 6-8 11-8 11z"/></svg></button></div>
-      ${c.userDetails?.title ? `<div class="clip-sub muted small">${esc(c.hero ?? 'Unknown hero')}${c.match.map ? ` · ${esc(c.match.map)}` : ''}</div>` : ''}
+      ${c.userDetails?.title ? `<div class="clip-sub muted small">${esc(displayHero(c))}${c.match.map ? ` · ${esc(c.match.map)}` : ''}</div>` : ''}
       ${c.userDetails?.description ? `<p class="user-description">${esc(c.userDetails.description)}</p>` : ''}
       <p class="card-error small" role="alert" hidden></p>
       <div class="clip-when muted">${esc(when)} · ${(c.durationMs / 1000).toFixed(0)}s</div>
