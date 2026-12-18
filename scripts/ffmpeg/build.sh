@@ -6,6 +6,10 @@ work=${FFMPEG_BUILD_DIR:-$repo/.ffmpeg-build}
 mkdir -p "$work/sources" "$work/src" "$work/prefix" "$repo/native/bin"
 export SOURCE_DATE_EPOCH=1785715200
 export LC_ALL=C
+# CMake compiles with absolute paths; normalize embedded __FILE__ strings.
+maproot=$(cygpath -m "$repo")
+export CFLAGS="-ffile-prefix-map=$maproot=/sixstack"
+export CXXFLAGS="$CFLAGS"
 # Static compiler runtime inputs must match the published MSYS2 source packages.
 for package in gcc libgcc libstdc++ headers crt winpthreads libwinpthread; do
   case "$package" in
@@ -66,8 +70,8 @@ cd "$work/src/ffmpeg"
  --enable-filter=aevalsrc,anullsrc,nullsrc,color,testsrc2,sine,gfxcapture,hwdownload,hwupload,format,aformat,scale,crop,pad,setsar,setpts,asetpts,trim,atrim,split,asplit,concat,fps,framerate,tpad,apad,overlay,drawtext,drawbox,geq,zoompan,lut,gblur,hue,curves,tmix,chromashift,fade,afade,amix,volume,aresample,asetrate,atempo,loudnorm,sidechaincompress,alimiter,adelay,aeval,silenceremove,areverse,select,showinfo,tile,hstack,vstack,minterpolate,volumedetect,vignette,unsharp,anullsink,null,anull \
  --enable-d3d11va --enable-mediafoundation --enable-amf --enable-ffnvcodec --enable-nvenc --enable-libvpl \
  --enable-libfreetype --enable-libharfbuzz --enable-zlib \
- --extra-cflags="-I$prefix/include" --extra-ldflags="-L$prefix/lib -static -static-libgcc -static-libstdc++ -Wl,--no-insert-timestamp" \
- --pkg-config-flags=--static --extra-version=sixstack-lgpl-1
+ --extra-cflags="-I$prefix/include $CFLAGS" --extra-cxxflags="$CXXFLAGS" --extra-ldflags="-L$prefix/lib -static -static-libgcc -static-libstdc++ -Wl,--no-insert-timestamp" \
+ --pkg-config-flags=--static --extra-libs=-lstdc++ --extra-version=sixstack-lgpl-1
 make -j4
 make install
 out="$repo/native/bin"
@@ -85,6 +89,13 @@ sed -n '1,/\*\//p' "$work/src/nv-codec-headers/include/ffnvcodec/nvEncodeAPI.h" 
 cp "$work/src/amf/LICENSE.txt" "$out/ffmpeg-licenses/AMF.txt"
 cp "$work/src/libvpl/LICENSE" "$out/ffmpeg-licenses/oneVPL.txt"
 cp "$work/src/zlib/LICENSE" "$out/ffmpeg-licenses/zlib.txt"
+# Include licenses for every statically linked compiler/CRT runtime package.
+for package in libgcc libstdc++ crt headers libwinpthread; do
+  mkdir -p "$out/ffmpeg-licenses/runtime-$package"
+  while IFS= read -r license; do
+    test ! -f "$license" || cp "$license" "$out/ffmpeg-licenses/runtime-$package/"
+  done < <(pacman -Ql "mingw-w64-x86_64-$package" | awk '$2 ~ /\/share\/licenses\// {print $2}')
+done
 { gcc --version; cmake --version; pacman -Q; } > "$out/ffmpeg-toolchain.txt"
 sha256sum "$out/ffmpeg.exe" "$out/ffprobe.exe" > "$out/ffmpeg-SHA256SUMS.txt"
 python "$repo/scripts/ffmpeg/verify.py" "$out"

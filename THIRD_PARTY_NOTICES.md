@@ -14,7 +14,7 @@ FFmpeg 9.0, copyright the FFmpeg developers (https://ffmpeg.org), built as SixSt
 
 Matching source tarballs, SHA-256 manifest and build scripts: https://github.com/Ferrsir/sixstack-third-party-source/releases/tag/ffmpeg-9.0-sixstack-lgpl-1 . Build instructions and source manifest also ship in `native/ffmpeg-build-README.txt` and `native/ffmpeg-sources.json`. See the release's verification status before distributing a build.
 
-Included libraries/headers: FreeType 2.13.3 under FTL (portions copyright the FreeType Project, www.freetype.org), HarfBuzz 10.2.0 (MIT), nv-codec-headers 12.1.14.0 (MIT), AMD AMF headers 1.5.3 (MIT), Intel oneVPL 2.17.0 (MIT), zlib 1.3.1 (zlib license). Their notices are installed under `native/ffmpeg-licenses`. No GPU drivers or fonts are redistributed.
+Included libraries/headers: FreeType 2.13.3 under FTL (portions copyright the FreeType Project, www.freetype.org), HarfBuzz 10.2.0 (MIT), nv-codec-headers 12.1.14.0 (MIT), AMD AMF headers 1.5.3 (MIT), Intel oneVPL 2.17.0 (MIT), zlib 1.3.1 (zlib license). Their notices are installed under `native/ffmpeg-licenses`. Static GCC runtimes are GPL-3.0 with the GCC Runtime Library Exception; MinGW CRT/headers/pthreads use their component licenses. Exact source packages are listed in `native/ffmpeg-runtime-sources.json`, with installed runtime notices under `native/ffmpeg-licenses`. No GPU drivers or fonts are redistributed.
 
 The app invokes FFmpeg as a separate executable and does not link its libraries. Users may replace these executables with compatible builds; reverse engineering to debug modifications to LGPL components is permitted. Windows system fonts are read locally for captions. No x264, x265, SVT-AV1 or FDK AAC is included.
 
