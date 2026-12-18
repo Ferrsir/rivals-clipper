@@ -22,7 +22,10 @@ export async function runAutoShare(deps: {
   const out: AutoShareResult = { shared: 0, skipped: [] };
   const a = deps.settings ?? deps.store.get().autoShare;
   if (!a.enabled || !a.consent || !deps.client.signedIn()) return out; // no consent record = nothing leaves the PC
-  const picks = pickAutoShare(deps.allClips(), a.topX, deps.store.get().shared).filter((c) => !deps.failed?.has(c.id));
+  const { shared, withdrawn } = deps.store.get();
+  // A clip the user deleted from the community counts as handled: it keeps its top-X slot and is never re-sent.
+  const handled: Record<string, unknown> = { ...shared, ...Object.fromEntries(withdrawn.map((id) => [id, true])) };
+  const picks = pickAutoShare(deps.allClips(), a.topX, handled).filter((c) => !deps.failed?.has(c.id));
   for (const c of picks) {
     try {
       const title = deps.titleFor?.(c) ?? c.userDetails?.title ?? `${c.hero ?? 'Clip'} highlight`;

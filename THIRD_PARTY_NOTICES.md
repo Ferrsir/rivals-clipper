@@ -57,3 +57,11 @@ Free music/pictures come from Openverse and keep their Creative Commons licenses
 
 No font, icon or music files are bundled. Studio captions currently use a Windows system font found on the user's PC
 (see rights inventory, open item F-1).
+
+## DejaVu Sans Bold (logo glyph outlines)
+
+- The "6S" in the SixStack app icon (`build/icon.*`, `docs/brand/*.svg`, in-app logo) uses glyph outlines from
+  DejaVu Sans Bold, converted to vector paths. No font file is distributed.
+- DejaVu fonts: © Bitstream, Inc. and Tavmjong Bah; licensed under the Bitstream Vera / DejaVu free license, which
+  permits use, modification and redistribution (including embedding glyph outlines) with this notice retained.
+  <https://dejavu-fonts.github.io/License.html>

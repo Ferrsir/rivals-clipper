@@ -9,6 +9,8 @@ export interface CommunitySettings {
   autoShare: AutoShareSettings;
   /** Local sidecar clip id -> the cloud copy. Only ids, never file paths. */
   shared: Record<string, SharedRecord>;
+  /** Local clip ids the user deleted from the community: auto-share never sends these again (a manual share still can). */
+  withdrawn: string[];
 }
 
 export function sanitizeCommunity(raw: unknown): CommunitySettings {
@@ -29,6 +31,7 @@ export function sanitizeCommunity(raw: unknown): CommunitySettings {
       consent,
     },
     shared,
+    withdrawn: [...new Set((Array.isArray(r.withdrawn) ? r.withdrawn : []).filter((v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 200))].slice(-5000),
   };
 }
 
