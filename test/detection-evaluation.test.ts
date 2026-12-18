@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { evaluate, type EvaluationLabels } from '../src/main/vision/evaluation';
+import { feedEvidence, readScreenEvidence } from '../src/main/vision/screen-evidence';
+import { prepareForOcr } from '../src/main/vision/ocr';
+import { ScreenFusion } from '../src/main/vision/fusion';
+import type { DetectedEvent } from '../src/main/vision/harness';
+const labels: EvaluationLabels = {schemaVersion:1,finalHits:[1],assists:[4],deaths:[],ownHero:[{start:0,end:1,hero:'Magik'}],killFeed:[],boundaries:[{start:0,end:8}],streakConfig:{preRollMs:3000,postRollMs:4000,maxClipMs:60000}};
+const words = (a='Owner',b='Rival') => ({text:a+' '+b,words:[{text:a,x0:0,x1:50,conf:95},{text:b,x0:120,x1:170,conf:95}]});
+test('production fusion outputs strict final vs assist; evaluation penalizes missing heroes and boundaries',()=>{
+ const events: DetectedEvent[]=[];
+ const fusion=new ScreenFusion({gameEvent:(type,value,at,finalHit)=>events.push({type,value,t:at/1000,finalHit}),infoUpdate(){}},{ocr:true,strictKills:true,playerName:'Owner',strictPlayerName:'Owner'});
+ for(const t of [0,100,200]) fusion.onObservation({kind:'hud',t,matchHud:true,feedRows:0,koLines:0});
+ const crop={w:0,h:0,data:new Uint8Array()},box={x0:0,y0:0,x1:1,y1:1};
+ fusion.onObservation({kind:'feed-row',id:1,t:1000,crop,box});fusion.onOcr('feed',1,words(),1001);fusion.onObservation({kind:'hud',t:2500,matchHud:true,feedRows:0,koLines:0});fusion.tick(2800);
+ fusion.onObservation({kind:'ko-line',id:2,t:4000,crop,box,assist:true});fusion.onOcr('ko',2,{text:'Other',words:[]},4001);fusion.tick(6000);
+ const r=evaluate(events,labels);
+ assert.equal(r.finalHits.truePositives,1);assert.equal(r.assists.truePositives,1);assert.equal(r.hero.accuracy,0);
+ assert.equal(evaluate([],labels).boundaries.missed,1);
+ assert.equal(evaluate([...events,{type:'kill',t:15}],labels).finalHits.falsePositives,0,'unproven KO is not a strict final');
+});
+test('screen evidence gates, separates cells, preserves hidden unknowns and only reads visible hero text',async()=>{
+ const frame={w:20,h:10,data:Uint8Array.from({length:200},(_,i)=>i<100?230:20)};
+ let calls=0;
+ const ocr={read:async(crop:typeof frame)=>{calls++;assert.ok(prepareForOcr(crop,'light-text').length);const text=calls===1?'hidden':'Magik';return {text,words:[{text,x0:0,x1:20,conf:95}]}}};
+ const rows=[{name:{x:0,y:0,w:20,h:5},hero:{x:0,y:5,w:20,h:5},role:'row' as const}];
+ assert.equal(await readScreenEvidence(ocr,frame,rows,'scoreboard',100),undefined);assert.equal(calls,0);
+ const evidence=await readScreenEvidence(ocr,frame,rows,'scoreboard',100,true);
+ assert.equal(evidence?.players[0].identity,'unknown');assert.equal(evidence?.players[0].hero,'Magik');assert.equal(evidence?.localOnly,true);
+ assert.equal(feedEvidence(words(),100),undefined);
+ assert.equal(feedEvidence(words(),100,true)?.players[1].name,'Rival');
+ assert.equal(feedEvidence({...words(),words:words().words.map(w=>({...w,conf:30}))},100,true)?.players[0].identity,'unknown');
+ await assert.rejects(()=>readScreenEvidence(ocr,frame,[{...rows[0],name:{x:100,y:0,w:20,h:5}}],'scoreboard',100,true));
+});
+test('evaluation reports false/missed events, signed latency, stale heroes, feed mismatches and boundary errors',()=>{
+ const e: DetectedEvent[]=[{type:'kill',t:1.2,emittedAt:2,finalHit:{source:'local-hud-kill-feed',rowId:1,victim:'Rival'}},{type:'assist',t:10},{type:'death',t:11},{type:'info:local_hero',t:.5,value:'Magik'},{type:'kill_feed',t:1,value:{attacker:'Owner',victim:'Wrong'}}];
+ const r=evaluate(e,{...labels,killFeed:[{t:1,attacker:'Owner',victim:'Rival'}]});
+ assert.equal(r.finalHits.meanLatencyMs,200);assert.deepEqual(r.finalHitEmissionLatencyMs,[800]);
+ assert.equal(r.assists.falsePositives,1);assert.equal(r.assists.missed,1);assert.equal(r.deaths.falsePositives,1);
+ assert.ok(r.hero.accuracy!>0 && r.hero.accuracy!<1);assert.equal(r.killFeed.missed,1);assert.equal(r.killFeed.falsePositives,1);
+ assert.equal(r.boundaries.errors[0]?.endErrorMs,-2800);
+});

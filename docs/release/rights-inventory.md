@@ -277,3 +277,7 @@ Engineering follow-ups (A-):
   page; Microsoft Learn pages (dated above); NetEase Terms (partial); official tournament guideline.
 - Not run: Windows build, installer, signing, `ffmpeg.exe -version`. `node_modules` is not installed here, so the package table's
   "LICENSE file" column reads "n/a (not installed)"; run the script after `npm ci` for that column.
+
+## FFmpeg source-offer implementation update (2026-12-17)
+
+The source collection is hosted separately from app updates at <https://github.com/Ferrsir/sixstack-third-party-source/releases/tag/ffmpeg-9.0.2-gyan-full-build>. `ffmpeg-source-manifest.json` and `ffmpeg-source-status.md` beside this inventory list collected archives and unresolved exact sources/build inputs. This supersedes earlier “no source offer”/“not shipped” statements above: the written offer now ships, but **fulfillment remains blocked**. The packager README is not a complete dependency lockfile. Beta CI now records `-version` and `-buildconf` from the hash-verified packaged executable; this Linux change has not generated Windows evidence. No claim of complete corresponding source or reproducible build is made.

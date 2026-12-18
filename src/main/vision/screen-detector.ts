@@ -137,6 +137,15 @@ export class ScreenDetector {
         layout: this.layout,
         frameMs,
         ocr: ocrOn,
+        localScreenEvidence: opts.localScreenEvidence,
+        onScreenEvidence: (record) => {
+          if (stale() || this.stopping) return;
+          // Separate local-only evidence log; never enters AI tagging, exports or sharing metadata.
+          try {
+            fs.mkdirSync(this.o.dataDir(), { recursive: true });
+            fs.appendFileSync(path.join(this.o.dataDir(), 'screen-evidence.jsonl'), JSON.stringify(record) + '\n');
+          } catch { /* evidence failure must not interrupt recording */ }
+        },
         playerName: opts.playerName || this.memory.learnedName,
         strictPlayerName: opts.playerName,
         hudVerified: !!this.memory.hudVerified,

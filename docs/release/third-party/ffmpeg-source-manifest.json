@@ -1,0 +1,1070 @@
+{
+  "schema": 1,
+  "binary": "Gyan 9.0.2 full_build",
+  "complete": false,
+  "archive_sha256": "759d0a9831c436a0eb331ad36f236c06cb04aaa0005da46571f0e9d3d9206f6b",
+  "exe_sha256": "589e50b766d251afdf181dd664d40bd94407e200b019989fd7468c7d118a28d0",
+  "entries": [
+    {
+      "name": "FFmpeg",
+      "version": "9.0.2 (946fcce07b)",
+      "repo": "FFmpeg/FFmpeg",
+      "ref": "946fcce07b",
+      "commit": "946fcce07b6dcd0331c8cc609192aeff5e1924f8",
+      "url": "https://codeload.github.com/FFmpeg/FFmpeg/tar.gz/946fcce07b6dcd0331c8cc609192aeff5e1924f8",
+      "gitmodules": [],
+      "asset": "FFmpeg.tar.gz",
+      "sha256": "0aa2b1de2a5698b20a23e93d539a9a8e82ca0117496c5bdf05d198805f42bb3b",
+      "bytes": 17333895,
+      "status": "collected"
+    },
+    {
+      "name": "AMF",
+      "version": "v1.5.2-2-gc35f613",
+      "repo": "GPUOpen-LibrariesAndSDKs/AMF",
+      "ref": "c35f613",
+      "commit": "c35f613aea2e5057a688c979e75b1cf24253297e",
+      "url": "https://codeload.github.com/GPUOpen-LibrariesAndSDKs/AMF/tar.gz/c35f613aea2e5057a688c979e75b1cf24253297e",
+      "gitmodules": [],
+      "asset": "AMF.tar.gz",
+      "sha256": "168e1da08ffee57821c8c5ba0c9fb21cb1b59baefd042c3a4fd931bc2221934b",
+      "bytes": 398515981,
+      "status": "collected"
+    },
+    {
+      "name": "aom",
+      "version": "v3.15.0-25-g023743a7d7",
+      "url": "https://aomedia.googlesource.com/aom/+archive/023743a7d7.tar.gz",
+      "ref": "023743a7d7",
+      "gitmodules": [],
+      "asset": "aom.tar.gz",
+      "sha256": "7c30169ffc8e8c64f1b8037bf4ce474633a729f97102e9f3a6032b0d87cb61cd",
+      "bytes": 6698624,
+      "status": "collected"
+    },
+    {
+      "name": "aribb24",
+      "version": "v1.0.3-5-g5e9be27",
+      "repo": "nkoriyama/aribb24",
+      "ref": "5e9be27",
+      "commit": "5e9be272f96e00f15a2f3c5f8ba7e124862aec38",
+      "url": "https://codeload.github.com/nkoriyama/aribb24/tar.gz/5e9be272f96e00f15a2f3c5f8ba7e124862aec38",
+      "gitmodules": [],
+      "asset": "aribb24.tar.gz",
+      "sha256": "651e88af3c8189d4faed538bee3affde360eb4698a70505765fc7e5653f5eb23",
+      "bytes": 47450,
+      "status": "collected"
+    },
+    {
+      "name": "aribcaption",
+      "version": "1.1.2",
+      "repo": "xqq/libaribcaption",
+      "ref": "v1.1.2",
+      "commit": "c64c23b8905ba514b87c9789269e9f66f949ffe0",
+      "url": "https://codeload.github.com/xqq/libaribcaption/tar.gz/c64c23b8905ba514b87c9789269e9f66f949ffe0",
+      "gitmodules": [],
+      "asset": "aribcaption.tar.gz",
+      "sha256": "9f91ac8f677fb8b1a9a27a792f3bf0b3b8b5348f13a0c07d372d496e6cde9e6a",
+      "bytes": 240910,
+      "status": "collected"
+    },
+    {
+      "name": "AviSynthPlus",
+      "version": "v3.7.5-383-g5c82777b",
+      "repo": "AviSynth/AviSynthPlus",
+      "ref": "5c82777b",
+      "commit": "5c82777b374bdef16e13007a11e77d735ac1e4eb",
+      "url": "https://codeload.github.com/AviSynth/AviSynthPlus/tar.gz/5c82777b374bdef16e13007a11e77d735ac1e4eb",
+      "gitmodules": [
+        "[submodule \"filesystem\"]\n\tpath = filesystem\n\turl = https://github.com/gulrak/filesystem\n"
+      ],
+      "asset": "AviSynthPlus.tar.gz",
+      "sha256": "fe42c28ec2816b931f5f43a5cf449134619b5ffbf0acda4b6446cf33a3bc916c",
+      "bytes": 10823115,
+      "status": "collected",
+      "remaining_gap": "Submodule source closure not collected/verified; see gitmodules."
+    },
+    {
+      "name": "bs2b",
+      "version": "3.1.0",
+      "url": "https://downloads.sourceforge.net/project/bs2b/libbs2b/3.1.0/libbs2b-3.1.0.tar.bz2",
+      "gitmodules": [],
+      "asset": "bs2b.tar.bz2",
+      "sha256": "4799974becdeeedf0db00115bc63f60ea3fe4b25f1dfdb6903505839a720e46f",
+      "bytes": 606283,
+      "status": "collected"
+    },
+    {
+      "name": "cairo",
+      "version": "1.18.5",
+      "url": "https://gitlab.freedesktop.org/cairo/cairo/-/archive/1.18.5/cairo-1.18.5.tar.gz",
+      "status": "gap",
+      "gap": "curl: (22) The requested URL returned error: 404"
+    },
+    {
+      "name": "chromaprint",
+      "version": "1.6.1",
+      "repo": "acoustid/chromaprint",
+      "ref": "v1.6.1",
+      "commit": "aed8eba2202dd9d7b3b0a56c77904cc805490d72",
+      "url": "https://codeload.github.com/acoustid/chromaprint/tar.gz/aed8eba2202dd9d7b3b0a56c77904cc805490d72",
+      "gitmodules": [],
+      "asset": "chromaprint.tar.gz",
+      "sha256": "eba1536d49daa17ae3c56904ea004342c42135dfdaabd7e9c5decbdb473d95ca",
+      "bytes": 1582333,
+      "status": "collected"
+    },
+    {
+      "name": "codec2",
+      "version": "1.2.0-108-g310777b1",
+      "repo": "drowe67/codec2",
+      "ref": "310777b1",
+      "commit": "310777b1c6f1af0bc7c72f5b32f80f6fd9136962",
+      "url": "https://codeload.github.com/drowe67/codec2/tar.gz/310777b1c6f1af0bc7c72f5b32f80f6fd9136962",
+      "gitmodules": [],
+      "asset": "codec2.tar.gz",
+      "sha256": "09cd6d03f26790f121fce75fa3e6d39f465fe2521d34fb0d0a2bb0e06a243d12",
+      "bytes": 8108033,
+      "status": "collected"
+    },
+    {
+      "name": "dav1d",
+      "version": "1.5.4-4-ga34e0685",
+      "url": "https://code.videolan.org/videolan/dav1d/-/archive/a34e0685/dav1d-a34e0685.tar.gz",
+      "ref": "a34e0685",
+      "gitmodules": [],
+      "asset": "dav1d.tar.gz",
+      "sha256": "063cd017a27624ac9b505e394ac13a3ba4d5be37cbe1991a9a2de49542b03c91",
+      "bytes": 1749316,
+      "status": "collected"
+    },
+    {
+      "name": "davs2",
+      "version": "1.7-1-gb41cf11",
+      "repo": "pkuvcl/davs2",
+      "ref": "b41cf11",
+      "commit": "b41cf117452e2d73d827f02d3e30aa20f1c721ac",
+      "url": "https://codeload.github.com/pkuvcl/davs2/tar.gz/b41cf117452e2d73d827f02d3e30aa20f1c721ac",
+      "gitmodules": [],
+      "asset": "davs2.tar.gz",
+      "sha256": "efa1d5080a42c6fe4a74177111bc20c82dd1cef7adfc5ed2ca997f4b03c8dd9c",
+      "bytes": 535215,
+      "status": "collected"
+    },
+    {
+      "name": "dvdnav",
+      "version": "7.0.0-18-g8147ccd",
+      "url": "https://code.videolan.org/videolan/libdvdnav/-/archive/8147ccd/libdvdnav-8147ccd.tar.gz",
+      "ref": "8147ccd",
+      "gitmodules": [],
+      "asset": "dvdnav.tar.gz",
+      "sha256": "bf461337c6a8fcea7493e06360f94d46e10e257a5f08f4cc2f428ca3a4f74002",
+      "bytes": 104489,
+      "status": "collected"
+    },
+    {
+      "name": "dvdread",
+      "version": "7.1.1-125-g0f30df5",
+      "url": "https://code.videolan.org/videolan/libdvdread/-/archive/0f30df5/libdvdread-0f30df5.tar.gz",
+      "ref": "0f30df5",
+      "gitmodules": [],
+      "asset": "dvdread.tar.gz",
+      "sha256": "51cc7f1fb9eaf6ecc5c7765aeac5fcf9fefae593cb6f6656a000a0669ece6a25",
+      "bytes": 127037,
+      "status": "collected"
+    },
+    {
+      "name": "ffnvcodec",
+      "version": "n13.1.15.0-1-geddcea9",
+      "repo": "FFmpeg/nv-codec-headers",
+      "ref": "eddcea9",
+      "commit": "eddcea9e27f6b772057c9b3f87de2cc1737faffc",
+      "url": "https://codeload.github.com/FFmpeg/nv-codec-headers/tar.gz/eddcea9e27f6b772057c9b3f87de2cc1737faffc",
+      "gitmodules": [],
+      "asset": "ffnvcodec.tar.gz",
+      "sha256": "ea251ed884765b7523e0f4fa814dfd9acd7b5dcc43878cad744b77a46b429e48",
+      "bytes": 86262,
+      "status": "collected"
+    },
+    {
+      "name": "flite",
+      "version": "v2.2-55-g6c9f20d",
+      "repo": "festvox/flite",
+      "ref": "6c9f20d",
+      "commit": "6c9f20dc915b17f5619340069889db0aa007fcdc",
+      "url": "https://codeload.github.com/festvox/flite/tar.gz/6c9f20dc915b17f5619340069889db0aa007fcdc",
+      "gitmodules": [],
+      "asset": "flite.tar.gz",
+      "sha256": "5d23a2c6248568708aff4996015baed49f02ccc2ec4de17de3b9e13b95491ce6",
+      "bytes": 20236976,
+      "status": "collected"
+    },
+    {
+      "name": "freetype",
+      "version": "VER-2-14-3",
+      "repo": "freetype/freetype",
+      "ref": "VER-2-14-3",
+      "commit": "0a0221a1347e2f1e07c395263540026e9a0aa7c7",
+      "url": "https://codeload.github.com/freetype/freetype/tar.gz/0a0221a1347e2f1e07c395263540026e9a0aa7c7",
+      "gitmodules": [
+        "[submodule \"dlg\"]\n\tpath = subprojects/dlg\n\turl = https://github.com/nyorain/dlg.git\n"
+      ],
+      "asset": "freetype.tar.gz",
+      "sha256": "11cd478953fc1d382f20a233b8e2aed6c31b47cbf0568c4bdb3334bcc1550698",
+      "bytes": 2517889,
+      "status": "collected",
+      "remaining_gap": "Submodule source closure not collected/verified; see gitmodules."
+    },
+    {
+      "name": "frei0r",
+      "version": "v3.5.0-4-g5585a36",
+      "repo": "dyne/frei0r",
+      "ref": "5585a36",
+      "commit": "5585a3658253b762d641292430a51cb1a591230c",
+      "url": "https://codeload.github.com/dyne/frei0r/tar.gz/5585a3658253b762d641292430a51cb1a591230c",
+      "gitmodules": [],
+      "asset": "frei0r.tar.gz",
+      "sha256": "6bd30a4141cee17f2ab12e2ce7db2529c2a05b5dd3dce0c21a397a5d21e30d13",
+      "bytes": 4275280,
+      "status": "collected"
+    },
+    {
+      "name": "fribidi",
+      "version": "v1.0.16-19-gc928e4c",
+      "repo": "fribidi/fribidi",
+      "ref": "c928e4c",
+      "commit": "c928e4c77549de59e057f72bbbec1e38ce8b43bd",
+      "url": "https://codeload.github.com/fribidi/fribidi/tar.gz/c928e4c77549de59e057f72bbbec1e38ce8b43bd",
+      "gitmodules": [],
+      "asset": "fribidi.tar.gz",
+      "sha256": "9a4bb6ec1a1aff287a6b5e3ff6112cb1fa6c066697674c6b0b8fd5260ee904ba",
+      "bytes": 2143959,
+      "status": "collected"
+    },
+    {
+      "name": "gsm",
+      "version": "1.0.24",
+      "url": "https://www.quut.com/gsm/gsm-1.0.24.tar.gz",
+      "gitmodules": [],
+      "asset": "gsm.tar.gz",
+      "sha256": "a3c40c6471928383f4abfcb2e8f24012a1f562be2f17b8d672145d5986681a92",
+      "bytes": 66597,
+      "status": "collected"
+    },
+    {
+      "name": "harfbuzz",
+      "version": "14.4.0-108-g64e2b532",
+      "repo": "harfbuzz/harfbuzz",
+      "ref": "64e2b532",
+      "commit": "64e2b53235aa33b5bad5442449a092b5729be66a",
+      "url": "https://codeload.github.com/harfbuzz/harfbuzz/tar.gz/64e2b53235aa33b5bad5442449a092b5729be66a",
+      "gitmodules": [],
+      "asset": "harfbuzz.tar.gz",
+      "sha256": "72f31b96fe68b9b1e8e9ac4af3f79cc5f228202302da45e81833e579c5219489",
+      "bytes": 38781344,
+      "status": "collected"
+    },
+    {
+      "name": "ladspa-sdk",
+      "version": "1.17",
+      "url": "https://www.ladspa.org/download/ladspa_sdk_1.17.tgz",
+      "gitmodules": [],
+      "asset": "ladspa-sdk.tar.gz",
+      "sha256": "27d24f279e4b81bd17ecbdcc38e4c42991bb388826c0b200067ce0eb59d3da5b",
+      "bytes": 71053,
+      "status": "collected"
+    },
+    {
+      "name": "lame",
+      "version": "3.100",
+      "url": "https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz",
+      "gitmodules": [],
+      "asset": "lame.tar.gz",
+      "sha256": "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e",
+      "bytes": 1524133,
+      "status": "collected"
+    },
+    {
+      "name": "lc3",
+      "version": "1.1.3",
+      "repo": "google/liblc3",
+      "ref": "v1.1.3",
+      "commit": "96a3af0beb5487aca3b98a4b992a539a1f6d80d1",
+      "url": "https://codeload.github.com/google/liblc3/tar.gz/96a3af0beb5487aca3b98a4b992a539a1f6d80d1",
+      "gitmodules": [],
+      "asset": "lc3.tar.gz",
+      "sha256": "8f2af2202a5fca47cc91bbc0f3fee8ab07b2f64027b66cb140db36c0f22edfeb",
+      "bytes": 1660980,
+      "status": "collected"
+    },
+    {
+      "name": "lcms2",
+      "version": "2.16",
+      "repo": "mm2/Little-CMS",
+      "ref": "lcms2.16",
+      "commit": "453bafeb85b4ef96498866b7a8eadcc74dff9223",
+      "url": "https://codeload.github.com/mm2/Little-CMS/tar.gz/453bafeb85b4ef96498866b7a8eadcc74dff9223",
+      "gitmodules": [],
+      "asset": "lcms2.tar.gz",
+      "sha256": "4018d2400aaf37aa02242b09f41511092ed51bd3ee3d04ee7e08640de9162b9f",
+      "bytes": 7597797,
+      "status": "collected"
+    },
+    {
+      "name": "lensfun",
+      "version": "v0.3.95-2012-g12f5976c",
+      "repo": "lensfun/lensfun",
+      "ref": "12f5976c",
+      "commit": "12f5976ce30c024f98c420835125b9676ac07811",
+      "url": "https://codeload.github.com/lensfun/lensfun/tar.gz/12f5976ce30c024f98c420835125b9676ac07811",
+      "gitmodules": [],
+      "asset": "lensfun.tar.gz",
+      "sha256": "937ba5c7e43cccc7502dc4ffaaf043901067105f923f6f2b40fbd0f5f8ea42a5",
+      "bytes": 2933116,
+      "status": "collected"
+    },
+    {
+      "name": "libass",
+      "version": "0.17.5-8-gb2fe9d8",
+      "repo": "libass/libass",
+      "ref": "b2fe9d8",
+      "commit": "b2fe9d8770678a7b5271387d38c20657ebf3429a",
+      "url": "https://codeload.github.com/libass/libass/tar.gz/b2fe9d8770678a7b5271387d38c20657ebf3429a",
+      "gitmodules": [],
+      "asset": "libass.tar.gz",
+      "sha256": "1f8d0547aa6a40895baee0338adaaae7d8e94406f971a4602957cdbbe6f7d495",
+      "bytes": 352548,
+      "status": "collected"
+    },
+    {
+      "name": "libbluray",
+      "version": "1.5.1",
+      "url": "https://code.videolan.org/videolan/libbluray/-/archive/1.5.1/libbluray-1.5.1.tar.gz",
+      "gitmodules": [
+        "[submodule \"contrib/libudfread\"]\n\tpath = contrib/libudfread\n\turl = https://code.videolan.org/videolan/libudfread.git\n"
+      ],
+      "asset": "libbluray.tar.gz",
+      "sha256": "ee46f99adc591d18a9485b404cb04be6ba6fcde5bd45590ea94d0c1432d448c9",
+      "bytes": 615621,
+      "status": "collected",
+      "remaining_gap": "Submodule source closure not collected/verified; see gitmodules."
+    },
+    {
+      "name": "libcaca",
+      "version": "0.99.",
+      "gap": "Truncated version in packager README; exact revision unknown.",
+      "status": "gap"
+    },
+    {
+      "name": "libcdio-paranoia",
+      "version": "10.2",
+      "gap": "README says 10.2, but upstream archives encode a second libcdio version; exact pairing unknown.",
+      "status": "gap"
+    },
+    {
+      "name": "libgme",
+      "version": "0.6.6",
+      "repo": "libgme/game-music-emu",
+      "ref": "0.6.6",
+      "commit": "e5088858f504c200a65b798fa9553dabff089458",
+      "url": "https://codeload.github.com/libgme/game-music-emu/tar.gz/e5088858f504c200a65b798fa9553dabff089458",
+      "gitmodules": [],
+      "asset": "libgme.tar.gz",
+      "sha256": "f31193bb613de90e7c47af00ec3c449e273da818ec187b9f27ac46d27cbba635",
+      "bytes": 360095,
+      "status": "collected"
+    },
+    {
+      "name": "libilbc",
+      "version": "v3.0.4-346-g6adb26d4a4",
+      "repo": "TimothyGu/libilbc",
+      "ref": "6adb26d4a4",
+      "commit": "6adb26d4a4e159cd66d4b4c5e411cd3de0ab6b5e",
+      "url": "https://codeload.github.com/TimothyGu/libilbc/tar.gz/6adb26d4a4e159cd66d4b4c5e411cd3de0ab6b5e",
+      "gitmodules": [
+        "[submodule \"abseil\"]\n\tpath = abseil-cpp\n\turl = https://github.com/abseil/abseil-cpp.git\n"
+      ],
+      "asset": "libilbc.tar.gz",
+      "sha256": "6a812b2df5e223d4e2debceb117251f2099f3effe7c6677f4b5fc9c96a184e38",
+      "bytes": 232560,
+      "status": "collected",
+      "remaining_gap": "Submodule source closure not collected/verified; see gitmodules."
+    },
+    {
+      "name": "libjxl",
+      "version": "v0.12-snapshot-14-g0754c260",
+      "repo": "libjxl/libjxl",
+      "ref": "0754c260",
+      "commit": "0754c260190adf38a972b8da2958ded17790e3c5",
+      "url": "https://codeload.github.com/libjxl/libjxl/tar.gz/0754c260190adf38a972b8da2958ded17790e3c5",
+      "gitmodules": [
+        "[submodule \"third_party/brotli\"]\n\tpath = third_party/brotli\n\turl = https://github.com/google/brotli\n[submodule \"third_party/lcms\"]\n\tpath = third_party/lcms\n\turl = https://github.com/mm2/Little-CMS\n[submodule \"third_party/googletest\"]\n\tpath = third_party/googletest\n\turl = https://github.com/google/googletest\n[submodule \"third_party/sjpeg\"]\n\tpath = third_party/sjpeg\n\turl = https://github.com/webmproject/sjpeg.git\n[submodule \"third_party/skcms\"]\n\tpath = third_party/skcms\n\turl = https://github.com/google/skcms\n[submodule \"third_party/highway\"]\n\tpath = third_party/highway\n\turl = https://github.com/google/highway\n[submodule \"third_party/libpng\"]\n\tpath = third_party/libpng\n\turl = https://github.com/pnggroup/libpng.git\n[submodule \"third_party/zlib\"]\n\tpath = third_party/zlib\n\turl = https://github.com/madler/zlib.git\n[submodule \"third_party/testdata\"]\n\tpath = testdata\n\turl = https://github.com/libjxl/testdata\n[submodule \"third_party/libjpeg-turbo\"]\n\tpath = third_party/libjpeg-turbo\n\turl = https://github.com/libjpeg-turbo/libjpeg-turbo.git\n"
+      ],
+      "asset": "libjxl.tar.gz",
+      "sha256": "0692341a1aedf1f2a683d257545e1f32057bcb25cf3437288154ca4e912dc1cb",
+      "bytes": 1706746,
+      "status": "collected",
+      "remaining_gap": "Submodule source closure not collected/verified; see gitmodules."
+    },
+    {
+      "name": "libmodplug",
+      "version": "0.8.9.0",
+      "url": "https://downloads.sourceforge.net/project/modplug-xmms/libmodplug/0.8.9.0/libmodplug-0.8.9.0.tar.gz",
+      "gitmodules": [],
+      "asset": "libmodplug.tar.gz",
+      "sha256": "457ca5a6c179656d66c01505c0d95fafaead4329b9dbaa0f997d00a3508ad9de",
+      "bytes": 576566,
+      "status": "collected"
+    },
+    {
+      "name": "libopencore-amrnb",
+      "version": "0.1.6",
+      "url": "https://downloads.sourceforge.net/project/opencore-amr/opencore-amr/opencore-amr-0.1.6.tar.gz",
+      "gitmodules": [],
+      "asset": "libopencore-amrnb.tar.gz",
+      "sha256": "483eb4061088e2b34b358e47540b5d495a96cd468e361050fae615b1809dc4a1",
+      "bytes": 939179,
+      "status": "collected"
+    },
+    {
+      "name": "libopencore-amrwb",
+      "version": "0.1.6",
+      "url": "https://downloads.sourceforge.net/project/opencore-amr/opencore-amr/opencore-amr-0.1.6.tar.gz",
+      "gitmodules": [],
+      "asset": "libopencore-amrwb.tar.gz",
+      "sha256": "483eb4061088e2b34b358e47540b5d495a96cd468e361050fae615b1809dc4a1",
+      "bytes": 939179,
+      "status": "collected"
+    },
+    {
+      "name": "libplacebo",
+      "version": "v7.360.0-124-g3330a51",
+      "repo": "haasn/libplacebo",
+      "ref": "3330a51",
+      "commit": "3330a515d62139259c26239014f286e233bd3a5c",
+      "url": "https://codeload.github.com/haasn/libplacebo/tar.gz/3330a515d62139259c26239014f286e233bd3a5c",
+      "gitmodules": [
+        "[submodule \"demos/3rdparty/nuklear\"]\n\tpath = demos/3rdparty/nuklear\n\turl = https://github.com/Immediate-Mode-UI/Nuklear.git\n[submodule \"3rdparty/glad\"]\n\tpath = 3rdparty/glad\n\turl = https://github.com/Dav1dde/glad\n[submodule \"3rdparty/jinja\"]\n\tpath = 3rdparty/jinja\n\turl = https://github.com/pallets/jinja\n[submodule \"3rdparty/markupsafe\"]\n\tpath = 3rdparty/markupsafe\n\turl = https://github.com/pallets/markupsafe\n[submodule \"3rdparty/Vulkan-Headers\"]\n\tpath = 3rdparty/Vulkan-Headers\n\turl = https://github.com/KhronosGroup/Vulkan-Headers\n[submodule \"3rdparty/fast_float\"]\n\tpath = 3rdparty/fast_float\n\turl = https://github.com/fastfloat/fast_float.git\n"
+      ],
+      "asset": "libplacebo.tar.gz",
+      "sha256": "57b8b2beaba218523cef9839af12c9d44785b6cf8e5f79ca3aa55367d7420c80",
+      "bytes": 875287,
+      "status": "collected",
+      "remaining_gap": "Submodule source closure not collected/verified; see gitmodules."
+    },
+    {
+      "name": "libsoxr",
+      "version": "0.1.3",
+      "repo": "chirlu/soxr",
+      "ref": "0.1.3",
+      "commit": "945b592b70470e29f917f4de89b4281fbbd540c0",
+      "url": "https://codeload.github.com/chirlu/soxr/tar.gz/945b592b70470e29f917f4de89b4281fbbd540c0",
+      "gitmodules": [],
+      "asset": "libsoxr.tar.gz",
+      "sha256": "ae970b44833c7dd2b088d5928b27c7f1796198ff5bc5386b90393aaf33e53d51",
+      "bytes": 144522,
+      "status": "collected"
+    },
+    {
+      "name": "libssh",
+      "version": "0.12.2",
+      "url": "https://www.libssh.org/files/0.12/libssh-0.12.2.tar.xz",
+      "gitmodules": [],
+      "asset": "libssh.tar.xz",
+      "sha256": "49560f677d96e3706a904ac2de1116e25f3680937d51e5c92198fcba4a1c1e9f",
+      "bytes": 759680,
+      "status": "collected"
+    },
+    {
+      "name": "libtheora",
+      "version": "v1.2.0",
+      "repo": "xiph/theora",
+      "ref": "v1.2.0",
+      "commit": "8e4808736e9c181b971306cc3f05df9e61354004",
+      "url": "https://codeload.github.com/xiph/theora/tar.gz/8e4808736e9c181b971306cc3f05df9e61354004",
+      "gitmodules": [],
+      "asset": "libtheora.tar.gz",
+      "sha256": "83e1c8682d6496352286fa0967aeda5d78c422110312d111cf99fdf03ed73db0",
+      "bytes": 1220802,
+      "status": "collected"
+    },
+    {
+      "name": "libwebp",
+      "version": "v1.6.0-249-g1f34635",
+      "repo": "webmproject/libwebp",
+      "ref": "1f34635",
+      "commit": "1f346354b670aeb804cb68fcd7e1718a1b8ea555",
+      "url": "https://codeload.github.com/webmproject/libwebp/tar.gz/1f346354b670aeb804cb68fcd7e1718a1b8ea555",
+      "gitmodules": [],
+      "asset": "libwebp.tar.gz",
+      "sha256": "c7ff1a34a35575605582336b45a39269485523aa40b4f40efb69bf08cbc0360d",
+      "bytes": 3866039,
+      "status": "collected"
+    },
+    {
+      "name": "openal-soft",
+      "version": "1.25.2-48-g7532541",
+      "repo": "kcat/openal-soft",
+      "ref": "7532541",
+      "commit": "7532541b537a4c03b2066277bfbe77150f147bfa",
+      "url": "https://codeload.github.com/kcat/openal-soft/tar.gz/7532541b537a4c03b2066277bfbe77150f147bfa",
+      "gitmodules": [],
+      "asset": "openal-soft.tar.gz",
+      "sha256": "e6b3c3973a5c21cb71a3ad190d600508e957b5e5096c7d9a263dd0e0a90d9214",
+      "bytes": 1609497,
+      "status": "collected"
+    },
+    {
+      "name": "openapv",
+      "version": "v0.3.0.0-9-ga5312e4",
+      "repo": "AcademySoftwareFoundation/openapv",
+      "ref": "a5312e4",
+      "commit": "a5312e4fa405057ff0be2c370283fabfe588c1f4",
+      "url": "https://codeload.github.com/AcademySoftwareFoundation/openapv/tar.gz/a5312e4fa405057ff0be2c370283fabfe588c1f4",
+      "gitmodules": [],
+      "asset": "openapv.tar.gz",
+      "sha256": "09ac4b9a3d0f3061e790e0e905369948fba1e89621e02e27a5b3882c8dbe75ea",
+      "bytes": 136868808,
+      "status": "collected"
+    },
+    {
+      "name": "OpenCL-Headers",
+      "version": "",
+      "gap": "Exact source origin/revision not established; no substitute selected.",
+      "status": "gap"
+    },
+    {
+      "name": "openjpeg2",
+      "version": "2.5.4",
+      "repo": "uclouvain/openjpeg",
+      "ref": "v2.5.4",
+      "commit": "6c4a29b00211eb0430fa0e5e890f1ce5c80f409f",
+      "url": "https://codeload.github.com/uclouvain/openjpeg/tar.gz/6c4a29b00211eb0430fa0e5e890f1ce5c80f409f",
+      "gitmodules": [],
+      "asset": "openjpeg2.tar.gz",
+      "sha256": "c2bb373d68286ef475713f251504f59be6e44980dc5c56314bd4a7681fc69fce",
+      "bytes": 2159835,
+      "status": "collected"
+    },
+    {
+      "name": "openmpt",
+      "version": "libopenmpt-0.6.30-3-g6c0a06bc",
+      "repo": "OpenMPT/openmpt",
+      "ref": "6c0a06bc",
+      "commit": "6c0a06bc2a3b9588503fc627aad3a47ecdc6d0d0",
+      "url": "https://codeload.github.com/OpenMPT/openmpt/tar.gz/6c0a06bc2a3b9588503fc627aad3a47ecdc6d0d0",
+      "gitmodules": [],
+      "asset": "openmpt.tar.gz",
+      "sha256": "553b5f4f70b24de7eeba25e3b575ddde2c800ff048081d679425aef7d23665c7",
+      "bytes": 17427966,
+      "status": "collected"
+    },
+    {
+      "name": "opus",
+      "version": "v1.6.1-68-g503d81b1",
+      "repo": "xiph/opus",
+      "ref": "503d81b1",
+      "commit": "503d81b138d76621aae4b12786e90de48aa8db3a",
+      "url": "https://codeload.github.com/xiph/opus/tar.gz/503d81b138d76621aae4b12786e90de48aa8db3a",
+      "gitmodules": [
+        ""
+      ],
+      "asset": "opus.tar.gz",
+      "sha256": "e34101b726c033be40e3f5a2695d086362d59069554ffd46800c38a13eade1f7",
+      "bytes": 4957402,
+      "status": "collected",
+      "remaining_gap": "Submodule source closure not collected/verified; see gitmodules."
+    },
+    {
+      "name": "qrencode",
+      "version": "4.1.1",
+      "repo": "fukuchi/libqrencode",
+      "ref": "v4.1.1",
+      "commit": "715e29fd4cd71b6e452ae0f4e36d917b43122ce8",
+      "url": "https://codeload.github.com/fukuchi/libqrencode/tar.gz/715e29fd4cd71b6e452ae0f4e36d917b43122ce8",
+      "gitmodules": [],
+      "asset": "qrencode.tar.gz",
+      "sha256": "7777a49d6b838347ccc35dadd78e47bcf3962536da1b047ccd06a432cf796db9",
+      "bytes": 190703,
+      "status": "collected"
+    },
+    {
+      "name": "quirc",
+      "version": "1.2",
+      "repo": "dlbeer/quirc",
+      "ref": "v1.2",
+      "commit": "542848dd6b9b0eaa9587bbf25b9bc67bd8a71fca",
+      "url": "https://codeload.github.com/dlbeer/quirc/tar.gz/542848dd6b9b0eaa9587bbf25b9bc67bd8a71fca",
+      "gitmodules": [],
+      "asset": "quirc.tar.gz",
+      "sha256": "bae99cf0debe866f2286f8491e39ab84e9187ba865d949f5616e36a560c791c6",
+      "bytes": 42922,
+      "status": "collected"
+    },
+    {
+      "name": "rav1e",
+      "version": "p20250624-8-g31435de",
+      "repo": "xiph/rav1e",
+      "ref": "31435de",
+      "commit": "31435de9d76fddd38f6dcc31d4014574cebb2092",
+      "url": "https://codeload.github.com/xiph/rav1e/tar.gz/31435de9d76fddd38f6dcc31d4014574cebb2092",
+      "gitmodules": [],
+      "asset": "rav1e.tar.gz",
+      "sha256": "ac56fef82e5f41b53d2c6088f4b0693380c389a55665a698ba768908ee17f073",
+      "bytes": 3043374,
+      "status": "collected"
+    },
+    {
+      "name": "rist",
+      "version": "0.2.20",
+      "url": "https://code.videolan.org/rist/librist/-/archive/v0.2.20/librist-v0.2.20.tar.gz",
+      "gitmodules": [],
+      "asset": "rist.tar.gz",
+      "sha256": "9e40eeb87f014790531ad41326cc271b930a65962e4b15231b301fc59b29fe31",
+      "bytes": 3507334,
+      "status": "collected"
+    },
+    {
+      "name": "rubberband",
+      "version": "v4.0.0",
+      "repo": "breakfastquay/rubberband",
+      "ref": "v4.0.0",
+      "commit": "1d95888bec3ae0a17c0c4af791810d5a63f6bc35",
+      "url": "https://codeload.github.com/breakfastquay/rubberband/tar.gz/1d95888bec3ae0a17c0c4af791810d5a63f6bc35",
+      "gitmodules": [],
+      "asset": "rubberband.tar.gz",
+      "sha256": "0d6fe8fcc54d8e0b7da1a67ebdb0129dd62f983ecbfb66650c65f977d46fe20f",
+      "bytes": 290593,
+      "status": "collected"
+    },
+    {
+      "name": "SDL",
+      "version": "release-2.32.0-234-gb90ac9502",
+      "repo": "libsdl-org/SDL",
+      "ref": "b90ac9502",
+      "commit": "b90ac95029d801c5abc59472ba8e2200dff31e1e",
+      "url": "https://codeload.github.com/libsdl-org/SDL/tar.gz/b90ac95029d801c5abc59472ba8e2200dff31e1e",
+      "gitmodules": [],
+      "asset": "SDL.tar.gz",
+      "sha256": "c750281ef7ed34deb2c36eb971e8acf65198372d6dde86cf590190312353c284",
+      "bytes": 7908795,
+      "status": "collected"
+    },
+    {
+      "name": "shine",
+      "version": "3.1.1",
+      "repo": "toots/shine",
+      "ref": "v3.1.1",
+      "commit": "97f188efc3dc90315b79a2af1f477c0c18d85e82",
+      "url": "https://codeload.github.com/toots/shine/tar.gz/97f188efc3dc90315b79a2af1f477c0c18d85e82",
+      "gitmodules": [],
+      "asset": "shine.tar.gz",
+      "sha256": "4c9980cdcea30bc52641d1e5ad5dfb845e139ffcd8615522d73ec2142e37d50d",
+      "bytes": 940531,
+      "status": "collected"
+    },
+    {
+      "name": "snappy",
+      "version": "1.2.2",
+      "repo": "google/snappy",
+      "ref": "1.2.2",
+      "commit": "6af9287fbdb913f0794d0148c6aa43b58e63c8e3",
+      "url": "https://codeload.github.com/google/snappy/tar.gz/6af9287fbdb913f0794d0148c6aa43b58e63c8e3",
+      "gitmodules": [
+        "[submodule \"third_party/benchmark\"]\n\tpath = third_party/benchmark\n\turl = https://github.com/google/benchmark.git\n[submodule \"third_party/googletest\"]\n\tpath = third_party/googletest\n\turl = https://github.com/google/googletest.git\n"
+      ],
+      "asset": "snappy.tar.gz",
+      "sha256": "31c566ed653abfa68963232e52a97b9b89841d5255dad3c88bd9d74db3039d28",
+      "bytes": 1109089,
+      "status": "collected",
+      "remaining_gap": "Submodule source closure not collected/verified; see gitmodules."
+    },
+    {
+      "name": "speex",
+      "version": "Speex-1.2.1-51-g0589522",
+      "repo": "xiph/speex",
+      "ref": "0589522",
+      "commit": "05895229896dc942d453446eba6f9f5ddcf95422",
+      "url": "https://codeload.github.com/xiph/speex/tar.gz/05895229896dc942d453446eba6f9f5ddcf95422",
+      "gitmodules": [],
+      "asset": "speex.tar.gz",
+      "sha256": "adcf98e09a59a5f07baefb5007e4619b6da7692c1fd563db6d617198f6e9e021",
+      "bytes": 1050924,
+      "status": "collected"
+    },
+    {
+      "name": "srt",
+      "version": "v1.5.7-7-gcae8f62",
+      "repo": "Haivision/srt",
+      "ref": "cae8f62",
+      "commit": "cae8f624a5a777066d12512f7b60debc260bdfa5",
+      "url": "https://codeload.github.com/Haivision/srt/tar.gz/cae8f624a5a777066d12512f7b60debc260bdfa5",
+      "gitmodules": [
+        "[submodule \"submodules/abi-compliance-checker\"]\n\tpath = submodules/abi-compliance-checker\n\turl = https://github.com/lvc/abi-compliance-checker.git\n"
+      ],
+      "asset": "srt.tar.gz",
+      "sha256": "53bd9d85536fa903a250544df92fbc94529ffa307afcbf8f1636c8decdfabf98",
+      "bytes": 1803179,
+      "status": "collected",
+      "remaining_gap": "Submodule source closure not collected/verified; see gitmodules."
+    },
+    {
+      "name": "SVT-AV1",
+      "version": "v4.2.0-cqp-extended-52-g0c1c4deca",
+      "gap": "Exact source origin/revision not established; no substitute selected.",
+      "status": "gap"
+    },
+    {
+      "name": "SVT-JPEG-XS",
+      "version": "v0.9.0-96-g43cc4b4",
+      "repo": "OpenVisualCloud/SVT-JPEG-XS",
+      "ref": "43cc4b4",
+      "commit": "43cc4b409f1a2f6d5ac66910e7d41426ceb6c016",
+      "url": "https://codeload.github.com/OpenVisualCloud/SVT-JPEG-XS/tar.gz/43cc4b409f1a2f6d5ac66910e7d41426ceb6c016",
+      "gitmodules": [],
+      "asset": "SVT-JPEG-XS.tar.gz",
+      "sha256": "f2589bf91f14b7982335c69c92ad2c9b90eac327ba18ea17c51353030231f1ca",
+      "bytes": 1603170,
+      "status": "collected"
+    },
+    {
+      "name": "twolame",
+      "version": "0.4.0",
+      "url": "https://downloads.sourceforge.net/project/twolame/twolame/0.4.0/twolame-0.4.0.tar.gz",
+      "gitmodules": [],
+      "asset": "twolame.tar.gz",
+      "sha256": "cc35424f6019a88c6f52570b63e1baf50f62963a3eac52a03a800bb070d7c87d",
+      "bytes": 890908,
+      "status": "collected"
+    },
+    {
+      "name": "uavs3d",
+      "version": "1.2",
+      "repo": "uavs3/uavs3d",
+      "ref": "1.2",
+      "commit": "0e20d2c291853f196c68922a264bcd8471d75b68",
+      "url": "https://codeload.github.com/uavs3/uavs3d/tar.gz/0e20d2c291853f196c68922a264bcd8471d75b68",
+      "gitmodules": [],
+      "asset": "uavs3d.tar.gz",
+      "sha256": "1c1eb778b6080bc01493180ea7ae671c6444ce3aa760b5d021ba882eb0f9e3a0",
+      "bytes": 629567,
+      "status": "collected"
+    },
+    {
+      "name": "VAAPI",
+      "version": "2.25.0.",
+      "gap": "Truncated version in packager README; exact revision unknown.",
+      "status": "gap"
+    },
+    {
+      "name": "vidstab",
+      "version": "v1.1.2-214-ge2445c4",
+      "repo": "georgmartius/vid.stab",
+      "ref": "e2445c4",
+      "commit": "e2445c4081658318223762a696eb1c645c2d7168",
+      "url": "https://codeload.github.com/georgmartius/vid.stab/tar.gz/e2445c4081658318223762a696eb1c645c2d7168",
+      "gitmodules": [],
+      "asset": "vidstab.tar.gz",
+      "sha256": "39506541c073b2be1e376b59fc90e6a79ba4d16cbf4a4a2a58a6badc3a4ce1c3",
+      "bytes": 316810,
+      "status": "collected"
+    },
+    {
+      "name": "vmaf",
+      "version": "v3.2.0-13-gf85a8536",
+      "repo": "Netflix/vmaf",
+      "ref": "f85a8536",
+      "commit": "f85a853692a8c730d0270cd733c8bb30b5b93b7c",
+      "url": "https://codeload.github.com/Netflix/vmaf/tar.gz/f85a853692a8c730d0270cd733c8bb30b5b93b7c",
+      "gitmodules": [],
+      "asset": "vmaf.tar.gz",
+      "sha256": "0cafe43e1798e6ba5d47cb1cb475665cd8b81a8f6965ff19112d062449b6bacd",
+      "bytes": 18589976,
+      "status": "collected"
+    },
+    {
+      "name": "vo-amrwbenc",
+      "version": "0.1.3",
+      "url": "https://downloads.sourceforge.net/project/opencore-amr/vo-amrwbenc/vo-amrwbenc-0.1.3.tar.gz",
+      "gitmodules": [],
+      "asset": "vo-amrwbenc.tar.gz",
+      "sha256": "5652b391e0f0e296417b841b02987d3fd33e6c0af342c69542cbb016a71d9d4e",
+      "bytes": 608936,
+      "status": "collected"
+    },
+    {
+      "name": "vorbis",
+      "version": "v1.3.7-37-g1b75110b",
+      "repo": "xiph/vorbis",
+      "ref": "1b75110b",
+      "commit": "1b75110b5a2754ba1931d82dd83cb822b266a21d",
+      "url": "https://codeload.github.com/xiph/vorbis/tar.gz/1b75110b5a2754ba1931d82dd83cb822b266a21d",
+      "gitmodules": [],
+      "asset": "vorbis.tar.gz",
+      "sha256": "bd0f08c8a63debdce27dd71de7d953f9c92e410d1cfe263220bcb49fff2ab749",
+      "bytes": 1243488,
+      "status": "collected"
+    },
+    {
+      "name": "VPL",
+      "version": "2.17",
+      "repo": "intel/libvpl",
+      "ref": "v2.17.0",
+      "commit": "d77f9195cf495b937631607333288fd917ae8939",
+      "url": "https://codeload.github.com/intel/libvpl/tar.gz/d77f9195cf495b937631607333288fd917ae8939",
+      "gitmodules": [],
+      "asset": "VPL.tar.gz",
+      "sha256": "0a73dcda7abd6cde00d11a58dceb25670a93df5e98c80ef9c96aa1fcdff8ce9a",
+      "bytes": 12977677,
+      "status": "collected"
+    },
+    {
+      "name": "vpx",
+      "version": "v1.17.0-57-gd2413e2ca",
+      "repo": "webmproject/libvpx",
+      "ref": "d2413e2ca",
+      "commit": "d2413e2ca11039724ca33bb4d661ca2c94cb501e",
+      "url": "https://codeload.github.com/webmproject/libvpx/tar.gz/d2413e2ca11039724ca33bb4d661ca2c94cb501e",
+      "gitmodules": [],
+      "asset": "vpx.tar.gz",
+      "sha256": "a98cd6c7b3f9e7387c11852ea0278240ba42e3b916b17cabbbf3b03eed10a3f4",
+      "bytes": 5681754,
+      "status": "collected"
+    },
+    {
+      "name": "vulkan-loader",
+      "version": "v1.4.362-11-gbde79ad2",
+      "repo": "KhronosGroup/Vulkan-Loader",
+      "ref": "bde79ad2",
+      "commit": "bde79ad2dd832db9180c4a6eca2e84ceb12b1bb0",
+      "url": "https://codeload.github.com/KhronosGroup/Vulkan-Loader/tar.gz/bde79ad2dd832db9180c4a6eca2e84ceb12b1bb0",
+      "gitmodules": [],
+      "asset": "vulkan-loader.tar.gz",
+      "sha256": "df3c9452f25cc388c6b89e383dcd500ab2cada5cf2fc0d1d2b39751be91bcee7",
+      "bytes": 1867021,
+      "status": "collected"
+    },
+    {
+      "name": "vvenc",
+      "version": "v1.14.0-177-g8370641",
+      "repo": "fraunhoferhhi/vvenc",
+      "ref": "8370641",
+      "commit": "8370641c53636c4c0db251577fb4965c2b29b7e1",
+      "url": "https://codeload.github.com/fraunhoferhhi/vvenc/tar.gz/8370641c53636c4c0db251577fb4965c2b29b7e1",
+      "gitmodules": [],
+      "asset": "vvenc.tar.gz",
+      "sha256": "6ffdfe25592c6fdc44a12e013ea2fa2b14619c843eead413604a6afd277af558",
+      "bytes": 2394595,
+      "status": "collected"
+    },
+    {
+      "name": "whisper.cpp",
+      "version": "1.9.4",
+      "repo": "ggml-org/whisper.cpp",
+      "ref": "v1.9.4",
+      "commit": "927cfce34f31707e17f2bff35c349632fb9e2c3a",
+      "url": "https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/927cfce34f31707e17f2bff35c349632fb9e2c3a",
+      "gitmodules": [],
+      "asset": "whisper.cpp.tar.gz",
+      "sha256": "41b664fee09e79176ac277b5237debec34f8d74af3c7d71f333f1ec67989ecde",
+      "bytes": 9357755,
+      "status": "collected"
+    },
+    {
+      "name": "x264",
+      "version": "v0.165.3223",
+      "gap": "Exact source origin/revision not established; no substitute selected.",
+      "status": "gap"
+    },
+    {
+      "name": "x265",
+      "version": "4.3-45-g116b875",
+      "ref": "116b875",
+      "repo": "videolan/x265",
+      "status": "gap",
+      "gap": "HTTP Error 422: Unprocessable Entity"
+    },
+    {
+      "name": "xavs2",
+      "version": "1.4",
+      "repo": "pkuvcl/xavs2",
+      "ref": "1.4",
+      "commit": "eae1e8b9d12468059bdd7dee893508e470fa83d8",
+      "url": "https://codeload.github.com/pkuvcl/xavs2/tar.gz/eae1e8b9d12468059bdd7dee893508e470fa83d8",
+      "gitmodules": [],
+      "asset": "xavs2.tar.gz",
+      "sha256": "48d69abb070e6326b8894fd88f61d696eb6d4626cd052fecfeb36b4d528c270c",
+      "bytes": 836207,
+      "status": "collected"
+    },
+    {
+      "name": "xevd",
+      "version": "0.7.0",
+      "repo": "mpeg5/xevd",
+      "ref": "v0.7.0",
+      "commit": "0f066b3ea33834fe4e25b41c32c66f912f0b5d30",
+      "url": "https://codeload.github.com/mpeg5/xevd/tar.gz/0f066b3ea33834fe4e25b41c32c66f912f0b5d30",
+      "gitmodules": [],
+      "asset": "xevd.tar.gz",
+      "sha256": "58a313988f39217d7f32843c5db52484f3e647fb94d105e85601a445d6f79bfe",
+      "bytes": 361488,
+      "status": "collected"
+    },
+    {
+      "name": "xeve",
+      "version": "0.7.0",
+      "repo": "mpeg5/xeve",
+      "ref": "v0.7.0",
+      "commit": "4325639f8dff8274c023df3d7c1ca6d3cdcfc11b",
+      "url": "https://codeload.github.com/mpeg5/xeve/tar.gz/4325639f8dff8274c023df3d7c1ca6d3cdcfc11b",
+      "gitmodules": [],
+      "asset": "xeve.tar.gz",
+      "sha256": "2a7b366340a9318989c8c2260b47c3e08daf1c322868b085fd446821ceee7f0f",
+      "bytes": 878044,
+      "status": "collected"
+    },
+    {
+      "name": "xvid",
+      "version": "v1.3.7",
+      "url": "https://downloads.xvid.com/downloads/xvidcore-1.3.7.tar.gz",
+      "gitmodules": [],
+      "asset": "xvid.tar.gz",
+      "sha256": "abbdcbd39555691dd1c9b4d08f0a031376a3b211652c0d8b3b8aa9be1303ce2d",
+      "bytes": 820854,
+      "status": "collected"
+    },
+    {
+      "name": "zeromq",
+      "version": "4.3.5",
+      "repo": "zeromq/libzmq",
+      "ref": "v4.3.5",
+      "commit": "622fc6dde99ee172ebaa9c8628d85a7a1995a21d",
+      "url": "https://codeload.github.com/zeromq/libzmq/tar.gz/622fc6dde99ee172ebaa9c8628d85a7a1995a21d",
+      "gitmodules": [],
+      "asset": "zeromq.tar.gz",
+      "sha256": "65d021968f90d61fd50d8e50409bdd494b040602bfb043e1bd5647ab035db3b4",
+      "bytes": 876157,
+      "status": "collected"
+    },
+    {
+      "name": "zimg",
+      "version": "release-3.0.6-253-g67e0603",
+      "repo": "sekrit-twc/zimg",
+      "ref": "67e0603",
+      "commit": "67e0603271c080e22c8429856dd4a8a56587e61e",
+      "url": "https://codeload.github.com/sekrit-twc/zimg/tar.gz/67e0603271c080e22c8429856dd4a8a56587e61e",
+      "gitmodules": [
+        "[submodule \"test/extra/googletest\"]\n\tpath = test/extra/googletest\n\turl = https://github.com/google/googletest.git\n[submodule \"graphengine\"]\n\tpath = graphengine\n\turl = https://github.com/sekrit-twc/graphengine.git\n"
+      ],
+      "asset": "zimg.tar.gz",
+      "sha256": "539495d51fcd8c7ef9b89a611454e0c1173d18e8d4e743efdef67c4aa7e40d4f",
+      "bytes": 294243,
+      "status": "collected",
+      "remaining_gap": "Submodule source closure not collected/verified; see gitmodules."
+    },
+    {
+      "name": "zvbi",
+      "version": "v0.2.45",
+      "repo": "zapping-vbi/zvbi",
+      "ref": "v0.2.45",
+      "commit": "d3a5ee9f2b047bf16cd1ee5ccf6ec05ee75409d0",
+      "url": "https://codeload.github.com/zapping-vbi/zvbi/tar.gz/d3a5ee9f2b047bf16cd1ee5ccf6ec05ee75409d0",
+      "gitmodules": [],
+      "asset": "zvbi.tar.gz",
+      "sha256": "e0b339e277eef4083ba24a1b1696b5a05cdcd34736b023c8daf0aa11134cfec4",
+      "bytes": 944155,
+      "status": "collected"
+    },
+    {
+      "name": "packager-build-scripts-reference",
+      "version": "reference only; NOT exact build recipe",
+      "repo": "GyanD/media-autobuild_suite",
+      "ref": "05070f3f3151140a5c644ccd175c824cbf3513c9",
+      "commit": "05070f3f3151140a5c644ccd175c824cbf3513c9",
+      "url": "https://codeload.github.com/GyanD/media-autobuild_suite/tar.gz/05070f3f3151140a5c644ccd175c824cbf3513c9",
+      "gitmodules": [],
+      "asset": "packager-build-scripts-reference.tar.gz",
+      "sha256": "466fc90f0001ca5f1b820ed7aa82595d080d7f40586181029d7059e6f1b075f4",
+      "bytes": 94604,
+      "status": "collected"
+    },
+    {
+      "name": "bzlib",
+      "version": "",
+      "gap": "Enabled in packager README but exact version/source revision is absent.",
+      "status": "gap"
+    },
+    {
+      "name": "gmp",
+      "version": "",
+      "gap": "Enabled in packager README but exact version/source revision is absent.",
+      "status": "gap"
+    },
+    {
+      "name": "gnutls",
+      "version": "",
+      "gap": "Enabled in packager README but exact version/source revision is absent.",
+      "status": "gap"
+    },
+    {
+      "name": "iconv",
+      "version": "",
+      "gap": "Enabled in packager README but exact version/source revision is absent.",
+      "status": "gap"
+    },
+    {
+      "name": "libmysofa",
+      "version": "",
+      "gap": "Enabled in packager README but exact version/source revision is absent.",
+      "status": "gap"
+    },
+    {
+      "name": "libxml2",
+      "version": "",
+      "gap": "Enabled in packager README but exact version/source revision is absent.",
+      "status": "gap"
+    },
+    {
+      "name": "lzma",
+      "version": "",
+      "gap": "Enabled in packager README but exact version/source revision is absent.",
+      "status": "gap"
+    },
+    {
+      "name": "libfontconfig",
+      "version": "",
+      "gap": "Enabled in packager README but exact version/source revision is absent.",
+      "status": "gap"
+    },
+    {
+      "name": "zlib",
+      "version": "",
+      "gap": "Enabled in packager README but exact version/source revision is absent.",
+      "status": "gap"
+    },
+    {
+      "name": "libcdio",
+      "version": "",
+      "gap": "Enabled in packager README but exact version/source revision is absent.",
+      "status": "gap"
+    },
+    {
+      "name": "libmfx",
+      "version": "",
+      "gap": "Enabled in packager README but exact version/source revision is absent.",
+      "status": "gap"
+    }
+  ],
+  "remaining_gaps": [
+    "Packager exact build scripts revision, options, patches and toolchain are not established.",
+    "GyanD/media-autobuild_suite is a build-script reference only; not verified as the recipe for this binary.",
+    "Transitive dependency sources and submodules require closure; README is not a complete dependency inventory.",
+    "Windows version/buildconf evidence is generated by beta CI; not executed on this Linux collector."
+  ],
+  "source_release_url": "https://github.com/Ferrsir/sixstack-third-party-source/releases/tag/ffmpeg-9.0.2-gyan-full-build",
+  "packager_evidence": [
+    "https://github.com/GyanD/codexffmpeg/releases/tag/9.0.2",
+    "https://github.com/GyanD/codexffmpeg/issues/260#issuecomment-7057531903",
+    "https://github.com/GyanD/media-autobuild_suite/tree/05070f3f3151140a5c644ccd175c824cbf3513c9"
+  ]
+}

@@ -1,6 +1,6 @@
-# Third-party notices — SixStack (DRAFT)
+# Third-party notices — SixStack
 
-> **Draft for owner/legal review (RIGHTS-01, 2026-12-17).** Not legal advice. SixStack's own code is MIT
+> **Owner review inventory (RIGHTS-01, 2026-12-17).** SixStack's own code is MIT
 > (see `LICENSE`). The Windows installer bundles the third-party components below. Full inventory, evidence
 > and open decisions: `docs/release/rights-inventory.md`.
 
@@ -19,6 +19,7 @@ say which game the tool works with.
   (x264, x265, libvpx, libopus, libass, libplacebo, dav1d, SVT-AV1, whisper.cpp, and others); their names and
   versions are listed in the build's own README, mirrored at
   `docs/release/third-party/ffmpeg-9.0.2-gyan-full_build-README.txt`.
+- **Source downloads (free, no account required):** <https://github.com/Ferrsir/sixstack-third-party-source/releases/tag/ffmpeg-9.0.2-gyan-full-build>. Download `sources.tar`, `manifest.json` and `SHA256SUMS.txt`. The manifest identifies upstream revisions and archive SHA-256s. **This collection is incomplete:** consult `SOURCE-STATUS.md` in that release for missing exact sources, transitive dependencies and packager build inputs. It does not yet fulfill the complete-source offer. Do not distribute this beta binary until those gaps are closed and the source is retained. Exact packaged executable `-version` / `-buildconf` output and build identity accompany each beta Actions artifact.
 - **Written source offer (GPLv3 §6(b), private beta):** Ferrsir, distributor of this beta, offers anyone possessing this binary a copy of its complete corresponding machine-readable source, including FFmpeg commit `946fcce07b` (<https://github.com/FFmpeg/FFmpeg/commit/946fcce07b>), all statically linked libraries, modifications and scripts/instructions needed to build and install it. Request through <https://github.com/Ferrsir/rivals-clipper/issues> (title “FFmpeg corresponding source request”) or directly through the private channel used to receive this beta. No credentials or footage are needed. Source will be supplied electronically without charge. This offer is valid for at least three years after the last distribution of this binary and for as long as the distributor offers spare parts or customer support for this product model. The distributor must retain and be able to deliver the complete source before sharing the beta; upstream links alone do not fulfill this offer.
 - SixStack runs this program as a separate process (command line); it does not link FFmpeg libraries.
 
