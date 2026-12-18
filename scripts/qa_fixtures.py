@@ -101,6 +101,7 @@ window.clipper={
   update:{status:async()=>(window.qaUpdate||{phase:'idle',current:'0.5.1'}),check:async()=>{qa.calls.push(['update:check']);if(window.qaFailUpdate)throw Error("Error invoking remote method 'update:check': Error: GitHub could not be reached.");return window.qaUpdateAfterCheck||{phase:'up-to-date',current:'0.5.1'};},
           install:async f=>{qa.calls.push(['update:install',f]);return {phase:'installing',current:'0.5.1',latest:'0.5.2',message:'Installing…'};},
           cancel:async()=>{qa.calls.push(['update:cancel']);return {phase:'available',current:'0.5.1',latest:'0.5.2'};},onStatus:cb=>window.qaPushUpdate=cb},
+  betaState:async()=>({beta:false,accepted:true,enabled:false}),betaConsent:async()=>true,saveFeedback:async()=>false,
   getSettings:async()=>({rootFolder:window.qaRoot,manualClipHotkey:'F9',resolution:'native',fps:60,gameAudio:'game-only',recordMic:false,
      micDeviceId:'default',useMicInReelsByDefault:false,clipAssists:false,clipPractice:false,limitAutoClips:false,minimumFinalHits:2,
      preRollSeconds:4,postRollSeconds:3,chainSeconds:8,engine:'local',playerName:'',hudScale:1,hudAspect:0,readScreenText:true,detectionFps:10,localEncoder:'auto'}),
