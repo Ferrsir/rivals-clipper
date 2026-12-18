@@ -73,7 +73,7 @@ Install $old
 Probe '0.5.1' 'seed'
 $ffmpeg = Join-Path $install 'resources/native/ffmpeg.exe'
 $media = Join-Path $library 'clips/synthetic.mp4'
-& $ffmpeg -nostdin -v error -f lavfi -i 'color=c=blue:s=160x90:r=24:d=1' -f lavfi -i 'sine=f=880:d=1' -c:v libx264 -c:a aac -shortest $media
+& $ffmpeg -nostdin -v error -f lavfi -i 'color=c=blue:s=160x90:r=24:d=1' -f lavfi -i 'sine=f=880:d=1' -c:v h264_mf -hw_encoding 0 -b:v 500k -pix_fmt nv12 -c:a aac -shortest $media
 if ($LASTEXITCODE -ne 0) { throw 'Synthetic media creation failed.' }
 Probe '0.5.1'
 # The published 0.5.1 window is still titled 'Rivals Clipper'; the candidate is 'SixStack'.
