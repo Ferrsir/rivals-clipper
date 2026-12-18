@@ -1,0 +1,17 @@
+# ~/.config/systemd/user/sixstack-community.service  (unprivileged user service; nothing here needs root)
+[Unit]
+Description=SixStack community server (friends beta)
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/sixstack
+EnvironmentFile=%h/.config/sixstack-community.env
+ExecStart=/usr/bin/node dist-server/server/src/main.js
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=%h/sixstack-community-data
+PrivateTmp=true
+
+[Install]
+WantedBy=default.target
