@@ -1,0 +1,61 @@
+name: Minimal LGPL FFmpeg
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ffmpeg:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        id: ffmpeg-cache
+        with:
+          path: native/bin
+          key: windows-x64-lgpl-${{ hashFiles('scripts/ffmpeg/build.sh', 'scripts/ffmpeg/sources.json', 'scripts/ffmpeg/runtime-sources.json', 'scripts/ffmpeg/verify.py', 'scripts/ffmpeg/patches/**', '.github/workflows/ffmpeg.yml') }}
+      - uses: msys2/setup-msys2@v2
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            make patch diffutils mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-python mingw-w64-x86_64-nasm
+      - name: Compile authenticated sources
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: bash scripts/ffmpeg/build.sh
+      - name: Rebuild and compare executable hashes
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: |
+          sha256sum native/bin/ffmpeg.exe native/bin/ffprobe.exe > /c/sixstack-ffmpeg-build/first.sha256
+          rm -rf /c/sixstack-ffmpeg-build/src /c/sixstack-ffmpeg-build/prefix /c/sixstack-ffmpeg-build/build-*
+          bash scripts/ffmpeg/build.sh
+          sha256sum --check /c/sixstack-ffmpeg-build/first.sha256
+          cp /c/sixstack-ffmpeg-build/first.sha256 native/bin/ffmpeg-reproducibility.txt
+      - name: Verify executables without MSYS2 on PATH
+        run: python scripts/ffmpeg/verify.py native/bin
+      - name: Stage diagnostics on the checkout drive
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force .ffmpeg-build/diagnostics | Out-Null
+          foreach ($file in @('C:/sixstack-ffmpeg-build/src/ffmpeg/ffbuild/config.log', 'C:/sixstack-ffmpeg-build/src/ffmpeg/config.h')) {
+            if (Test-Path $file) { Copy-Item $file .ffmpeg-build/diagnostics/ }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: minimal-ffmpeg-diagnostics
+          include-hidden-files: true
+          path: |
+            .ffmpeg-build/diagnostics/
+            native/bin/ffmpeg-*.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: minimal-ffmpeg-windows-x64
+          path: native/bin/
+          if-no-files-found: error
