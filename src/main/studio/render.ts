@@ -468,12 +468,12 @@ export function buildIntroJob(o: { image: string; blurred: boolean; seconds: num
     const bh = Math.round((H * band.height) / 2) * 2;
     video = [
       `[0:v]split=2[bgsrc][fgsrc]`,
-      `[bgsrc]${cover},gblur=sigma=${Math.max(8, Math.round(W / 40))},hue=b=-0.16:s=0.85[bg]`,
+      `[bgsrc]${cover},gblur=sigma=${Math.max(8, Math.round(W / 40))},hue=b=-1.6:s=0.85[bg]`,
       `[fgsrc]scale=${bw}:${bh}:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1[fg]`,
       `[bg][fg]overlay=x=(W-w)/2:y=${Math.round(H * band.center)}-h/2,${tail}`,
     ].join(';\n');
   } else {
-    const look = o.blurred ? ',gblur=sigma=24,hue=b=-0.12:s=0.8' : '';
+    const look = o.blurred ? ',gblur=sigma=24,hue=b=-1.2:s=0.8' : '';
     video = `[0:v]${cover}${look},${tail}`;
   }
   const filter = [video, `anullsrc=r=48000:cl=stereo,atrim=end=${r6(dur)},aformat=sample_fmts=fltp:channel_layouts=stereo,asplit=2[ga][ma]`].join(';\n');
