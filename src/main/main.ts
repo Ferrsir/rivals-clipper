@@ -923,6 +923,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 640,
     backgroundColor: '#0f1115',
+    icon: path.join(__dirname, '../../build/icon.png'),
     webPreferences: { preload: path.join(__dirname, '../preload/preload.js'), contextIsolation: true, nodeIntegration: false },
   });
   void win.loadFile(path.join(__dirname, '../../renderer/index.html'));

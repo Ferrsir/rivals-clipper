@@ -24,22 +24,28 @@
     "appId": "com.ferris.rivalsclipper",
     "productName": "Rivals Clipper",
     "directories": {
-      "output": "release"
+      "output": "release",
+      "buildResources": "build"
     },
     "files": [
       "dist/**/*",
       "!dist/tools/**",
       "renderer/**/*",
+      "build/icon.png",
       "package.json",
       "!node_modules/@tesseract.js-data/eng/4.0.0/**",
       "!node_modules/ffmpeg-static/ffmpeg.exe"
     ],
     "win": {
       "target": "nsis",
+      "icon": "build/icon.ico",
       "artifactName": "RivalsClipper-Setup-${version}.${ext}"
     },
     "nsis": {
       "oneClick": false,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico",
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
