@@ -13,6 +13,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Studio render tests run real ffmpeg/ffprobe, as in build.yml.
+      - run: choco install ffmpeg -y --no-progress
       - run: npm run typecheck
       - run: npm test
       - run: npm run build:native
