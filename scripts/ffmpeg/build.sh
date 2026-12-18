@@ -48,7 +48,7 @@ cp "$prefix/lib/libzlibstatic.a" "$prefix/lib/libz.a"
 rm -f "$prefix/lib/"*.dll.a "$prefix/bin/"*.dll
 # Do not link optional system libraries: every linked third-party source is in sources.json.
 cmake_build freetype -DFT_DISABLE_ZLIB=ON -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON
-cmake -S "$work/src/harfbuzz" -B "$work/build-harfbuzz" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_SHARED_LIBS=OFF -DHB_HAVE_FREETYPE=OFF -DHB_HAVE_GLIB=OFF -DHB_HAVE_ICU=OFF -DHB_HAVE_CAIRO=OFF -DHB_BUILD_UTILS=OFF -DHB_BUILD_TESTS=OFF -DHB_HAVE_DIRECTWRITE=OFF -DHB_HAVE_CORETEXT=OFF
+cmake -S "$work/src/harfbuzz" -B "$work/build-harfbuzz" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_SHARED_LIBS=OFF -DHB_HAVE_FREETYPE=ON -DCMAKE_PREFIX_PATH="$prefix" -DHB_HAVE_GLIB=OFF -DHB_HAVE_ICU=OFF -DHB_HAVE_CAIRO=OFF -DHB_BUILD_UTILS=OFF -DHB_BUILD_TESTS=OFF -DHB_HAVE_DIRECTWRITE=OFF -DHB_HAVE_CORETEXT=OFF
 cmake --build "$work/build-harfbuzz" --parallel 4
 cmake --install "$work/build-harfbuzz"
 make -C "$work/src/nv-codec-headers" PREFIX="$prefix" install

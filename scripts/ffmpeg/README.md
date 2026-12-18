@@ -2,7 +2,7 @@
 
 Source release: https://github.com/Ferrsir/sixstack-third-party-source/releases/tag/ffmpeg-9.0-sixstack-lgpl-1
 
-Build under MSYS2 MINGW64: install make, patch, mingw-w64-x86_64-{gcc,cmake,ninja,pkgconf,python,nasm}; run `bash scripts/ffmpeg/build.sh` from the repository root. The GitHub workflow `.github/workflows/ffmpeg.yml` performs this build and publishes an artifact; it does not create application releases. Copy that artifact to `native/bin` before packaging.
+Build under MSYS2 MINGW64: install make, patch, diffutils, mingw-w64-x86_64-{gcc,cmake,ninja,pkgconf,python,nasm}; run `bash scripts/ffmpeg/build.sh` from the repository root. The GitHub workflow `.github/workflows/ffmpeg.yml` performs this build and publishes an artifact; it does not create application releases. Copy that artifact to `native/bin` before packaging.
 
 `sources.json` authenticates all seven upstream tarballs with SHA-256 before extraction. `python scripts/ffmpeg/fetch.py CACHE` authenticates library sources; add `scripts/ffmpeg/runtime-sources.json` as a second argument to authenticate the compiler/runtime source packages. The default build directory is `C:/sixstack-ffmpeg-build`, outside the app checkout so Git metadata and checkout paths cannot affect FFmpeg version/configuration. Place the published tarballs in `C:/sixstack-ffmpeg-build/sources` to rebuild offline. No external codec implementations are linked. NVENC and AMF use published headers and dynamically load the user's driver; oneVPL includes its MIT dispatcher. Windows Media Foundation, D3D11 and the system runtime are OS components. No GPU driver is redistributed.
 

@@ -14,7 +14,7 @@ jobs:
           msystem: MINGW64
           update: true
           install: >-
-            make patch mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake
+            make patch diffutils mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake
             mingw-w64-x86_64-ninja mingw-w64-x86_64-pkgconf
             mingw-w64-x86_64-python mingw-w64-x86_64-nasm
       - name: Compile authenticated sources
