@@ -83,8 +83,7 @@ export interface UltTimeline {
 
 /**
  * Turns per-frame samples into state spans and ultimate uses. A use is a lit span followed by a
- * charging span (unknown/hidden in between allowed). Ultimate charge is kept through death in
- * Marvel Rivals, so lit → dead → charging still means it was used, before or as you died.
+ * charging span (unknown/hidden in between allowed). Gaps make timing particularly unreliable.
  */
 export function ultTimeline(samples: Array<{ t: number; s: UltSample }>, frameSec: number, minSpanSec = 0.4): UltTimeline {
   if (!samples.length) return { spans: [], uses: [], seenFraction: 0 };
@@ -114,16 +113,17 @@ export function ultTimeline(samples: Array<{ t: number; s: UltSample }>, frameSe
   for (let i = 0; i < spans.length; i++) {
     if (spans[i].state !== 'lit') continue;
     let j = i + 1;
-    let throughDeath = false;
+    let throughGap = false;
     while (j < spans.length && (spans[j].state === 'unknown' || spans[j].state === 'hidden')) {
-      if (spans[j].state === 'hidden' && spans[j].end - spans[j].start >= 1) throughDeath = true;
+      if (spans[j].state === 'hidden' && spans[j].end - spans[j].start >= 1) throughGap = true;
       j++;
     }
     if (j >= spans.length || spans[j].state !== 'charging') continue;
     const lit = spans[i];
+    if (lit.end - lit.start < minSpanSec) continue;
     const inLit = raw.filter((r) => r.t >= lit.start && r.t < lit.end && r.state === 'lit');
     const change = changePoint(inLit, frameSec);
-    uses.push({ start: change ?? lit.start, end: spans[j].start, startSeen: change !== undefined, throughDeath });
+    uses.push({ start: change ?? lit.start, end: spans[j].start, startSeen: change !== undefined, throughGap });
   }
   const seen = raw.filter((r) => r.state === 'lit' || r.state === 'charging').length;
   return { spans, uses, seenFraction: seen / raw.length };

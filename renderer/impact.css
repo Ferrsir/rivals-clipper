@@ -8,17 +8,14 @@
 .impact-summary { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-top: var(--space-2); }
 .impact-headline { flex-basis: 100%; margin: var(--space-1) 0 0; }
 .impact-band { font-weight: var(--fw-bold); padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line-2); }
-.impact-band.decisive, .impact-band.strong { color: var(--success); border-color: rgba(62, 224, 143, 0.5); }
+.impact-band.strong { color: var(--success); border-color: rgba(62, 224, 143, 0.5); }
 .impact-band.helpful { color: var(--info); border-color: rgba(91, 140, 255, 0.5); }
-.impact-band.costly, .impact-band.very-costly { color: var(--danger); border-color: rgba(255, 93, 108, 0.5); }
+.impact-band.costly { color: var(--danger); border-color: rgba(255, 93, 108, 0.5); }
 .impact-conf { font-size: var(--fs-sm); color: var(--muted); }
 .impact-timeline { margin: var(--space-3) 0; }
 .impact-track { position: relative; height: 28px; border-radius: var(--radius-sm); background: var(--bg-2); border: 1px solid var(--line); }
 .impact-track > * { position: absolute; }
 .impact-track .fight { top: 0; bottom: 0; background: rgba(142, 150, 181, 0.12); }
-.impact-track .fight.won { background: rgba(62, 224, 143, 0.14); }
-.impact-track .fight.lost { background: rgba(255, 93, 108, 0.14); }
-.impact-track .ult { top: 2px; height: 5px; border-radius: 3px; background: var(--accent); }
 .impact-track .feed { top: 20px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; }
 .impact-track .feed.ally, .impact-legend .ally::before { background: var(--info); }
 .impact-track .feed.enemy, .impact-legend .enemy::before { background: var(--danger); }
@@ -27,7 +24,7 @@
 .impact-track .mark.assist, .impact-legend .assist::before { background: var(--info); }
 .impact-track .mark.ko, .impact-legend .ko::before { background: var(--muted); }
 .impact-track .mark.death, .impact-legend .death::before { background: var(--danger); }
-.impact-legend .ult::before { background: var(--accent); }
+.impact-track .mark.ult, .impact-legend .ult::before { background: var(--accent); }
 .impact-legend { display: flex; gap: var(--space-3); flex-wrap: wrap; margin-top: var(--space-1); font-size: var(--fs-xs); color: var(--muted); }
 .impact-legend .k::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
 .impact-block h4 { margin: var(--space-3) 0 var(--space-1); font-size: var(--fs-md); }
@@ -46,3 +43,26 @@
 .impact-primary { border-color: var(--accent); }
 .impact-progress { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-2); }
 .impact-progress progress { flex: 1; }
+.impact-actions label { display: block; flex-basis: 100%; margin: 0; }
+.impact-actions input { vertical-align: middle; }
+.impact-primary { background: var(--brand); color: var(--brand-ink); font-weight: var(--fw-bold); }
+button.impact-primary:hover:not(:disabled) { background: var(--accent-2); }
+.impact-block li { margin-bottom: var(--space-2); }
+.impact-time { flex: none; min-height: var(--target-min); font-variant-numeric: tabular-nums; }
+.impact-why li, .impact-tips li { flex-wrap: wrap; }
+.impact-why li > span:nth-child(3), .impact-tips li > span { flex: 1 1 140px; }
+.impact-why .est { margin-left: auto; }
+.impact-progress { flex-wrap: wrap; }
+.impact-progress progress { min-width: 70px; }
+.impact-timeline { padding-inline: var(--space-2); }
+.impact-more ul { list-style: disc; }
+@media (min-width: 960px) {
+  #clipPlayer.with-impact[open] {
+    display: grid; width: min(96vw, 1500px); grid-template-columns: minmax(0, 1fr) clamp(340px, 30vw, 430px);
+    grid-template-rows: auto minmax(0, 1fr) auto auto; height: min(90vh, 850px); overflow: hidden;
+  }
+  #clipPlayer.with-impact .player-head { grid-column: 1 / -1; }
+  #clipPlayer.with-impact video { height: 100%; max-height: none; min-height: 0; }
+  #clipPlayer.with-impact #clipMarkers { max-height: 12vh; overflow-y: auto; }
+  .impact { grid-column: 2; grid-row: 2 / 5; border-top: 0; border-left: 1px solid var(--line); overflow: auto; }
+}

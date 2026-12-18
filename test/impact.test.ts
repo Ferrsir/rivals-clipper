@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { classifyUlt, feedRows, FeedTracker, ultTimeline, type FeedRowSample, type Rgb, type UltSample } from '../src/main/impact/hud-signals';
-import { buildReport, RULES, segmentFights } from '../src/main/impact/model';
+import { buildReport, segmentFights } from '../src/main/impact/model';
+import { mergedEvents } from '../src/main/impact/evidence';
 import { buildOverviewPrompt, overviewFacts, parseOverviewReply } from '../src/main/impact/ai-overview';
 import { registerImpact } from '../src/main/impact/register';
 import { IMPACT_ANALYZER, IMPACT_SCHEMA, isCurrentImpact, type ImpactEvidence, type ImpactRecord } from '../src/shared/impact';
@@ -26,7 +27,7 @@ function ultSamples(parts: Array<[UltSample, number]>) {
 
 function evidence(p: Partial<ImpactEvidence> = {}): ImpactEvidence {
   return {
-    durationSec: 30, fps: 10, finals: [], assists: [], deaths: [], feed: [], yourRows: [],
+    durationSec: 30, fps: 10, finals: [], unconfirmedKOs: [], assists: [], deaths: [], feed: [], hudFraction: 1,
     ult: { spans: [], uses: [], seenFraction: 1 }, textReading: 'on', notes: [], ...p,
   };
 }
@@ -65,14 +66,14 @@ test('a ready → active → charging icon is one ultimate, with its start seen'
   assert.ok(u.startSeen);
   assert.ok(Math.abs(u.start - 7) <= 0.3, `start ${u.start}`);
   assert.ok(Math.abs(u.end - 12) <= 0.3, `end ${u.end}`);
-  assert.equal(u.throughDeath, false);
+  assert.equal(u.throughGap, false);
   assert.equal(tl.seenFraction, 1);
 });
 
 test('lit then dead then charging is a use through death; lit throughout is no use; flickers are ignored', () => {
   const through = ultTimeline(ultSamples([[READY, 3], [HIDDEN, 4], [CHARGING, 3]]), 0.1);
   assert.equal(through.uses.length, 1);
-  assert.ok(through.uses[0].throughDeath);
+  assert.ok(through.uses[0].throughGap);
   assert.equal(through.uses[0].startSeen, false);
   assert.equal(ultTimeline(ultSamples([[READY, 8]]), 0.1).uses.length, 0);
   const flicker = ultSamples([[CHARGING, 5]]);
@@ -110,77 +111,82 @@ test('feed tracker counts a row once, and a new row pushing the old one down as 
 
 // ---------- impact model ----------
 
-test('opening pick in a won fight rates well and is explained with a timestamp', () => {
-  const r = buildReport(evidence({ finals: [5], yourRows: [5.2], feed: [ally(6), ally(7.5), enemy(8)] }));
-  assert.equal(r.fights.length, 1);
-  assert.equal(r.fights[0].result, 'won');
-  assert.equal(r.fights[0].opening, 'you-killed');
-  const pick = r.reasons.find((x) => x.rule === 'opening-pick');
-  assert.equal(pick?.t, 5);
-  assert.ok(['helpful', 'strong', 'decisive'].includes(r.band));
-  assert.notEqual(r.confidence, 'high', 'confidence is capped until validated');
+const proof = (rowId: number) => ({ source: 'local-hud-kill-feed' as const, rowId, victim: 'opponent' });
+
+test('only kills with strict feed proof become final hits; other KOs stay unconfirmed', () => {
+  const sidecar = { startTimeEpoch: 1000, events: [
+    { type: 'kill' as const, at: 4000, finalHit: proof(7) },
+    { type: 'kill' as const, at: 4100, finalHit: proof(7) }, // same feed row twice
+    { type: 'kill' as const, at: 9000 },
+  ] };
+  const m = mergedEvents(sidecar, 20);
+  assert.deepEqual(m.finals, [3]);
+  assert.deepEqual(m.unconfirmedKOs, [8]);
 });
 
-test('first death in a lost fight is costly and produces a timestamped suggestion', () => {
-  const r = buildReport(evidence({ deaths: [10], feed: [enemy(11), enemy(12), ally(13)], yourRows: [10] }));
-  assert.equal(r.fights[0].result, 'lost');
-  assert.ok(r.reasons.some((x) => x.rule === 'opening-death' && x.t === 10));
-  assert.ok(r.suggestions.some((s) => s.rule === 'opening-death' && s.t === 10));
-  assert.ok(['costly', 'very-costly'].includes(r.band));
+test('a confirmed final is a plus with a timestamp; the report never claims a fight result', () => {
+  const r = buildReport(evidence({ finals: [5], feed: [ally(6), ally(7.5), enemy(8)] }));
+  assert.ok(r.reasons.some((x) => x.rule === 'final' && x.t === 5 && x.kind === 'plus'));
+  assert.ok(r.fights.every((f) => f.result === 'unknown'));
+  assert.ok(r.reasons.filter((x) => x.rule === 'exchange').every((x) => /Outcome unknown/.test(x.text)));
+  assert.ok(r.suggestions.some((x) => x.t === 5));
+  assert.equal(r.band, 'helpful');
 });
 
-test('dying with the ultimate ready is called out only when the icon is lit again after respawn', () => {
-  const spans = [{ state: 'lit' as const, start: 0, end: 10 }, { state: 'hidden' as const, start: 10, end: 20 }, { state: 'lit' as const, start: 20, end: 30 }];
-  const ready = buildReport(evidence({ deaths: [10], ult: { spans, uses: [], seenFraction: 0.7 } }));
-  assert.ok(ready.suggestions.some((s) => s.rule === 'died-with-ult' && /ultimate ready/.test(s.text)));
-  const usedSpans = [spans[0], spans[1], { state: 'charging' as const, start: 20, end: 30 }];
-  const used = buildReport(evidence({ deaths: [10], ult: { spans: usedSpans, uses: [{ start: 0, end: 20, startSeen: false, throughDeath: true }], seenFraction: 0.7 } }));
-  assert.ok(!used.reasons.some((x) => x.rule.startsWith('died-with-ult')));
+test('a death is a minus with a timestamped review prompt, and a nearby final marks a possible trade', () => {
+  const r = buildReport(evidence({ deaths: [10], finals: [11] }));
+  assert.ok(r.reasons.some((x) => x.rule === 'death' && x.t === 10 && x.kind === 'minus'));
+  assert.ok(r.reasons.some((x) => x.rule === 'possible-trade' && x.heuristic));
+  assert.ok(r.suggestions.some((x) => x.rule === 'review-death' && x.t === 10));
+  assert.equal(buildReport(evidence({ deaths: [10] })).band, 'costly');
 });
 
-test('an ultimate with no eliminations around it is flagged as possibly wasted; one with kills is credited', () => {
-  const wasted = buildReport(evidence({ ult: { spans: [], uses: [{ start: 5, end: 9, startSeen: true, throughDeath: false }], seenFraction: 1 } }));
-  assert.ok(wasted.reasons.some((x) => x.rule === 'ult-no-value' && x.heuristic));
-  assert.ok(wasted.suggestions.some((s) => s.rule === 'ult-no-value'));
-  const good = buildReport(evidence({ finals: [6, 7.5], yourRows: [6, 7.5], ult: { spans: [], uses: [{ start: 5, end: 9, startSeen: true, throughDeath: false }], seenFraction: 1 } }));
-  assert.ok(good.reasons.some((x) => x.rule === 'ult-value'));
-});
-
-test('a KO without a feed row that involves you counts like an assist when the feed was readable', () => {
-  const r = buildReport(evidence({ finals: [4], feed: [ally(4.1)] }));
-  assert.ok(r.reasons.some((x) => x.rule === 'ko-unconfirmed' && x.points === RULES.assist));
-  // The teammate's row is the elimination; the unconfirmed KO is not counted a second time.
-  assert.equal(segmentFights(evidence({ finals: [4], feed: [ally(4.1)] })).fights[0].enemyDeaths, 1);
-  // With no feed read at all, the KO stays a final.
-  assert.ok(buildReport(evidence({ finals: [4] })).reasons.some((x) => x.rule === 'final'));
-});
-
-test('nothing observed gives "not enough evidence", and unknowns are always listed', () => {
-  const r = buildReport(evidence({ feed: [ally(3)] }));
+test('an ultimate icon change is reported as information, never scored as value or waste', () => {
+  const use = { start: 5, end: 9, startSeen: true, throughGap: false };
+  const r = buildReport(evidence({ ult: { spans: [], uses: [use], seenFraction: 1 } }));
+  const icon = r.reasons.find((x) => x.rule === 'icon-change');
+  assert.equal(icon?.kind, 'info');
+  assert.equal(icon?.points, undefined);
   assert.equal(r.band, 'not-enough-evidence');
-  assert.ok(r.unknowns.some((u) => /alive counts/i.test(u)));
+  assert.ok(r.suggestions.some((x) => x.rule === 'review-ultimate' && x.t === 5));
+  const gap = buildReport(evidence({ ult: { spans: [], uses: [{ ...use, throughGap: true }], seenFraction: 1 } }));
+  assert.ok(!gap.suggestions.some((x) => x.rule === 'review-ultimate'));
 });
 
-test('fights split on gaps and mark clip-edge truncation', () => {
-  const { fights } = segmentFights(evidence({ durationSec: 40, feed: [ally(1), enemy(2), ally(20), ally(21)] }));
+test('unconfirmed KOs alone give "not enough evidence" with low confidence and listed unknowns', () => {
+  const r = buildReport(evidence({ unconfirmedKOs: [4], feed: [ally(4.1)] }));
+  assert.equal(r.band, 'not-enough-evidence');
+  assert.equal(r.confidence, 'low');
+  assert.match(r.headline, /unconfirmed KO/);
+  assert.ok(r.unknowns.some((u) => /Fight outcome/.test(u)));
+});
+
+test('exchanges split on gaps, mark clip-edge truncation, and only order events with lead-in', () => {
+  const fights = segmentFights(evidence({ durationSec: 40, feed: [ally(1), enemy(2), ally(20), ally(21)] }));
   assert.equal(fights.length, 2);
   assert.equal(fights[0].truncated, true);
+  assert.equal(fights[0].opening, undefined);
   assert.equal(fights[1].truncated, false);
+  assert.equal(fights[1].opening, 'ally-killed');
+});
+
+test('confidence reaches medium only with several supported events in an un-truncated exchange', () => {
+  const r = buildReport(evidence({ finals: [10, 12], deaths: [14] }));
+  assert.equal(r.confidence, 'medium');
+  assert.equal(buildReport(evidence({ finals: [10, 12], hudFraction: 0.4 })).confidence, 'low');
 });
 
 // ---------- AI overview ----------
 
-test('AI overview facts carry no names and the reply is clamped and never changes the rating', () => {
-  const e = evidence({ finals: [4], yourRows: [4], hero: 'Magik' });
-  const r = buildReport(e);
-  const facts = JSON.stringify(overviewFacts(e, r));
-  assert.ok(!/name|attacker|victim/i.test(facts));
-  assert.match(buildOverviewPrompt(e, r), /Do not mention or guess any player names/);
-  const parsed = parseOverviewReply({ overview: 'x'.repeat(900), tips: ['a', 'b', 'c', 'd'], band: 'decisive' }, 'claude');
+test('AI overview facts are event times only, and the reply is clamped and never carries a rating', () => {
+  const e = evidence({ finals: [4], ult: { spans: [], uses: [{ start: 2, end: 6, startSeen: true, throughGap: false }], seenFraction: 1 } });
+  const facts = overviewFacts(e);
+  assert.deepEqual(Object.keys(facts).sort(), ['assists', 'deaths', 'finalHits', 'possibleIconChanges']);
+  assert.match(buildOverviewPrompt(e), /Do not mention or guess any player names/);
+  const parsed = parseOverviewReply({ overview: 'x'.repeat(900), tips: ['a', 'b', 'c', 'd'], band: 'strong' }, 'claude');
   assert.equal(parsed.overview.length, 600);
   assert.equal(parsed.tips.length, 3);
   assert.ok(!('band' in parsed));
-  assert.ok(parseOverviewReply({}, 'codex').error);
 });
 
 // ---------- sidecar caching ----------
@@ -190,20 +196,18 @@ test('impact results are cached under a versioned field and unknown sidecar fiel
   try {
     const video = path.join(dir, 'clip.mp4');
     fs.writeFileSync(video, '');
-    const e = evidence({ finals: [4], yourRows: [4] });
+    const e = evidence({ finals: [4] });
     const record: ImpactRecord = { schema: IMPACT_SCHEMA, analyzer: IMPACT_ANALYZER, analyzedAt: 1, evidence: e, report: buildReport(e) };
     fs.writeFileSync(path.join(dir, 'clip.json'), JSON.stringify({ version: 1, id: 'c', videoFile: video, events: [], futureField: { keep: true }, impact: record }));
     const handlers = new Map<string, (e: unknown, ...a: any[]) => unknown>();
-    const saved: unknown[] = [];
     registerImpact({
       ipc: { handle: (ch, fn) => handlers.set(ch, fn) },
       clipsFolder: () => dir,
       ffmpeg: async () => path.join(dir, 'no-ffmpeg'),
       canRun: () => true,
-      playerName: () => undefined,
+      settings: () => ({ playerName: '', readScreenText: false, hudScale: 1, hudAspect: 0 }),
       progress: () => {},
-      onSaved: (c) => saved.push(c),
-      ai: { status: async () => ({ signedIn: true, provider: 'claude' }), ask: async () => ({ text: '', provider: 'claude', json: { overview: 'Solid pick.', tips: ['Keep it up'] } }) },
+      ai: { status: async () => ({ signedIn: true, provider: 'claude' }), ask: async (o: { imagePaths?: string[] }) => { assert.ok(!o.imagePaths?.length, 'no frames are sent'); return { text: '', provider: 'claude', json: { overview: 'Solid pick.', tips: ['Keep it up'] } }; } },
       confirmAi: async () => ({ provider: 'claude', signal: new AbortController().signal }),
     });
     const got = await handlers.get('impact:get')!(null, video);
@@ -215,7 +219,6 @@ test('impact results are cached under a versioned field and unknown sidecar fiel
     assert.deepEqual(disk.futureField, { keep: true });
     assert.equal(disk.impact.schema, IMPACT_SCHEMA);
     assert.equal(disk.impact.report.band, record.report.band, 'AI never changes the rating');
-    assert.equal(saved.length, 1);
     // An older or unknown schema is ignored, not shown.
     assert.equal(isCurrentImpact({ ...record, schema: 0 }), false);
   } finally {

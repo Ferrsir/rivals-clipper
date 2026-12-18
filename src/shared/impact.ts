@@ -25,8 +25,8 @@ export interface UltUse {
   end: number;
   /** True when the moment of use was seen as a change of the lit icon; false when only the end is known. */
   startSeen: boolean;
-  /** You were dead (HUD hidden) between lit and charging, so this may not be a real use. */
-  throughDeath: boolean;
+  /** HUD hidden between states. This need not indicate death. */
+  throughGap: boolean;
 }
 
 /** One kill-feed row, team colours only. `ally` = your team got the elimination. */
@@ -39,27 +39,26 @@ export interface FeedEntry {
 
 export interface ImpactEvidence {
   durationSec: number;
-  /** Seconds analysed per second of video. */
+  /** Frames analysed per second of video. */
   fps: number;
-  /** Your eliminations, assists and deaths found by the production detector (fusion), in clip seconds. */
+  /** Only kills with strict, unique local kill-feed proof, in clip seconds. */
   finals: number[];
+  unconfirmedKOs: number[];
   assists: number[];
   deaths: number[];
   /** Kill-feed rows that don't involve you (rows involving you are your finals/deaths above). */
   feed: FeedEntry[];
-  /** Kill-feed rows with the light plate the game draws for rows that involve you (your finals and deaths). */
-  yourRows: number[];
+  /** Fraction of decoded samples showing the match bar. */
+  hudFraction: number;
   ult: { spans: UltSpan[]; uses: UltUse[]; seenFraction: number };
-  hero?: string;
-  outcome?: 'Victory' | 'Defeat' | 'Draw';
   /** Text reading worked (names/hero/outcome), or why not. */
   textReading: 'on' | 'disabled' | 'failed';
   /** Problems worth telling the user, e.g. "HUD not found for most of the clip". */
   notes: string[];
 }
 
-export type ImpactBand = 'decisive' | 'strong' | 'helpful' | 'neutral' | 'costly' | 'very-costly' | 'not-enough-evidence';
-export type Confidence = 'low' | 'medium' | 'high';
+export type ImpactBand = 'strong' | 'helpful' | 'mixed' | 'costly' | 'not-enough-evidence';
+export type Confidence = 'low' | 'medium';
 export type ReasonKind = 'plus' | 'minus' | 'info';
 
 export interface ImpactReason {
@@ -81,8 +80,6 @@ export interface Suggestion {
   rule: string;
 }
 
-export type FightResult = 'won' | 'lost' | 'even' | 'unclear';
-
 export interface Fight {
   start: number;
   end: number;
@@ -91,11 +88,10 @@ export interface Fight {
   yourFinals: number;
   yourAssists: number;
   yourDeaths: number;
-  /** Estimated from kill-feed counts only; never from a scoreboard. */
-  result: FightResult;
+  result: 'unknown';
   /** The fight may have started before or ended after the clip. */
   truncated: boolean;
-  /** Who went down first: 'you-killed' = your opening pick, 'you-died' = you were first down. */
+  /** First event seen with sufficient lead-in. Never proof of a fight opener. */
   opening?: 'you-killed' | 'ally-killed' | 'you-died' | 'ally-died';
 }
 
@@ -111,8 +107,6 @@ export interface ImpactReport {
   unknowns: string[];
   /** Sum of reason points; internal, used to pick the band. */
   points: number;
-  /** Your finals backed by a kill-feed row that involves you; the rest are unconfirmed KOs. */
-  confirmedFinals: number[];
 }
 
 /** Optional natural-language overview from the user's own AI account. Commentary only: never changes the rating. */
@@ -136,5 +130,7 @@ export interface ImpactRecord {
 
 export function isCurrentImpact(v: unknown): v is ImpactRecord {
   const r = v as ImpactRecord | undefined;
-  return !!r && typeof r === 'object' && r.schema === IMPACT_SCHEMA && r.analyzer === IMPACT_ANALYZER && !!r.report && !!r.evidence;
+  return !!r && typeof r === 'object' && r.schema === IMPACT_SCHEMA && r.analyzer === IMPACT_ANALYZER &&
+    Number.isFinite(r.analyzedAt) && Array.isArray(r.evidence?.unconfirmedKOs) &&
+    Array.isArray(r.report?.reasons) && Array.isArray(r.report.suggestions) && Array.isArray(r.report.fights);
 }

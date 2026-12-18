@@ -1,9 +1,10 @@
 // Collects Impact Overview evidence from one saved clip: runs the production screen detector over
-// the video (your finals, assists, deaths, hero, outcome) and, on the same frames, reads the
+// the video (your KOs, assists and deaths) and, on the same frames, reads the
 // ultimate icon and every kill-feed row's team colours (hud-signals.ts). Local only; no names kept.
 
 import { execFile } from 'node:child_process';
 import { parseVideoSize } from '../capture/encoder';
+import { isVerifiedFinalHit } from '../highlight-rule';
 import type { EventSink } from '../vision/fusion';
 import { DEFAULT_REGIONS, layoutFor, region } from '../vision/layout';
 import { ScreenOcr } from '../vision/ocr';
@@ -16,12 +17,13 @@ export interface EvidenceOptions {
   ffmpeg: string;
   video: string;
   /** The clip's sidecar: its live-detected events are merged in (they are what made the clip). */
-  sidecar?: Pick<ClipSidecar, 'events' | 'startTimeEpoch' | 'hero' | 'match' | 'endedMatch'>;
+  sidecar?: Pick<ClipSidecar, 'events' | 'startTimeEpoch'>;
   fps?: number;
   ocr?: boolean;
   /** Your in-game name from settings, if set. Used for reading the feed only; never stored. */
   playerName?: string;
   hudScale?: number;
+  hudAspect?: number;
   signal?: AbortSignal;
   /** 0..1 */
   onProgress?: (fraction: number) => void;
@@ -29,7 +31,7 @@ export interface EvidenceOptions {
 
 function probe(ffmpeg: string, file: string, signal?: AbortSignal): Promise<{ width: number; height: number; seconds: number }> {
   return new Promise((resolve, reject) => {
-    execFile(ffmpeg, ['-hide_banner', '-i', file], { windowsHide: true, signal }, (_err, _out, stderr) => {
+    execFile(ffmpeg, ['-hide_banner', '-protocol_whitelist', 'file,pipe', '-i', file], { windowsHide: true, signal, timeout: 15000 }, (_err, _out, stderr) => {
       const text = String(stderr);
       const size = parseVideoSize(text);
       const d = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(text);
@@ -39,11 +41,46 @@ function probe(ffmpeg: string, file: string, signal?: AbortSignal): Promise<{ wi
   });
 }
 
-/** Adds `t` to `list` unless something within `tol` seconds is already there. */
-function mergeTimes(list: number[], add: number[], tol = 1.5): number[] {
-  const out = [...list];
-  for (const t of add) if (!out.some((x) => Math.abs(x - t) <= tol)) out.push(t);
-  return out.sort((a, b) => a - b);
+function eventList() {
+  const rows = new Set<number>();
+  const finals: number[] = [], unconfirmedKOs: number[] = [], assists: number[] = [], deaths: number[] = [];
+  const add: EventSink['gameEvent'] = (key, _value, t, proof) => {
+    if (key === 'kill') {
+      if (!isVerifiedFinalHit(proof)) unconfirmedKOs.push(t);
+      else if (!rows.has(proof.rowId)) {
+        rows.add(proof.rowId);
+        finals.push(t);
+      }
+    } else if (key === 'assist') assists.push(t);
+    else if (key === 'death') deaths.push(t);
+  };
+  return { add, finals, unconfirmedKOs, assists, deaths };
+}
+
+/** Prefer strict proof from either source. Match each replay event at most once. */
+export function mergedEvents(sidecar: EvidenceOptions['sidecar'], durationSec: number, vision = eventList()) {
+  const live = eventList();
+  for (const event of sidecar?.events ?? []) {
+    const t = (event.at - sidecar!.startTimeEpoch) / 1000;
+    if (Number.isFinite(t) && t >= 0 && t < durationSec) live.add(event.type, undefined, t, event.finalHit);
+  }
+  const merge = (saved: number[], replay: number[]) => {
+    const unmatched = [...saved];
+    const result = [...saved];
+    for (const t of replay) {
+      if (t < 0 || t >= durationSec) continue;
+      const i = unmatched.findIndex((x) => Math.abs(x - t) <= 1.5);
+      if (i >= 0) unmatched.splice(i, 1);
+      else result.push(t);
+    }
+    return [...new Set(result)].sort((a, b) => a - b);
+  };
+  const finals = merge(live.finals, vision.finals);
+  const deaths = merge(live.deaths, vision.deaths);
+  const assists = merge(live.assists, vision.assists).filter((t) => !finals.some((x) => Math.abs(x - t) < 0.25));
+  const unconfirmedKOs = merge(live.unconfirmedKOs, vision.unconfirmedKOs)
+    .filter((t) => ![...finals, ...assists].some((x) => Math.abs(x - t) <= 1.5));
+  return { finals, deaths, assists, unconfirmedKOs };
 }
 
 export async function collectEvidence(o: EvidenceOptions): Promise<ImpactEvidence> {
@@ -51,47 +88,40 @@ export async function collectEvidence(o: EvidenceOptions): Promise<ImpactEvidenc
   const frameMs = 1000 / fps;
   o.signal?.throwIfAborted();
   const info = await probe(o.ffmpeg, o.video, o.signal);
-  const layout = layoutFor(info.width, info.height, o.hudScale ?? 1, [...DEFAULT_REGIONS, ULT_REGION]);
+  const layout = layoutFor(info.width, info.height, o.hudScale ?? 1, [...DEFAULT_REGIONS, ULT_REGION], o.hudAspect);
   const base = 1_000_000_000_000;
-  const vision = { finals: [] as number[], assists: [] as number[], deaths: [] as number[] };
-  let hero: string | undefined;
-  let outcome: ImpactEvidence['outcome'];
+  const vision = eventList();
   const sink: EventSink = {
-    gameEvent: (key, _value, at) => {
-      const t = (at - base) / 1000;
-      if (key === 'kill') vision.finals.push(t);
-      else if (key === 'assist') vision.assists.push(t);
-      else if (key === 'death') vision.deaths.push(t);
-    },
-    infoUpdate: (_f, key, value) => {
-      if (key === 'local_hero' && typeof value === 'string') hero = value;
-      if (key === 'match_outcome' && (value === 'Victory' || value === 'Defeat' || value === 'Draw')) outcome = value;
-    },
+    gameEvent: (key, value, at, proof) => vision.add(key, value, (at - base) / 1000, proof),
+    infoUpdate: () => {},
   };
   let textReading: ImpactEvidence['textReading'] = 'disabled';
   let ocr: ScreenOcr | undefined;
-  if (o.ocr !== false) {
+  if (o.ocr) {
     ocr = new ScreenOcr();
     if (await ocr.init()) textReading = 'on';
     else { textReading = 'failed'; ocr = undefined; }
   }
   const pipeline = new DetectionPipeline(sink, ocr, {
     layout, frameMs, ocr: !!ocr, awaitOcr: true,
-    playerName: o.playerName, hudVerified: true,
+    playerName: o.playerName, strictPlayerName: o.playerName, hudVerified: true,
   });
-  // The production detector's feed tracker follows rows with a light plate: rows that involve you.
+  // Count match-bar observations without retaining crops or OCR output.
   pipeline.keepTrace = true;
   const ultGeom = region(layout, 'ult');
   const feedGeom = region(layout, 'feed');
   const feed = new FeedTracker(feedGeom.pxPerUnit);
   const ult: Array<{ t: number; s: UltSample }> = [];
   let hudFrames = 0;
-  const src = new FrameSource(o.ffmpeg, frameSourceArgs(layout, fps, { kind: 'file', path: o.video }), layout);
+  const args = frameSourceArgs(layout, fps, { kind: 'file', path: o.video });
+  args.splice(args.indexOf('-i'), 0, '-protocol_whitelist', 'file,pipe');
+  const src = new FrameSource(o.ffmpeg, args, layout);
   let frames = 0;
   let chain = Promise.resolve();
   const abort = () => src.stop();
   o.signal?.addEventListener('abort', abort, { once: true });
   try {
+    o.signal?.throwIfAborted();
     await new Promise<void>((resolve, reject) => {
       src.on('frame', (frame: Uint8Array, index: number) => {
         src.pause();
@@ -101,18 +131,19 @@ export async function collectEvidence(o: EvidenceOptions): Promise<ImpactEvidenc
           await pipeline.processFrame(frame, base + index * frameMs);
           const s = ultSample(regionRgb(frame, layout, ultGeom));
           ult.push({ t, s });
-          if (s.dark < 0.85) hudFrames++;
+          if (pipeline.trace.some((ob) => ob.kind === 'hud' && ob.matchHud)) hudFrames++;
+          pipeline.trace.length = 0;
           feed.update(feedRows(regionRgb(frame, layout, feedGeom)), t);
           frames = index + 1;
-          if (info.seconds && index % fps === 0) o.onProgress?.(Math.min(0.99, t / info.seconds));
+          if (index % fps === 0) o.onProgress?.(info.seconds ? Math.min(0.99, t / info.seconds) : 0);
           src.resume();
         }).catch(reject);
       });
-      src.on('exit', (code: number, why: string) => {
+      src.on('exit', (code: number) => {
         void chain.then(() => {
           if (o.signal?.aborted) reject(o.signal.reason ?? new Error('Cancelled'));
-          else if (code === 0 || frames > 0) resolve();
-          else reject(new Error(`Could not read the clip: ${why}`));
+          else if (code === 0 && frames > 0) resolve();
+          else reject(new Error('Could not decode the clip.'));
         });
       });
       src.start();
@@ -125,31 +156,16 @@ export async function collectEvidence(o: EvidenceOptions): Promise<ImpactEvidenc
   }
 
   const durationSec = frames / fps || info.seconds;
-  const yourRows = [...new Map(pipeline.trace.filter((ob) => ob.kind === 'feed-row').map((ob) => [(ob as { id: number }).id, (ob.t - base) / 1000])).values()].sort((a, b) => a - b);
-  // Live events that made the clip (epoch ms) → clip seconds.
-  const live = { finals: [] as number[], assists: [] as number[], deaths: [] as number[] };
-  if (o.sidecar) {
-    for (const e of o.sidecar.events) {
-      const t = (e.at - o.sidecar.startTimeEpoch) / 1000;
-      if (t < -0.5 || t > durationSec + 0.5) continue;
-      (e.type === 'kill' ? live.finals : e.type === 'assist' ? live.assists : live.deaths).push(Math.max(0, t));
-    }
-  }
   const evidence: ImpactEvidence = {
-    durationSec,
-    fps,
-    finals: mergeTimes(live.finals, vision.finals),
-    assists: mergeTimes(live.assists, vision.assists),
-    deaths: mergeTimes(live.deaths, vision.deaths),
+    durationSec, fps,
+    ...mergedEvents(o.sidecar, durationSec, vision),
     feed: feed.entries,
-    yourRows,
+    hudFraction: hudFrames / frames,
     ult: ultTimeline(ult, 1 / fps),
-    hero: hero ?? o.sidecar?.hero,
-    outcome: outcome ?? o.sidecar?.endedMatch ?? o.sidecar?.match.outcome,
     textReading,
     notes: [],
   };
-  if (frames && hudFrames / frames < 0.5) evidence.notes.push('The game HUD was not visible for most of this clip (menus, death replay, or a non-standard HUD layout).');
-  if (textReading === 'failed') evidence.notes.push('Text reading failed to start; eliminations come from the clip’s saved events and HUD shapes only.');
+  if (evidence.hudFraction < 0.5) evidence.notes.push('The match bar was missing for most samples. Check the HUD scale or select a longer clip.');
+  if (textReading === 'failed') evidence.notes.push('Local text reading failed to start.');
   return evidence;
 }

@@ -69,10 +69,10 @@ contextBridge.exposeInMainWorld('communityBridge', {
 });
 
 // Impact Overview bridge: only "impact:" channels pass through.
-const impactAllowed = (ch: string) => typeof ch === 'string' && ch.startsWith('impact:');
+const impactAllowed = (ch: string) => ['impact:get', 'impact:analyze', 'impact:cancel', 'impact:ai'].includes(ch);
 contextBridge.exposeInMainWorld('impactBridge', {
   invoke: (ch: string, ...args: unknown[]) => (impactAllowed(ch) ? ipcRenderer.invoke(ch, ...args) : Promise.reject(new Error(`Blocked channel ${ch}`))),
-  on: (ch: string, cb: (payload: unknown) => void) => { if (impactAllowed(ch)) ipcRenderer.on(ch, (_e, payload) => cb(payload)); },
+  on: (ch: string, cb: (payload: unknown) => void) => { if (ch === 'impact:progress') ipcRenderer.on(ch, (_e, payload) => cb(payload)); },
 });
 
 window.addEventListener('error', event => ipcRenderer.send('diagnostics:error', event.error?.stack || event.message));

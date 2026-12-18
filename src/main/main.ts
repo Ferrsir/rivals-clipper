@@ -220,21 +220,8 @@ async function confirmAiUse(title: string, scope: string, action: string, notice
   return result.response === 1 && !access.signal.aborted && !quitting ? access : undefined;
 }
 
-async function confirmTagging(scope: string, action: string) {
-  const access = tagAccess();
-  if (!access) throw new Error('Choose an AI account in Settings first.');
-  if (!win || win.isDestroyed()) return undefined;
-  const recipient = access.provider === 'claude' ? 'Claude' : 'ChatGPT (Codex)';
-  const result = await dialog.showMessageBox(win, {
-    type: 'question',
-    title: 'Clip AI tagging',
-    message: scope + ' using your signed-in ' + recipient + ' account?',
-    detail: TAG_DATA_NOTICE,
-    buttons: ['Cancel', action],
-    defaultId: 0,
-    cancelId: 0,
-  });
-  return result.response === 1 && !access.signal.aborted && !quitting ? access : undefined;
+function confirmTagging(scope: string, action: string) {
+  return confirmAiUse('Clip AI tagging', scope, action, TAG_DATA_NOTICE);
 }
 
 /** Clips saved during the current match, so the match outcome can be added when it ends. */
@@ -1171,12 +1158,11 @@ app.whenReady().then(() => {
     ipc: ipcMain,
     clipsFolder: () => paths(settings.rootFolder).clips,
     ffmpeg: anyFfmpeg,
-    canRun: () => !quitting && !inMatch && !pending,
-    playerName: () => settings.playerName || undefined,
+    canRun: () => !quitting && !inMatch && !pending && !clipChecks.size,
+    settings: () => settings,
     progress: (p) => sendIfOpen(win, 'impact:progress', p),
-    onSaved: (clip) => pushClip(clip),
     ai,
-    confirmAi: () => confirmAiUse('Clip Impact Overview', 'Write an AI overview of this clip', 'Send facts and frames', IMPACT_AI_NOTICE),
+    confirmAi: () => confirmAiUse('Clip Impact Overview', 'Write an AI overview of this clip', 'Send event times', IMPACT_AI_NOTICE),
   });
   createWindow();
   if (!beta || diagnostics.accepted) { registerHotkey(); setupLocalMode(); applyEngine(); }
