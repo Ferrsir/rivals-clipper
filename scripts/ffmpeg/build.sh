@@ -49,7 +49,7 @@ cd "$work/src/ffmpeg"
  --enable-encoder=h264_nvenc,h264_amf,h264_qsv,h264_mf,aac_mf,aac,pcm_s16le,pcm_f32le,png,mjpeg,rawvideo,wrapped_avframe \
  --enable-parser=h264,hevc,av1,vp8,vp9,mpeg4video,aac,aac_latm,mpegaudio,flac,vorbis,opus,png,mjpeg,webp,gif \
  --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,aac_adtstoasc,extract_extradata \
- --enable-filter=adevsrc,aevalsrc,anullsrc,nullsrc,color,testsrc2,sine,gfxcapture,hwdownload,hwupload,format,aformat,scale,crop,pad,setsar,setpts,asetpts,trim,atrim,split,asplit,concat,fps,framerate,tpad,apad,overlay,drawtext,drawbox,geq,gblur,hue,curves,tmix,chromashift,fade,afade,amix,volume,aresample,asetrate,atempo,loudnorm,sidechaincompress,alimiter,adelay,aeval,silenceremove,areverse,select,showinfo,tile,hstack,vstack,minterpolate,null,anull \
+ --enable-filter=aevalsrc,anullsrc,nullsrc,color,testsrc2,sine,gfxcapture,hwdownload,hwupload,format,aformat,scale,crop,pad,setsar,setpts,asetpts,trim,atrim,split,asplit,concat,fps,framerate,tpad,apad,overlay,drawtext,drawbox,geq,gblur,hue,curves,tmix,chromashift,fade,afade,amix,volume,aresample,asetrate,atempo,loudnorm,sidechaincompress,alimiter,adelay,aeval,silenceremove,areverse,select,showinfo,tile,hstack,vstack,minterpolate,volumedetect,vignette,unsharp,anullsink,null,anull \
  --enable-d3d11va --enable-mediafoundation --enable-amf --enable-ffnvcodec --enable-nvenc --enable-libvpl \
  --enable-libfreetype --enable-libharfbuzz --enable-zlib \
  --extra-cflags="-I$prefix/include" --extra-ldflags="-L$prefix/lib -static -static-libgcc -static-libstdc++ -Wl,--no-insert-timestamp" \

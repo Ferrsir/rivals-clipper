@@ -26,7 +26,7 @@ async function main() {
 
   const unpacked = path.resolve(__dirname, '../release/win-unpacked');
   const resources = path.join(unpacked, 'resources');
-  for (const file of ['native/rc-audio.exe', 'native/ffmpeg.exe', 'native/ffmpeg-LICENSE.txt', 'native/ffmpeg-build-README.txt', 'THIRD_PARTY_NOTICES.md', 'LICENSE.txt',
+  for (const file of ['native/rc-audio.exe', 'native/ffmpeg.exe', 'native/ffprobe.exe', 'native/ffmpeg-buildconf.txt', 'native/ffmpeg-sources.json', 'native/ffmpeg-LICENSE.txt', 'native/ffmpeg-build-README.txt', 'THIRD_PARTY_NOTICES.md', 'LICENSE.txt',
     'app.asar.unpacked/node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz']) {
     assert.ok(fs.existsSync(path.join(resources, file)), `Missing packaged dependency: ${file}`);
   }
@@ -37,7 +37,13 @@ async function main() {
   const help = spawnSync(path.join(resources, 'native/ffmpeg.exe'), ['-hide_banner', '-h', 'filter=gfxcapture'], { encoding: 'utf8', windowsHide: true });
   assert.equal(help.status, 0);
   assert.match(help.stdout, /window_exe/);
+  const conf = spawnSync(path.join(resources, 'native/ffmpeg.exe'), ['-buildconf'], { encoding: 'utf8', windowsHide: true });
+  assert.equal(conf.status, 0);
+  assert.match(conf.stderr, /--disable-gpl/);
+  assert.match(conf.stderr, /--disable-nonfree/);
+  assert.doesNotMatch(conf.stderr, /--enable-(gpl|nonfree|libx264|libx265|libsvtav1|libfdk-aac)/);
   const files = require('@electron/asar').listPackage(path.join(resources, 'app.asar'));
+  assert.ok(!files.some(file => /ffmpeg-static/i.test(file)), 'ffmpeg-static must not ship');
   assert.ok(!files.some(file => /overwolf/i.test(file)), 'Standalone package must not contain Overwolf');
   const result = spawnSync(path.join(unpacked, process.env.BETA_PACKAGE === '1' ? 'Rivals Clipper Beta.exe' : 'Rivals Clipper.exe'), [__filename, '--ocr-worker', resources], {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8', timeout: 60_000, windowsHide: true,

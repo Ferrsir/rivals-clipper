@@ -595,7 +595,7 @@ export function beatPulses(tl: Timeline, which: 'none' | 'downbeats' | 'all'): n
 /** Video effects chain for stage B (exported for tests). */
 export function effectsChain(o: Pick<AssembleOpts, 'timeline' | 'style' | 'size' | 'fps' | 'preview'>): string[] {
   const { timeline: tl, style: st, size, fps } = o;
-  const T = `(in/${fps})`;
+  const T = 'T';
   const chain: string[] = [];
 
   // Afterimage trails over slow-mo (or over the whole reel).
@@ -610,7 +610,7 @@ export function effectsChain(o: Pick<AssembleOpts, 'timeline' | 'style' | 'size'
     }
   }
 
-  // Zoom punches and shake through one per-frame perspective warp (sub-pixel smooth).
+  // Zoom punches and shake through LGPL geq affine sampling.
   const zoomPulses: Pulse[] = [];
   if (st.zoom.on) {
     for (const k of tl.kills) zoomPulses.push({ t: k, amount: st.zoom.amount - 1, attack: st.zoom.attack, release: st.zoom.release });
@@ -640,7 +640,7 @@ export function effectsChain(o: Pick<AssembleOpts, 'timeline' | 'style' | 'size'
     chain.push(`geq=lum='lum(${x},${y})':cb='cb(${x},${y})':cr='cr(${x},${y})':interpolation=bilinear`);
   }
 
-  // Colour grade + flashes + dips, all in one eq.
+  // Colour grade, flashes and dips through LGPL geq and hue.
   const flashTimes: number[] = [];
   if (st.flash.on) {
     if (st.flash.onKills) flashTimes.push(...tl.kills);
