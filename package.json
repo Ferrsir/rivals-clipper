@@ -41,7 +41,8 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Rivals Clipper"
+      "shortcutName": "SixStack",
+      "uninstallDisplayName": "SixStack"
     },
     "asarUnpack": [
       "node_modules/**",

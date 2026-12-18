@@ -2,7 +2,7 @@ The Windows recorder and HUD detector use Windows Graphics Capture on the Marvel
 
 # Local mode: kill detection and recording without Overwolf
 
-Rivals Clipper can run without Overwolf. In local mode it finds your kills by watching the screen, the same way
+SixStack can run without Overwolf. In local mode it finds your kills by watching the screen, the same way
 you do, and records with your graphics card through Windows' own screen capture. Clips come out exactly like the
 Overwolf ones (H.264 MP4, game sound on track 1, your mic on track 2, the same `.json` sidecar), so the Library,
 scoring and the Studio work the same.
@@ -16,9 +16,9 @@ which records what the game plays to your speakers, not anything inside the game
 
 Current installers use standard Electron and start directly in **Built-in screen detection**.
 No Overwolf account, package signing or ads are needed. Settings from older installers are migrated
-to built-in mode automatically. Set your name and monitor under Settings, **Kill detection**.
+to built-in mode automatically. Set your name and monitor under Settings, **Final detection**.
 
-Then just play. The status bar says which encoder and graphics card are recording, and the Kill detection panel
+Then just play. The status bar says which encoder and graphics card are recording, and the Final detection panel
 shows what the detector sees (screen size, checks per second, whether you're in a match).
 
 Set **Your in-game name** if you can. Without it the app learns your name from the kill feed after four of your

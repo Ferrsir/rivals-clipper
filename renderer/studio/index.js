@@ -427,7 +427,7 @@ async function removeReels(ids) {
   if (!ids.length) return false;
   const names = S.projects.filter((x) => ids.includes(x.id)).map((x) => `"${x.name}"`);
   const what = ids.length === 1 ? names[0] ?? 'this reel' : `${ids.length} reels`;
-  if (!confirm(`Delete ${what}? Your clips and exported videos are kept.`)) return false;
+  if (!await window.sixConfirm({ title: `Delete ${what}?`, message: 'Your clips and exported videos are kept.', confirmLabel: 'Delete', danger: true })) return false;
   const current = S.project?.id;
   const unsaved = ids.includes(current) && saveSoon.pending();
   if (ids.includes(current)) saveSoon.cancel();
@@ -575,9 +575,9 @@ function clipsPanel() {
     facet('hero', 'Any hero', S.facets?.heroes),
     facet('map', 'Any map', S.facets?.maps),
     facet('gameType', 'Any mode', S.facets?.gameTypes),
-    select({ value: f.minKills, options: [[0, 'Any kills'], [2, '2+ kills'], [3, '3+ kills'], [4, '4+ kills'], [6, '6+ kills']], onChange: (v) => setFilter('minKills', Number(v)) }),
+    select({ value: f.minKills, options: [[0, 'Any Finals'], [2, '2+ Finals'], [3, '3+ Finals'], [4, '4+ Finals'], [6, '6+ Finals']], onChange: (v) => setFilter('minKills', Number(v)) }),
     select({ value: f.minRating, options: [[0, 'Any rating'], [3, '3★ and up'], [4, '4★ and up'], [5, '5★ only']], onChange: (v) => setFilter('minRating', Number(v)) }),
-    select({ value: f.sort, options: [['score', 'Best'], ['kills', 'Most kills'], ['rating', 'Top rated'], ['new', 'Newest']], onChange: (v) => setFilter('sort', v) }),
+    select({ value: f.sort, options: [['score', 'Best'], ['kills', 'Most Finals'], ['rating', 'Top rated'], ['new', 'Newest']], onChange: (v) => setFilter('sort', v) }),
     active
       ? h('button', { class: 'st-link', onclick: () => {
           Object.assign(f, { q: '', hero: '', map: '', gameType: '', minKills: 0, minRating: 0 });
@@ -601,7 +601,7 @@ function clipsPanel() {
   );
   const grid = h('div', { class: 'st-cliplist' });
   if (!S.library.length) {
-    grid.append(h('p', { class: 'st-empty' }, 'No clips yet. Leave the clipper running while you play, and every kill streak shows up here.'));
+    grid.append(h('p', { class: 'st-empty' }, 'No clips yet. Leave the clipper running while you play, and every clip shows up here, with its Finals.'));
   } else if (!list.length) grid.append(h('p', { class: 'st-empty' }, 'No clips match.'));
   for (const c of list.slice(0, 200)) {
     const n = inReel.get(c.videoFile) ?? 0;
@@ -623,7 +623,7 @@ function clipsPanel() {
       h(
         'div',
         { class: 'st-clip-meta' },
-        h('div', { class: 'st-clip-title' }, `${c.reel.kills} kill${c.reel.kills === 1 ? '' : 's'}`, h('span', { class: 'muted' }, ` · ${c.hero ?? 'Unknown'}`)),
+        h('div', { class: 'st-clip-title' }, h('span', { 'aria-hidden': 'true' }, `${c.reel.kills} Final${c.reel.kills === 1 ? '' : 's'}`), h('span', { class: 'sr-only' }, `${c.reel.kills} final hit${c.reel.kills === 1 ? '' : 's'}`), h('span', { class: 'muted' }, ` · ${c.hero ?? 'Unknown'}`)),
         h('div', { class: 'st-clip-sub' }, `${fmtTime(c.durationMs / 1000)} · score ${c.score}${c.rating ? ' · ' + '★'.repeat(c.rating) : ''}`),
         h('div', { class: 'st-tags' }, (c.reel.tags || []).slice(0, 4).join(' ')),
       ),
@@ -663,7 +663,7 @@ async function makeReel() {
       step(1, 'The clips are lined up. Add a song under Music (import an MP3 or pick a free one), then press Make reel again or Preview.', { needs: true });
       return;
     }
-    step(2, `${S.project.clips?.length ?? 0} clips with ${S.project.music.title || "your song"}. Cutting every hit to the beat…`);
+    step(2, `${S.project.clips?.length ?? 0} clips with ${S.project.music.title || "your song"}. Cutting every Final to the beat…`);
     S.autoReview = !!S.init?.ai?.signedIn;
     await startRender({preview: true});
     await waitFor(() => !S.job || ['done', 'error', 'cancelled'].includes(S.job.stage));
@@ -764,7 +764,7 @@ function ideasPanel() {
     lengthHint.textContent = sec ? `Length: about ${sec} s (from your prompt)` : 'Length: about 30 s (say e.g. "45 seconds" to change it)';
   };
   showLength();
-  const req = h('textarea', { class: 'st-reel-prompt', rows: 12, placeholder: 'Describe the reel. Paste as much as you like: the hero, the vibe, the song, which plays to use, what to do with your own clips and pictures…\n\nExample: 30 second Magik edit, best streaks only, phonk with a hard drop, end on the triple kill.\n\nOr add your own clip from any game or anime: here\'s Gojo vs Toji and a Deadpool icon, put the icon on Gojo\'s face, 20-30 seconds to the song Aizo.', maxlength: 20000, value: S.ideaRequest, disabled: working, oninput: (e) => {
+  const req = h('textarea', { class: 'st-reel-prompt', rows: 12, placeholder: 'Describe the reel. Paste as much as you like: the hero, the vibe, the song, which plays to use, what to do with your own clips and pictures…\n\nExample: 30 second Magik edit, best streaks only, phonk with a hard drop, end on the triple Final.\n\nOr add your own clip from any game or anime: here\'s Gojo vs Toji and a Deadpool icon, put the icon on Gojo\'s face, 20-30 seconds to the song Aizo.', maxlength: 20000, value: S.ideaRequest, disabled: working, oninput: (e) => {
     S.ideaRequest = e.target.value;
     localStorage.setItem('reel-prompt', S.ideaRequest);
     showLength();
@@ -794,7 +794,7 @@ function ideasPanel() {
   ];
   const list = h('div', { class: 'st-ideas' });
   if (!S.library.length && !loadAssets().some((a) => a.kind === 'video')) list.append(h('p', { class: 'st-empty' }, 'Record some clips first, or add your own clip from any game or show above.'));
-  else if (S.ideas && !S.ideas.length) list.append(h('p', { class: 'st-empty' }, 'No ideas from these clips yet. Clips with kills work best.'));
+  else if (S.ideas && !S.ideas.length) list.append(h('p', { class: 'st-empty' }, 'No ideas from these clips yet. Clips with Finals work best.'));
   for (const idea of S.ideas ?? []) list.append(ideaCard(idea));
   const panel = h('div', { class: 'st-panel st-create' }, head, list);
   panel.addEventListener('dragover', (e) => { e.preventDefault(); panel.classList.add('st-drop'); });
@@ -1003,7 +1003,7 @@ function musicPanel() {
           { class: 'st-track-actions' },
           p.music?.trackId === t.id ? h('span', { class: 'st-badge' }, 'In use') : h('button', { class: 'st-btn small', disabled: !a, onclick: () => useTrack(t) }, 'Use'),
           h('button', { class: 'st-x', title: 'Remove from library', onclick: async () => {
-            if (!confirm(`Remove "${t.title}" from your music? The file in the music folder is deleted too.`)) return;
+            if (!await window.sixConfirm({ title: `Remove "${t.title}"?`, message: 'It leaves your music library and the file in the music folder is deleted too.', confirmLabel: 'Remove song', danger: true })) return;
             await api.music.remove(t.id, true);
             S.tracks = S.tracks.filter((x) => x.id !== t.id);
             if (S.project.music?.trackId === t.id) change((pr) => (pr.music = null));
@@ -1070,7 +1070,7 @@ function renderCenter() {
         'div',
         { class: 'st-stage-empty' },
         !S.project.clips.length
-          ? [h('h3', {}, 'Start a reel'), h('p', {}, 'Add clips from the left. Pick music under Music. The studio lines up every kill with the beat for you.')]
+          ? [h('h3', {}, 'Start a reel'), h('p', {}, 'Add clips from the left. Pick music under Music. The studio lines up every Final with the beat for you.')]
           : [h('h3', {}, 'Ready to preview'), h('p', {}, 'Renders a quick, low-res version so you can watch the edit. Scrub the timeline below to see each moment now.'), h('button', { class: 'st-btn primary', disabled: !S.init.ffmpeg.ok, onclick: () => startRender({ preview: true }) }, 'Render preview')],
       ),
       E.scrub,
@@ -1103,7 +1103,7 @@ function renderCenter() {
   const info = h(
     'div',
     { class: 'st-info' },
-    tl ? h('span', {}, `${fmtTime(tl.duration, true)} · ${S.project.clips.length} clip${S.project.clips.length === 1 ? '' : 's'} · ${killsTotal} kill${killsTotal === 1 ? '' : 's'}${S.project.music && S.project.style.beatSync ? ` · ${onBeat}/${killsTotal} on the beat` : ''}`) : null,
+    tl ? h('span', {}, `${fmtTime(tl.duration, true)} · ${S.project.clips.length} clip${S.project.clips.length === 1 ? '' : 's'} · ${killsTotal} Final${killsTotal === 1 ? '' : 's'}${S.project.music && S.project.style.beatSync ? ` · ${onBeat}/${killsTotal} on the beat` : ''}`) : null,
     tl && tl.duration > f.idealSeconds[1] && tl.duration <= f.maxSeconds ? h('span', { class: 'st-warn' }, ` · ${f.label} edits do best under ${f.idealSeconds[1]} s`) : null,
     stale ? h('span', { class: 'st-warn' }, ' · changed since this preview') : null,
     rulesText(S.project.clipRules) ? h('span', { title: 'From your prompt. Every clip in this reel has to follow it, including clips added later. Say "any hero" in Request changes to lift it.' }, ` · Rules: ${rulesText(S.project.clipRules)}`) : null,
@@ -1166,7 +1166,7 @@ async function startUpload(project, file, platform) {
   const st = S.publish.find((x) => x.platform === platform);
   const t = project.music ? trackOf(project.music.trackId) : null;
   if (platform !== 'tiktok' && t && !['own', 'royalty-free'].includes(t.license) && !file.includes('_nomusic')) {
-    if (!confirm(`"${t.title}" isn't marked as royalty-free or yours, so ${st?.label ?? platform} may mute or block the upload. Upload anyway?`)) return;
+    if (!await window.sixConfirm({ title: 'Upload anyway?', message: `"${t.title}" isn't marked as royalty-free or yours, so ${st?.label ?? platform} may mute or block the upload.`, confirmLabel: 'Upload anyway' })) return;
   }
   try {
     const { uploadId } = await api.publish.upload(uploadRequest(project, file, platform, missingCredits(project)));
@@ -1233,7 +1233,7 @@ function selectClip(uid) {
 
 function clipInspector() {
   const c = clipByUid(S.sel);
-  if (!c) return h('p', { class: 'st-empty' }, 'Click a clip in the strip below to trim it, move its kill markers, set the crop and switch its mic on or off.');
+  if (!c) return h('p', { class: 'st-empty' }, 'Click a clip in the strip below to trim it, move its Final markers, set the crop and switch its mic on or off.');
   const idx = S.project.clips.indexOf(c);
   const f = fmt();
   const v = h('video', { src: fileUrl(c.videoFile), controls: true, preload: 'auto', playsInline: true });
@@ -1303,7 +1303,7 @@ function clipInspector() {
     clear(bar);
     const d = c.durationSec || 1;
     bar.append(h('div', { class: 'st-scrub-off', style: { left: 0, width: pct(c.in / d) } }), h('div', { class: 'st-scrub-off', style: { left: pct(c.out / d), right: 0 } }));
-    c.hits.forEach((t, i) => bar.append(h('div', { class: 'st-scrub-kill', style: { left: pct(t / d) }, title: `Kill ${i + 1} at ${fmtTime(t, true)}` })));
+    c.hits.forEach((t, i) => bar.append(h('div', { class: 'st-scrub-kill', style: { left: pct(t / d) }, title: `Final ${i + 1} at ${fmtTime(t, true)}` })));
     bar.append(h('div', { class: 'st-scrub-head', style: { left: pct((v.currentTime || 0) / d) } }));
   };
   v.addEventListener('timeupdate', () => {
@@ -1320,7 +1320,7 @@ function clipInspector() {
   const killList = h('div', { class: 'st-kills' });
   const drawKills = () => {
     clear(killList);
-    if (!c.hits.length) killList.append(h('p', { class: 'st-note' }, 'No kill marked. Play to the moment and press Mark kill, so the studio can land it on a beat.'));
+    if (!c.hits.length) killList.append(h('p', { class: 'st-note' }, 'No Final marked. Play to the moment and press Mark Final, so the studio can land it on a beat.'));
     c.hits.forEach((t, i) => {
       const nudge = (d) => change((p) => {
         const cl = p.clips.find((x) => x.uid === c.uid);
@@ -1331,7 +1331,7 @@ function clipInspector() {
         h(
           'div',
           { class: 'st-kill' },
-          h('button', { class: 'st-link', onclick: () => ((v.currentTime = Math.max(0, t - 1)), v.play()) }, `Kill ${i + 1} · ${fmtTime(t, true)}`),
+          h('button', { class: 'st-link', onclick: () => ((v.currentTime = Math.max(0, t - 1)), v.play()) }, `Final ${i + 1} · ${fmtTime(t, true)}`),
           h('button', { title: '0.1 s earlier', onclick: () => nudge(-0.1) }, '−0.1'),
           h('button', { title: '0.1 s later', onclick: () => nudge(0.1) }, '+0.1'),
           h('button', { class: 'st-x', title: 'Remove marker', onclick: () => change((p) => p.clips.find((x) => x.uid === c.uid).hits.splice(i, 1), [drawKills, drawBar]) }, '×'),
@@ -1361,7 +1361,7 @@ function clipInspector() {
         const cl = p.clips.find((x) => x.uid === c.uid);
         cl.hits.push(v.currentTime);
         cl.hits.sort((a, b) => a - b);
-      }, [drawKills, drawBar]) }, 'Mark kill'),
+      }, [drawKills, drawBar]) }, 'Mark Final'),
       h('button', { class: 'st-btn small ghost', title: 'Nothing before this point is used', onclick: () => (setNum('in', Math.min(v.currentTime, c.out - 0.5)), drawBar()) }, 'Start here'),
       h('button', { class: 'st-btn small ghost', title: 'Nothing after this point is used', onclick: () => (setNum('out', Math.max(v.currentTime, c.in + 0.5)), drawBar()) }, 'End here'),
     ),
@@ -1375,7 +1375,7 @@ function clipInspector() {
       ? toggle({ label: 'Use my mic in this clip', checked: c.useMic, onChange: (on) => setNum('useMic', on), hint: 'Your mic is on its own track, so it can be left out per clip' })
       : h('p', { class: 'st-note' }, 'This clip has no mic track.'),
     toggle({ label: 'Mute game sound', checked: !!c.muteGame, onChange: (on) => setNum('muteGame', on) }),
-    toggle({ label: 'Land this clip on the drop', checked: S.project.heroUid === c.uid || (!S.project.heroUid && isTopScore(c)), onChange: (on) => change((p) => (p.heroUid = on ? c.uid : undefined)), hint: 'Its first kill hits the song\'s drop. By default that is your highest-scoring clip.' }),
+    toggle({ label: 'Land this clip on the drop', checked: S.project.heroUid === c.uid || (!S.project.heroUid && isTopScore(c)), onChange: (on) => change((p) => (p.heroUid = on ? c.uid : undefined)), hint: 'Its first Final hits the song\'s drop. By default that is your highest-scoring clip.' }),
     editControls(c),
     h(
       'div',
@@ -1401,9 +1401,9 @@ function editControls(c) {
     select({ label: 'Hold the last frame', value: String(opt(c.holdBeats, 0)), options: [['0', 'Off'], ['0.5', '½ beat'], ['1', '1 beat'], ['2', '2 beats']], onChange: (v) => set((x) => (Number(v) ? (x.holdBeats = Number(v)) : delete x.holdBeats)), hint: 'Freeze on the last frame so a line finishes before the next cut, then cut on the beat' }),
     slider({ label: 'Fade in', min: 0, max: 1.5, step: 0.05, value: opt(c.fadeIn, 0), format: (v) => (v ? `${v.toFixed(2)} s` : 'off'), onInput: (v) => set((x) => (v ? (x.fadeIn = v) : delete x.fadeIn), []) }),
     slider({ label: 'Fade out', min: 0, max: 1.5, step: 0.05, value: opt(c.fadeOut, 0), format: (v) => (v ? `${v.toFixed(2)} s` : 'off'), onInput: (v) => set((x) => (v ? (x.fadeOut = v) : delete x.fadeOut), []) }),
-    toggle({ label: 'Cut out the wait between kills', checked: c.jumpCut !== false, onChange: (on) => set((x) => (on ? delete x.jumpCut : (x.jumpCut = false))), hint: 'A slow double becomes two quick cuts instead of speeding through the walk between them' }),
+    toggle({ label: 'Cut out the wait between Finals', checked: c.jumpCut !== false, onChange: (on) => set((x) => (on ? delete x.jumpCut : (x.jumpCut = false))), hint: 'A slow double becomes two quick cuts instead of speeding through the walk between them' }),
     c.external ? toggle({ label: 'Play in sync with the song', checked: !!c.songSync, onChange: (on) => set((x) => (on ? (x.songSync = true) : delete x.songSync)), hint: "Second t of this clip plays when the song is at second t. For the song's own video (an anime edit), cut in mid-song: the gameplay before it is fitted to meet it." }) : null,
-    c.streak ? h('p', { class: 'st-hint' }, `Part of a ${c.streak.kills}-kill streak the clipper split over clips; its clips play back to back.`) : null,
+    c.streak ? h('p', { class: 'st-hint' }, `Part of a ${c.streak.kills}-Final streak the clipper split over clips; its clips play back to back.`) : null,
     c.bots ? h('p', { class: 'st-hint' }, 'From a game against bots.') : null,
     toggle({ label: 'Keep my trim exactly', checked: !!c.manualTrim, onChange: (on) => set((x) => (on ? (x.manualTrim = true) : delete x.manualTrim)), hint: 'On after you drag an edge on the timeline. Off lets the style pick the lead-in and tail.' }),
   );
@@ -1478,27 +1478,27 @@ function stylePanel() {
     h('p', { class: 'st-note' }, st.description),
     aiBox,
     h('h3', {}, 'Timing'),
-    toggle({ label: 'Cut to the beat', checked: st.beatSync, onChange: (v) => setR((s) => (s.beatSync = v)), hint: 'Kills and cuts land on beats, and the best kill on the drop' }),
+    toggle({ label: 'Cut to the beat', checked: st.beatSync, onChange: (v) => setR((s) => (s.beatSync = v)), hint: 'Finals and cuts land on beats, and the best Final on the drop' }),
     select({ label: 'Clip order', value: p.order, options: [['manual', 'My order'], ['build-up', 'Build up (best last)']], onChange: (v) => change((pr) => (pr.order = v), [renderStrip]) }),
-    slider({ label: 'Run-up before the first kill', min: 0.5, max: 6, step: 0.1, value: st.leadIn[1], format: (v) => `up to ${v.toFixed(1)} s`, onInput: (v) => set((s) => (s.leadIn = [Math.min(s.leadIn[0], v), v])) }),
-    slider({ label: 'Speed-ups between kills', min: 1, max: 3, step: 0.05, value: st.speedRange[1], format: (v) => `up to ${v.toFixed(2)}×`, onInput: (v) => set((s) => {
+    slider({ label: 'Run-up before the first Final', min: 0.5, max: 6, step: 0.1, value: st.leadIn[1], format: (v) => `up to ${v.toFixed(1)} s`, onInput: (v) => set((s) => (s.leadIn = [Math.min(s.leadIn[0], v), v])) }),
+    slider({ label: 'Speed-ups between Finals', min: 1, max: 3, step: 0.05, value: st.speedRange[1], format: (v) => `up to ${v.toFixed(2)}×`, onInput: (v) => set((s) => {
       s.speedRange = [s.speedRange[0], v];
       s.cruiseSpeed = Math.min(s.cruiseSpeed, v);
     }) }),
     h('h3', {}, 'Slow-mo'),
-    toggle({ label: 'Slow-mo on kills', checked: st.slowmo.on, onChange: (v) => setR((s) => (s.slowmo.on = v)) }),
-    select({ label: 'Which kills', value: st.slowmo.scope, options: [['all', 'Every kill'], ['hero', 'Only the big moment']], onChange: (v) => setR((s) => (s.slowmo.scope = v)) }),
+    toggle({ label: 'Slow-mo on Finals', checked: st.slowmo.on, onChange: (v) => setR((s) => (s.slowmo.on = v)) }),
+    select({ label: 'Which Finals', value: st.slowmo.scope, options: [['all', 'Every Final'], ['hero', 'Only the big moment']], onChange: (v) => setR((s) => (s.slowmo.scope = v)) }),
     slider({ label: 'Slow-mo speed', min: 0.2, max: 0.8, step: 0.05, value: st.slowmo.speed, format: (v) => `${Math.round(v * 100)}%`, onInput: (v) => set((s) => (s.slowmo.speed = v)) }),
     select({ label: 'Smoothing', value: st.slowmo.smooth, options: [['none', 'None (fastest)'], ['blend', 'Blend frames'], ['motion', 'Motion (smoothest, slow export)']], onChange: (v) => setR((s) => (s.slowmo.smooth = v)), hint: 'Record at 120 fps for the smoothest slow-mo' }),
     toggle({ label: 'Afterimage trails', checked: st.echo.on, onChange: (v) => setR((s) => (s.echo.on = v)), hint: 'The "Sandevistan" look' }),
     st.echo.on ? slider({ label: 'Trail strength', min: 0.1, max: 0.95, step: 0.05, value: st.echo.strength, format: x100, onInput: (v) => set((s) => (s.echo.strength = v)) }) : null,
-    h('h3', {}, 'Hits'),
+    h('h3', {}, 'Finals'),
     toggle({ label: 'Zoom punch', checked: st.zoom.on, onChange: (v) => setR((s) => (s.zoom.on = v)) }),
     st.zoom.on ? slider({ label: 'Punch', min: 1.02, max: 1.4, step: 0.01, value: st.zoom.amount, format: (v) => `${Math.round((v - 1) * 100)}%`, onInput: (v) => set((s) => (s.zoom.amount = v)) }) : null,
     st.zoom.on ? select({ label: 'Pulse on the beat', value: st.zoom.onBeats, options: [['none', 'Off'], ['downbeats', 'Every bar'], ['all', 'Every beat']], onChange: (v) => setR((s) => (s.zoom.onBeats = v)) }) : null,
     toggle({ label: 'Shake', checked: st.shake.on, onChange: (v) => setR((s) => (s.shake.on = v)) }),
     st.shake.on ? slider({ label: 'Shake amount', min: 0.002, max: 0.03, step: 0.001, value: st.shake.amount, format: (v) => `${Math.round(v * 1000)}`, onInput: (v) => set((s) => (s.shake.amount = v)) }) : null,
-    toggle({ label: 'Flash on kills', checked: st.flash.on && st.flash.onKills, onChange: (v) => setR((s) => {
+    toggle({ label: 'Flash on Finals', checked: st.flash.on && st.flash.onKills, onChange: (v) => setR((s) => {
       s.flash.onKills = v;
       if (v) s.flash.on = true;
     }) }),
@@ -1507,7 +1507,7 @@ function stylePanel() {
       if (v) s.flash.on = true;
     }) }),
     st.flash.on ? slider({ label: 'Flash strength', min: 0.1, max: 1, step: 0.05, value: st.flash.strength, format: x100, onInput: (v) => set((s) => (s.flash.strength = v)) }) : null,
-    toggle({ label: 'Colour split on kills', checked: st.rgbSplit.on, onChange: (v) => setR((s) => (s.rgbSplit.on = v)) }),
+    toggle({ label: 'Colour split on Finals', checked: st.rgbSplit.on, onChange: (v) => setR((s) => (s.rgbSplit.on = v)) }),
     toggle({ label: 'Motion blur on speed-ups', checked: st.motionBlur.on, onChange: (v) => setR((s) => (s.motionBlur.on = v)) }),
     h('h3', {}, 'Look'),
     toggle({ label: 'Border around the kill feed', checked: !!S.project.feedBorder, onChange: (v) => change((pr) => (pr.feedBorder = v)), hint: 'A thin dark frame around the kill-feed box. Off shows the game\'s feed corner as it is.' }),
@@ -1631,19 +1631,19 @@ function audioPanel() {
     slider({ label: 'Mic', min: 0, max: 2, step: 0.05, value: m.mic, format: x100, onInput: (v) => set((x) => (x.mic = v)) }),
     slider({ label: 'Music', min: 0, max: 1.5, step: 0.05, value: m.music, format: x100, onInput: (v) => set((x) => (x.music = v)) }),
     toggle({ label: 'Lower the music while I talk', checked: m.duck, onChange: (v) => set((x) => (x.duck = v)) }),
-    slider({ label: 'Impact sound on kills', min: 0, max: 1, step: 0.05, value: p.style.impactSound, format: x100, onInput: (v) => change((pr) => (pr.style.impactSound = v)) }),
+    slider({ label: 'Impact sound on Finals', min: 0, max: 1, step: 0.05, value: p.style.impactSound, format: x100, onInput: (v) => change((pr) => (pr.style.impactSound = v)) }),
     slider({ label: 'Game volume in slow-mo', min: 0, max: 1, step: 0.05, value: p.style.slowmo.gameVolume, format: x100, onInput: (v) => change((pr) => (pr.style.slowmo.gameVolume = v)) }),
     h('h3', {}, 'Song start'),
     p.music && t?.analysis
       ? [
-          toggle({ label: 'Pick automatically (best kill on the drop)', checked: p.music.start === 'auto', onChange: (on) => change((pr) => (pr.music.start = on ? 'auto' : S.timeline?.musicStart ?? 0), [renderRight]) }),
+          toggle({ label: 'Pick automatically (best Final on the drop)', checked: p.music.start === 'auto', onChange: (on) => change((pr) => (pr.music.start = on ? 'auto' : S.timeline?.musicStart ?? 0), [renderRight]) }),
           p.music.start !== 'auto'
             ? slider({ label: 'Starts at', min: 0, max: Math.max(1, t.analysis.durationSec - 5), step: 0.05, value: p.music.start, format: (v) => fmtTime(v, true), onInput: (v) => change((pr) => (pr.music.start = v)) })
             : h('p', { class: 'st-note' }, `Starts at ${fmtTime(S.timeline?.musicStart ?? 0, true)}.`),
         ]
       : h('p', { class: 'st-note' }, 'Pick a song under Music on the left.'),
     h('h3', {}, 'Ending'),
-    select({ label: 'How the reel ends', value: p.ending?.mode ?? 'cut', options: [['cut', 'Cut on the beat after the last kill'], ['play-out', 'Let the last clip play out and fade']], onChange: (v) => change((pr) => (pr.ending = { mode: v, fade: pr.ending?.fade ?? (v === 'play-out' ? 1.8 : 0.3) }), [renderRight]) }),
+    select({ label: 'How the reel ends', value: p.ending?.mode ?? 'cut', options: [['cut', 'Cut on the beat after the last Final'], ['play-out', 'Let the last clip play out and fade']], onChange: (v) => change((pr) => (pr.ending = { mode: v, fade: pr.ending?.fade ?? (v === 'play-out' ? 1.8 : 0.3) }), [renderRight]) }),
     p.ending ? slider({ label: 'Fade at the end', min: 0, max: 4, step: 0.1, value: p.ending.fade, format: (v) => `${v.toFixed(1)} s`, onInput: (v) => change((pr) => (pr.ending.fade = v)) }) : null,
     h('h3', {}, 'Audio jumps'),
     h('p', { class: 'st-note' }, 'The song drops out for a moment and slams back in. Put the playhead where you want one and press Audio jump (J) on the timeline.'),
@@ -1654,7 +1654,7 @@ function audioPanel() {
     )),
     h('h3', {}, 'Mic per clip'),
     micClips.length
-      ? micClips.map((c) => toggle({ label: `Clip ${p.clips.indexOf(c) + 1} · ${c.hero ?? ''} ${c.kills}k`, checked: c.useMic, onChange: (on) => change((pr) => (pr.clips.find((x) => x.uid === c.uid).useMic = on), [renderStrip]) }))
+      ? micClips.map((c) => toggle({ label: `Clip ${p.clips.indexOf(c) + 1} · ${c.hero ?? ''} ${c.kills} Finals`, checked: c.useMic, onChange: (on) => change((pr) => (pr.clips.find((x) => x.uid === c.uid).useMic = on), [renderStrip]) }))
       : h('p', { class: 'st-note' }, 'None of these clips has a mic track. Turn on "Record my mic" in Settings to get one.'),
   ];
 }
@@ -1749,7 +1749,7 @@ function trimClip(uid, edge, src) {
   }, [renderRight, renderStrip]);
 }
 
-/** Razor: one clip becomes two at `src` (clip seconds). Kill markers, pictures and lines go with their half. */
+/** Razor: one clip becomes two at `src` (clip seconds). Final markers, pictures and lines go with their half. */
 function splitClip(uid, src) {
   const c = clipByUid(uid);
   if (!c || src <= c.in + 0.1 || src >= c.out - 0.1) {
@@ -1888,7 +1888,7 @@ function reviewPanel() {
 }
 
 function revisionPanel() {
-  const text = h('textarea', {class:'st-revision-prompt', rows:3, maxlength:20000, placeholder:'What should change? e.g. make it closer to 30 seconds with more clips, end every clip right after the kill, put my picture over his face…',value:S.revisionRequest || '',oninput:e=>S.revisionRequest=e.target.value});
+  const text = h('textarea', {class:'st-revision-prompt', rows:3, maxlength:20000, placeholder:'What should change? e.g. make it closer to 30 seconds with more clips, end every clip right after the Final, put my picture over his face…',value:S.revisionRequest || '',oninput:e=>S.revisionRequest=e.target.value});
   return h('div',{class:'st-revision'}, h('label',{class:'st-label'},'Request changes'),text,
     h('button',{class:'st-btn primary',disabled:!S.init.ai.signedIn || S.busy.revise || (S.job && !['done','error','cancelled'].includes(S.job.stage)),onclick:async()=>{
       if (!S.revisionRequest?.trim() || S.busy.revise) return;
@@ -1988,13 +1988,13 @@ function onKey(e) {
   if ((e.key === 'Delete' || e.key === 'Backspace') && S.sel) removeClip(S.sel);
 }
 
-/** "only Deadpool clips, no Magik clips, 3+ kills" for the reel's rule line. */
+/** "only Deadpool clips, no Magik clips, 3+ Finals" for the reel's rule line. */
 function rulesText(r) {
   if (!r) return '';
   const parts = [];
   if (r.heroes?.length) parts.push(`only ${r.heroes.join(' / ')}`);
   if (r.notHeroes?.length) parts.push(`no ${r.notHeroes.join(' / ')}`);
-  if (r.minKills) parts.push(`${r.minKills}+ kills`);
+  if (r.minKills) parts.push(`${r.minKills}+ Finals`);
   if (r.needTags?.includes('team-wipe')) parts.push('confirmed team wipes (not available yet)');
   return parts.join(', ');
 }

@@ -239,7 +239,7 @@ What this means [engineering reading, not legal advice]:
 | Selling a tool that depends on the game | No explicit permission or prohibition found; trademarks cannot be used without approval (§9.1, tournament guide) | **Open** |
 | Marketing: "for Marvel Rivals" nominative reference | Describing compatibility in plain text is the lowest-risk phrasing; **no logos, key art, character art or official screenshots/clips** without written approval; add the not-affiliated disclaimer | Medium |
 | Marketing with real gameplay clips or character images | Likely needs permission (Marvel/Disney character IP) | **Open** |
-| Product name | The app is named "Rivals Clipper"; check it does not read as official; repo `package.json` description says "Marvel Rivals" | **Open** (consider "for Marvel Rivals" wording only in descriptions) |
+| Product name | Owner chose **SixStack** (2026-12-17). It is a text wordmark only (no logos, key art or game fonts), it does not contain "Marvel" or "Rivals", and Settings → About says it is independent and not affiliated with NetEase, Marvel or Disney. Internal ids keep the old name (appId, profile folder, installer file `RivalsClipper-Setup-*.exe`, `Rivals Clipper.exe`) so v0.5.1 users upgrade; those are not shown as the product name except in file names. `package.json` description still says "Marvel Rivals" (nominative use). | **Open**: no trademark clearance search for "SixStack" has been done; counsel/owner to confirm |
 | Monetizing exported videos | Creator's decision under platform rules; no publisher monetization policy was found | **Open** |
 | Anti-cheat | Capture uses Windows Graphics Capture and a pixel reader; no injection | Needs physical validation (ACCEPT-01/AUDIO-01) |
 

@@ -50,7 +50,7 @@ let cached: FfmpegInfo | undefined;
 
 export async function findFfmpeg(recorderFfmpeg?: string, force = false): Promise<FfmpegInfo> {
   if (cached?.ok && !force) return cached;
-  let lastProblem = 'No ffmpeg found. Reinstall Rivals Clipper, or install ffmpeg and set FFMPEG_PATH.';
+  let lastProblem = 'No ffmpeg found. Reinstall SixStack, or install ffmpeg and set FFMPEG_PATH.';
   for (const bin of candidates(recorderFfmpeg)) {
     const v = await run(bin, ['-hide_banner', '-version']);
     if (v.code !== 0) continue;

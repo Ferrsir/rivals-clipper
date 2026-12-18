@@ -4,6 +4,7 @@ TEST_BROWSER and LIBRARY_BACKEND can point to existing dependencies. Optional SC
 saves screenshots of generated fixtures only. Nothing reads your account, camera or clip library.
 """
 import json
+import re
 import os
 import subprocess
 import tempfile
@@ -146,6 +147,8 @@ window.clipper = {
                 for field, value in zip(("Clips", "Kills", "Hero", "Best"), (clips, hits, hero, score)):
                     expect(page.locator("#stat"+field)).to_have_text(value)
             stats("201","400","Tie (3)","45")
+            expect(page.locator(".stat.pink .stat-label")).to_have_text("Finals")
+            expect(cards.nth(1).locator(".watch")).to_have_attribute("aria-label",re.compile(r"final hits? \(unverified\)|no final hits logged"))
             expect(page.locator("#statKillsDetail")).to_have_text("Unverified clip data")
             expect(page.locator("#statHero")).to_have_attribute("title","Luna Snow, Magik, Storm")
             screenshot(page,"library-first-page.png")
@@ -224,9 +227,11 @@ window.clipper = {
             page.locator("#clearFilters").click(); shows(1,24,191)
             page.evaluate("()=>{window.testHoldNextFacets=true; window.testOldRefresh=testChange({id:'old'});}")
             expect(page.locator("html")).to_have_attribute("data-test-facets-gate","held")
-            page.once("dialog",lambda d:d.accept())
+            native=[]; page.on("dialog",lambda d:(native.append(d.message),d.dismiss()))
             cards.first.locator(".more summary").click()
             cards.first.get_by_role("button",name="Delete").click()
+            dlg=page.locator(".confirm-dialog"); expect(dlg).to_be_visible(); expect(dlg.get_by_role("button",name="Cancel")).to_be_focused()
+            dlg.get_by_role("button",name="Move to Recycle Bin").click(); expect(dlg).to_be_hidden(); assert not native, native
             shows(1,24,190)
             expect(page.locator("#tagChips .chip")).to_have_text("manual-review 190")
             q.fill("Arena 009"); shows(1,1,1)

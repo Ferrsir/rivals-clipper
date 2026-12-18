@@ -1,4 +1,4 @@
-// rc-audio: captures Marvel Rivals' sound and your mic for Rivals Clipper's local recorder.
+// rc-audio: captures Marvel Rivals' sound and your mic for SixStack's local recorder.
 //
 //   rc-audio.exe list
 //       Prints JSON: capture (mic) and render devices, and whether per-app capture is available.

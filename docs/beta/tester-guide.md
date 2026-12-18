@@ -2,7 +2,7 @@
 
 For the owner and 2–3 invited testers only. Get the owner-shared beta installer and SHA256SUMS.txt; compare the installer with `Get-FileHash <installer> -Algorithm SHA256`. This verifies bytes, not publisher identity. Builds are unsigned: Windows may show “Windows protected your PC” / unknown publisher. Only if you trust the owner and verified the file, use More info → Run anyway. Do not disable Defender. Stop and ask the owner if Windows blocks the file or hashes differ.
 
-Install Rivals Clipper Beta in its own directory, never the stable installation directory. Beta has its own app identity, profile and default video library. Do not point it at your stable library. Back up any footage first. Never run stable and beta simultaneously (capture/hotkeys conflict).
+Install SixStack Beta in its own directory, never the stable installation directory. Beta has its own app identity, profile and default video library. Do not point it at your stable library. Back up any footage first. Never run stable and beta simultaneously (capture/hotkeys conflict).
 
 On first launch read the consent dialog. Error logging defaults off. No analytics or feedback uploads occur. Review Settings, library path, game audio and microphone before playing. New beta libraries start with microphone recording off; enable it only if wanted. Optional AI/provider and publishing features contact external services only through their existing controls; these are outside the beta test.
 

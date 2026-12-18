@@ -117,7 +117,7 @@ label.check small { display: block; }
   background: linear-gradient(180deg, #11132a 0%, var(--bg-2) 45%, #0b0c17 100%);
 }
 .brand { display: flex; align-items: center; gap: 10px; padding: 2px 8px 22px; font-size: 16px; font-weight: 800; font-style: italic; text-transform: uppercase; letter-spacing: 0.03em; }
-.brand b { margin-left: 4px; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.brand b { margin-left: 0; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .brand-mark { width: 30px; height: 30px; padding: 5px; border-radius: 9px; background: var(--grad); color: #1a1200; transform: rotate(-6deg); box-shadow: 0 4px 14px rgba(255, 160, 50, 0.3); }
 .tab {
   position: relative; display: flex; align-items: center; gap: 12px; text-align: left; border: 1px solid transparent; background: none;
@@ -437,3 +437,18 @@ h1[tabindex="-1"]:focus, h1[tabindex="-1"]:focus-visible { outline: none; }
   .view { padding: var(--space-4); }
 }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* Settings auto-save status and field errors */
+.save-bar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: var(--space-3); max-width: 1200px; margin: 0 0 var(--space-3); padding: var(--space-2) var(--space-3); border: 1px solid var(--stroke-subtle); border-radius: var(--radius-sm); background: var(--surface-overlay); color: var(--text-muted); font-size: var(--fs-sm); }
+.save-bar[data-state="saved"] { color: var(--success); }
+.save-bar[data-state="error"] { color: var(--danger); border-color: var(--danger); }
+.field-error { margin: 4px 0 0; color: var(--danger); font-size: var(--fs-sm); }
+input[aria-invalid="true"] { border-color: var(--danger); }
+
+/* In-app confirmation dialog */
+.confirm-dialog { width: min(440px, calc(100vw - 32px)); padding: var(--space-6); background: var(--surface-1); color: var(--text-strong); border: 1px solid var(--stroke-strong); border-radius: var(--radius); }
+.confirm-dialog::backdrop { background: rgba(4, 5, 12, 0.78); }
+.confirm-dialog h2 { margin: 0 0 var(--space-2); font-size: var(--fs-lg); }
+.confirm-dialog p { margin: 0 0 var(--space-5); color: var(--text-muted); overflow-wrap: anywhere; }
+.confirm-dialog .actions { display: flex; justify-content: flex-end; gap: var(--space-2); flex-wrap: wrap; }
+.confirm-dialog button.danger { background: var(--danger); border-color: var(--danger); color: #1a0005; }

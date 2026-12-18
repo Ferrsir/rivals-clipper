@@ -1,6 +1,6 @@
 import os from 'node:os';
 import { BetaDiagnostics, isBetaVersion, feedbackFiles, zip } from './beta';
-// Rivals Clipper main process.
+// SixStack main process (internal ids such as the appId and profile folder keep the old name so upgrades keep their data).
 // Listens to Overwolf GEP for Marvel Rivals (or, in local mode, watches the screen for kills),
 // keeps a replay buffer running while you play, and saves one clip per kill streak with a JSON
 // sidecar describing what happened.
@@ -24,7 +24,7 @@ import { GameWatcher } from './capture/game-watcher';
 import { CaptureRecovery } from './capture/recovery';
 import { chooseEngine, lateBy, type Engine } from './engine';
 import { ScreenDetector } from './vision/screen-detector';
-import { DEFAULT_SETTINGS, Settings, ensureFolders, loadSettings, localOptions, paths, sanitizeSettings, saveSettings } from './settings';
+import { DEFAULT_SETTINGS, Settings, assertUsableRoot, ensureFolders, loadSettings, localOptions, paths, sanitizeSettings, saveSettings, validateHotkey } from './settings';
 import { StreakTracker } from './streak';
 import { FinalHitGate, isVerifiedFinalHit, requiredReplaySeconds, DETECTION_SLACK_MS } from './highlight-rule';
 import { registerStudio } from './studio/register';
@@ -760,7 +760,7 @@ function setupGep() {
     if (!recorder.info) void startBuffer();
   });
   gep.on('elevated-privileges-required', () =>
-    status('Marvel Rivals is running as administrator. Run Rivals Clipper as administrator too, or kills will not be detected.'),
+    status('Marvel Rivals is running as administrator. Run SixStack as administrator too, or Finals will not be detected.'),
   );
   gep.on('new-game-event', (_e, _gameId, data) => engine === 'overwolf' && onGameEvent(data.feature, data.key, data.value));
   gep.on('new-info-update', (_e, _gameId, data) => engine === 'overwolf' && onInfoUpdate(data.feature, data.key, data.value));
@@ -911,7 +911,9 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1100,
     height: 760,
-    title: 'Rivals Clipper',
+    title: 'SixStack',
+    minWidth: 960,
+    minHeight: 640,
     backgroundColor: '#0f1115',
     webPreferences: { preload: path.join(__dirname, '../preload/preload.js'), contextIsolation: true, nodeIntegration: false },
   });
@@ -939,6 +941,17 @@ function setupIpc() {
   ipcMain.handle('settings:set', async (_e, patch: Partial<Settings>) => {
     const next = sanitizeSettings({ ...settings, ...patch, aiProvider: settings.aiProvider, onboarded: settings.onboarded }, settings);
     const rootChanged = next.rootFolder !== settings.rootFolder;
+    // Validate before anything changes, so a rejected save leaves the old folder and hotkey in place.
+    if (rootChanged) assertUsableRoot(next.rootFolder);
+    if (next.manualClipHotkey !== settings.manualClipHotkey) {
+      const bad = validateHotkey(next.manualClipHotkey);
+      if (bad) throw new Error(bad);
+      if (next.manualClipHotkey && !(beta && !diagnostics.accepted)) {
+        const free = globalShortcut.register(next.manualClipHotkey, () => {});
+        if (free) globalShortcut.unregister(next.manualClipHotkey);
+        else throw new Error(`${next.manualClipHotkey} is taken by another app. Choose a different hotkey.`);
+      }
+    }
     const engineChanged = next.engine !== settings.engine;
     if (rootChanged) revokeTagConsent();
     if (next.limitAutoClips !== settings.limitAutoClips || next.minimumFinalHits !== settings.minimumFinalHits) hitGate.reset(Date.now());

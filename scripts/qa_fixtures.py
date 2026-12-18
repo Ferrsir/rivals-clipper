@@ -88,7 +88,7 @@ CLIPPER_INIT = r"""
 const noop=()=>{};
 window.qa={calls:[],dialogs:[]};
 const be=(ch,...a)=>qaInvoke(ch,a);
-window.confirm=m=>{qa.dialogs.push(['confirm',String(m)]);return !!window.qaConfirm;};
+window.confirm=m=>{qa.dialogs.push(['confirm',String(m)]);return !!window.qaConfirm;}; // native dialogs must never appear: tests assert qa.dialogs stays empty
 window.alert=m=>{qa.dialogs.push(['alert',String(m)]);};
 const aiState=()=>({provider:window.qaProvider||'none',onboarded:!!window.qaOnboarded,tagAuto:false,
   claude:{provider:'claude',installed:true,loggedIn:false},codex:{provider:'codex',installed:false,loggedIn:false}});
@@ -105,7 +105,8 @@ window.clipper={
   getSettings:async()=>({rootFolder:window.qaRoot,manualClipHotkey:'F9',resolution:'native',fps:60,gameAudio:'game-only',recordMic:false,
      micDeviceId:'default',useMicInReelsByDefault:false,clipAssists:false,clipPractice:false,limitAutoClips:false,minimumFinalHits:2,
      preRollSeconds:4,postRollSeconds:3,chainSeconds:8,engine:'local',playerName:'',hudScale:1,hudAspect:0,readScreenText:true,detectionFps:10,localEncoder:'auto'}),
-  setSettings:async p=>{qa.calls.push(['settings:set',p]);if(window.qaFailSave)throw Error('read-only');return {...p,tagAuto:false};},
+  setSettings:async p=>{qa.calls.push(['settings:set',p]);if(window.qaFailSave)throw Error("Error invoking remote method 'settings:set': Error: read-only");
+    if(window.qaRejectRoot&&p.rootFolder!==window.qaRoot)throw Error("Error invoking remote method 'settings:set': Error: That folder can't be used (EACCES). Your library stays where it was.");return {...p,tagAuto:false};},
   listMics:async()=>[{id:'mic-1',name:'Headset Microphone',isDefault:true}],
   pickFolder:async()=>{qa.calls.push(['folder:pick']);return window.qaPick||null;},openFolder:async()=>qa.calls.push(['folder:open']),
   queryClips:q=>be('clips:query',q),clipFacets:()=>be('clips:facets'),listClips:()=>be('clips:query',{limit:200}).then(r=>r.items),

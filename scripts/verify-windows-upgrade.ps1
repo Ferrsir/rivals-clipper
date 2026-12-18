@@ -57,7 +57,7 @@ function Launch-And-Close {
     for ($i=0; $i -lt 60; $i++) {
       $p.Refresh()
       if ($p.HasExited) { throw "App exited before opening: $($p.ExitCode)" }
-      if ($p.MainWindowHandle -ne 0 -and $p.MainWindowTitle -eq 'Rivals Clipper') { $ready = $true; break }
+      if ($p.MainWindowHandle -ne 0 -and $p.MainWindowTitle -eq 'SixStack') { $ready = $true; break }
       Start-Sleep -Milliseconds 500
     }
     if (!$ready) { throw 'Installed app did not open its normal window.' }

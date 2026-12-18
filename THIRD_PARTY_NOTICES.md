@@ -1,10 +1,10 @@
-# Third-party notices — Rivals Clipper (DRAFT)
+# Third-party notices — SixStack (DRAFT)
 
-> **Draft for owner/legal review (RIGHTS-01, 2026-12-17).** Not legal advice. Rivals Clipper's own code is MIT
+> **Draft for owner/legal review (RIGHTS-01, 2026-12-17).** Not legal advice. SixStack's own code is MIT
 > (see `LICENSE`). The Windows installer bundles the third-party components below. Full inventory, evidence
 > and open decisions: `docs/release/rights-inventory.md`.
 
-Rivals Clipper is an independent tool. It is **not endorsed, approved or sponsored by NetEase, Marvel, Disney or
+SixStack is an independent tool. It is **not endorsed, approved or sponsored by NetEase, Marvel, Disney or
 Overwolf**. "Marvel", "Marvel Rivals" and related names belong to their respective owners and are used only to
 say which game the tool works with.
 
@@ -20,7 +20,7 @@ say which game the tool works with.
   versions are listed in the build's own README, mirrored at
   `docs/release/third-party/ffmpeg-9.0.2-gyan-full_build-README.txt`.
 - **Written source offer (GPLv3 §6(b), private beta):** Ferrsir, distributor of this beta, offers anyone possessing this binary a copy of its complete corresponding machine-readable source, including FFmpeg commit `946fcce07b` (<https://github.com/FFmpeg/FFmpeg/commit/946fcce07b>), all statically linked libraries, modifications and scripts/instructions needed to build and install it. Request through <https://github.com/Ferrsir/rivals-clipper/issues> (title “FFmpeg corresponding source request”) or directly through the private channel used to receive this beta. No credentials or footage are needed. Source will be supplied electronically without charge. This offer is valid for at least three years after the last distribution of this binary and for as long as the distributor offers spare parts or customer support for this product model. The distributor must retain and be able to deliver the complete source before sharing the beta; upstream links alone do not fulfill this offer.
-- Rivals Clipper runs this program as a separate process (command line); it does not link FFmpeg libraries.
+- SixStack runs this program as a separate process (command line); it does not link FFmpeg libraries.
 
 ## Electron and Chromium (runtime)
 

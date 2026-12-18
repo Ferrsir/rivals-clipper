@@ -28,7 +28,7 @@ export interface Loopback {
 }
 
 const PAGE = (ok: boolean, msg: string) =>
-  `<!doctype html><meta charset="utf-8"><title>Rivals Clipper</title><body style="font:16px system-ui;background:#0f1115;color:#e8eaf0;display:grid;place-items:center;height:100vh;margin:0"><div><h2>${ok ? 'Connected' : 'Not connected'}</h2><p>${msg}</p></div></body>`;
+  `<!doctype html><meta charset="utf-8"><title>SixStack</title><body style="font:16px system-ui;background:#0f1115;color:#e8eaf0;display:grid;place-items:center;height:100vh;margin:0"><div><h2>${ok ? 'Connected' : 'Not connected'}</h2><p>${msg}</p></div></body>`;
 
 export function listen(callbackPath = '/callback/', timeoutMs = 5 * 60_000): Promise<Loopback> {
   return new Promise((resolveServer, rejectServer) => {
@@ -46,7 +46,7 @@ export function listen(callbackPath = '/callback/', timeoutMs = 5 * 60_000): Pro
       }
       const err = url.searchParams.get('error');
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(PAGE(!err, err ? 'You can close this tab and try again in Rivals Clipper.' : 'You can close this tab and go back to Rivals Clipper.'));
+      res.end(PAGE(!err, err ? 'You can close this tab and try again in SixStack.' : 'You can close this tab and go back to SixStack.'));
       done(url.searchParams);
       setTimeout(close, 200);
     });

@@ -1,17 +1,20 @@
 # SixStack design direction — 2026-12
 
-Status: proposal plus the low-risk parts applied in the design/QA branch. The QA evidence is in [qa-2026-12/](qa-2026-12/README.md).
+Status: proposal plus the low-risk parts applied in the design/QA branch, and the owner's open-item decisions (2026-12-17, §7). The QA evidence is in [qa-2026-12/](qa-2026-12/README.md).
 Source requirements: [master brief §11](../product/master-product-brief.md#11-uiux-and-product-design).
 This document covers the desktop app shell and the rules the Studio should converge on. It is not an approved full redesign.
 Items marked **Owner** need a taste or business decision.
 
 ## 1. Brand direction
 
-**Name.** The project is *SixStack*; a “six-stack” is a full six-player team queueing together. The shipped app, installer, window
-title and appId still say *Rivals Clipper*. Switching the visible name is a single coordinated change (renderer wordmark ×2,
-`<title>`, update dialog text, `productName`, installer artifact name; keep `appId` so upgrades continue). Don’t switch the
-renderer alone: testers would see one name in the installer and another in the app. **Owner:** pick the name for the beta, and
-check it alongside the rights inventory’s trademark position.
+**Name.** The product is *SixStack* (owner decision, 2026-12-17); a “six-stack” is a full six-player team queueing together.
+Visible everywhere: window title, wordmark (welcome and sidebar), Start-menu/desktop shortcut, the Apps & Features entry, update
+dialog, Settings → About, docs and tester guide. **Kept on purpose** so v0.5.1 installs upgrade in place and keep their data: `appId`
+`com.ferris.rivalsclipper`, `productName` (it names the executable `Rivals Clipper.exe`, the install folder and the Electron profile
+folder), the installer file `RivalsClipper-Setup-x.y.z.exe` (the updater's asset match and the upgrade CI), the beta's
+`RivalsClipperBeta` profile/library folders, and the repo URL. Renaming those needs a profile/library migration and an updater that
+accepts both names; that is a separate, tested change. The rights inventory records the trademark position (text wordmark only,
+not-affiliated note in About; no clearance search yet).
 
 **Wordmark (text only).** “SIX” in `--text-strong`, “STACK” in the brand gradient. Heavy italic uppercase (`--fw-black`, italic,
 +0.02em tracking), which is the treatment the current “RIVALS CLIPPER” wordmark already uses. Pair it with the existing angular
@@ -87,10 +90,10 @@ Motion is 150–220 ms ease-out, and everything is disabled under `prefers-reduc
   navigation (for screen readers) and show no ring.
 - **Icon-only controls.** They keep a text name (visually hidden span or `aria-label`) plus a `title` tooltip. Never `display:none` the only label.
 - **Honest data.** Hit counts read “(unverified)”, wipe tags read “(unverified)”, and scores are labelled “rule score” until SCORE-01
-  lands. The Studio should adopt the same words (open item).
+  lands. The Studio uses the same words (see §7).
 - **Responsive.** Library and Settings work from 400 px up: stats go 2-up below 1100 px, settings go single-column below 980 px, and
   navigation is icon-only below 860 px. The Studio editor needs ≥ 900 px. Below 1180 px the shell sidebar collapses on the Studio tab.
-  Suggest a window minimum of 960×640 (**Owner**).
+  The window minimum is 960×640.
 
 ## 4. Navigation and information architecture
 
@@ -98,7 +101,7 @@ Shipped beta navigation, with no dead or “coming soon” entries:
 
 | Nav | Contains | Notes |
 | --- | --- | --- |
-| **Clips** (Library) | Setup checklist, stats, filters, clip grid, player, details/match/favorite editors | Today’s home. **Owner:** rename to “Library”? The page already titles its list “Library” |
+| **Clips** (Library) | Setup checklist, stats, filters, clip grid, player, details/match/favorite editors | Today’s home. Owner decision: the nav label stays “Clips”; the list under it is headed “Library” |
 | **Studio** | Reel projects, create-from-prompt (AI), manual editing, export, optional uploads | |
 | **Settings** | Recording, clip rules, AI tagging consent, timing, detection, updates, AI account | The beta-kit work adds feedback, diagnostics and consent here; this pass did not restructure Settings |
 
@@ -143,5 +146,20 @@ toasts replacing `alert()`; card-menu Escape; export progress; empty-state actio
 local-only dead AI action; account badge; folder-change hint; one-option engine select removed; Studio Preview/Export state;
 Make-reel messaging and opacity; Studio sidebar collapse; named icon navigation.
 
-Proposed, not applied: product rename (**Owner**); Home page; single save bar in Settings; in-app confirm dialogs; Studio
-vocabulary and timecode; window minimum size (**Owner**); compact stats row and a “More filters” disclosure once filter usage is known.
+Proposed, not applied: Home page; compact stats row and a “More filters” disclosure once filter usage is known.
+
+## 7. Owner decisions applied (2026-12-17)
+
+1. **Name: SixStack** — visible name only; upgrade identifiers kept (§1).
+2. **“Finals”** (final hits = kills, what SixStack tracks) in Studio and Library: stat “Finals”, “2 Finals (unverified)”, filters “2+ Finals”,
+   Studio markers and labels. Screen readers hear “final hits”. “(unverified)” stays wherever detection is unverified. “Kill feed” is the
+   game’s own term and is unchanged.
+3. **Studio ruler**: plain seconds (`0s`, `5s`, `12.5s`; `1:05` above a minute). The playhead readout uses the same format.
+4. **Minimum window**: 960×640.
+5. **Settings auto-save**: choices save at once, typed values after a 0.7 s pause; invalid values (hotkey, timings, HUD) show the reason beside
+   the field and are not sent; a sticky bar shows “Saved” or the error with **Retry**. The duplicate Save buttons are gone. A changed library
+   folder is checked (absolute, creatable, writable) before the app switches; if it fails the old folder stays and the field reverts. Clips in
+   the old folder are not moved. A hotkey another app owns is refused with a message.
+6. **Nav label “Clips”** stays.
+7. **In-app confirm dialogs** (`renderer/confirm.js`, `window.sixConfirm`) replace native `confirm()`: destructive ones start on Cancel and
+   Escape cancels.

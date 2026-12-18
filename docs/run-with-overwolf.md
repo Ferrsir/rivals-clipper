@@ -1,6 +1,6 @@
 # Getting Overwolf's game events and recorder to load
 
-Rivals Clipper uses two Overwolf packages: **gep** (kill and match events) and **recorder** (the replay buffer).
+SixStack uses two Overwolf packages: **gep** (kill and match events) and **recorder** (the replay buffer).
 Overwolf only loads them for an app it trusts. An installer built without Overwolf's keys installs and opens fine,
 but Overwolf's package manager refuses to start the packages. Its log (`owpm.log`) then says
 "application is not signed", "missing asar-integrity token" and "initialize() aborted".
