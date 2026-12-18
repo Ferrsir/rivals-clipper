@@ -245,11 +245,12 @@ function clipRow(c) {
       <img class="clip-cover" loading="lazy" alt="" src="file:///${esc(c.videoFile.replace(/\\/g, '/').replace(/\.mp4$/i, '.cover.jpg'))}">
       <span class="kills ${tier}">${killLabel}</span>
       <span class="play"><svg><use href="#i-play"/></svg></span>
-      <span class="score">score <b>${esc(c.score)}</b></span>
       <span class="dur">${dur}</span>
     </button>
     <div class="meta">
-      <div class="clip-title">${c.userDetails?.title
+      <div class="clip-title">
+        <span class="score">score <b>${esc(c.score)}</b></span>
+        ${c.userDetails?.title
         ? `<strong class="user-title" title="${esc(c.userDetails.title)}">${esc(c.userDetails.title)}</strong>`
         : `<strong>${esc(c.hero ?? 'Unknown hero')}</strong>${c.match.map ? `<span class="map">${esc(c.match.map)}</span>` : ''}`}
         <button class="fav${c.favoritedAt ? ' on' : ''}" aria-pressed="${c.favoritedAt ? 'true' : 'false'}" aria-label="Favorite" title="${c.favoritedAt ? 'Remove from favorites' : 'Add to favorites'}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-8-5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 6-8 11-8 11z"/></svg></button></div>
