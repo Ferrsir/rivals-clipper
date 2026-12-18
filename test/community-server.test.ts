@@ -400,7 +400,7 @@ test('Discord and Google providers build authorize URLs and map profiles (mocked
   const mock = (async (url: string) => {
     calls.push(String(url));
     if (/token/.test(String(url))) return new Response(JSON.stringify({ access_token: 't' }));
-    if (/discord/.test(String(url))) return new Response(JSON.stringify({ id: '42', username: 'dd', global_name: 'Dee', email: 'd@x.io' }));
+    if (/discord/.test(String(url))) return new Response(JSON.stringify({ id: '42', username: 'dd', global_name: 'Dee', email: 'd@x.io', verified: true }));
     return new Response(JSON.stringify({ sub: 'g1', name: 'Gee', email: 'g@x.io', email_verified: true }));
   }) as unknown as typeof fetch;
   const d = discordProvider('cid', 'sec', mock), g = googleProvider('gid', 'gsec', mock);
@@ -409,4 +409,14 @@ test('Discord and Google providers build authorize URLs and map profiles (mocked
   assert.deepEqual(await d.exchange({ code: 'c', redirectUri: 'http://r/cb' }), { subject: '42', email: 'd@x.io', name: 'Dee' });
   assert.deepEqual(await g.exchange({ code: 'c', redirectUri: 'http://r/cb' }), { subject: 'g1', email: 'g@x.io', name: 'Gee' });
   assert.equal(calls.length, 4);
+});
+
+test('unverified provider emails never reach the allow or admin list', async () => {
+  const mock = (async (url: string) => {
+    if (/token/.test(String(url))) return new Response(JSON.stringify({ access_token: 't' }));
+    if (/discord/.test(String(url))) return new Response(JSON.stringify({ id: '7', username: 'mallory', email: 'owner@x.io', verified: false }));
+    return new Response(JSON.stringify({ sub: 'g7', name: 'M', email: 'owner@x.io' })); // no email_verified claim
+  }) as unknown as typeof fetch;
+  assert.equal((await discordProvider('cid', 'sec', mock).exchange({ code: 'c', redirectUri: 'http://r/cb' })).email, undefined);
+  assert.equal((await googleProvider('gid', 'gsec', mock).exchange({ code: 'c', redirectUri: 'http://r/cb' })).email, undefined);
 });

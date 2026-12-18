@@ -1,5 +1,6 @@
 import os from 'node:os';
 import { BetaDiagnostics, isBetaVersion, feedbackFiles, zip } from './beta';
+import { allowPermission, isAppPage, isExternalLink } from './window-guard';
 // SixStack main process (internal ids such as the appId and profile folder keep the old name so upgrades keep their data).
 // Listens to Overwolf GEP for Marvel Rivals (or, in local mode, watches the screen for kills),
 // keeps a replay buffer running while you play, and saves one clip per kill streak with a JSON
@@ -924,9 +925,19 @@ function createWindow() {
     minHeight: 640,
     backgroundColor: '#0f1115',
     icon: path.join(__dirname, '../../build/icon.png'),
-    webPreferences: { preload: path.join(__dirname, '../preload/preload.js'), contextIsolation: true, nodeIntegration: false },
+    webPreferences: { preload: path.join(__dirname, '../preload/preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, webviewTag: false },
   });
-  void win.loadFile(path.join(__dirname, '../../renderer/index.html'));
+  const indexFile = path.join(__dirname, '../../renderer/index.html');
+  // The preload bridge stays with the app's own page: no navigation (a dropped file, a stray link) and no new windows.
+  win.webContents.on('will-navigate', (event, url) => { if (!isAppPage(url, indexFile)) event.preventDefault(); });
+  win.webContents.on('will-redirect', (event, url) => { if (!isAppPage(url, indexFile)) event.preventDefault(); });
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (isExternalLink(url)) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.session.setPermissionRequestHandler((_wc, permission, callback) => callback(allowPermission(permission)));
+  win.webContents.session.setPermissionCheckHandler((_wc, permission) => allowPermission(permission));
+  void win.loadFile(indexFile);
   win.once('closed', () => { win = undefined; });
   // Windows only: logoff or shutdown is closing the app.
   win.on('session-end', () => { sessionEnding = true; });
@@ -1074,7 +1085,7 @@ function setupIpc() {
     await logout(provider);
     return checkStatus(provider);
   });
-  ipcMain.handle('ai:ask', (_e, opts: Parameters<typeof ai.ask>[0]) => ai.ask(opts));
+  // No generic 'ai:ask' channel: every AI request goes through a feature that checks consent and picks the files itself.
   ipcMain.handle('app:paths', () => paths(settings.rootFolder));
   const betaUpdateStatus = () => ({ ...updater.status, phase: 'up-to-date', message: 'Beta updates are installed manually from owner-shared beta artifacts.' });
   ipcMain.handle('update:status', () => beta ? betaUpdateStatus() : updater.status);
