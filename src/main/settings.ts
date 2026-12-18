@@ -60,6 +60,8 @@ export interface Settings {
   detectionFps: number;
   /** Read names, streak counts, map and match result from the screen (text recognition). */
   readScreenText: boolean;
+  /** Beta: local screen evidence only. No upload or account identity lookup. */
+  localScreenEvidence?: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -94,6 +96,7 @@ export const DEFAULT_SETTINGS: Settings = {
   hudAspect: 0,
   detectionFps: 10,
   readScreenText: true,
+  localScreenEvidence: false,
 };
 
 export const paths = (root: string) => ({
@@ -219,6 +222,7 @@ export function localOptions(s: Partial<Settings>) {
     hudAspect: num(s.hudAspect, 0, 5, 0),
     hudScale: Math.round(num(s.hudScale, 0.5, 1.5, 1) * 100) / 100,
     detectionFps: Math.round(num(s.detectionFps, 4, 20, 10)),
+    localScreenEvidence: s.localScreenEvidence === true,
     readScreenText: typeof s.readScreenText === 'boolean' ? s.readScreenText : true,
   };
 }

@@ -1,6 +1,8 @@
 // Test harness: runs the screen detector over a recorded video and, given the true kill/death times,
 // reports precision, recall and detection latency. Uses the same pipeline as the live app.
 
+import { evaluate, type EvaluationLabels } from './evaluation';
+import type { FinalHitEvidence } from '../../shared/types';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import { parseVideoSize } from '../capture/encoder';
@@ -9,7 +11,7 @@ import { DEFAULT_REGIONS, layoutFor, type RegionSpec } from './layout';
 import { ScreenOcr } from './ocr';
 import { DetectionPipeline, FrameSource, frameSourceArgs } from './pipeline';
 
-export interface Labels {
+export interface Labels extends Partial<EvaluationLabels> {
   /** Seconds into the video where each of your KOs happens (when the KO shows on screen). */
   kills?: number[];
   deaths?: number[];
@@ -28,6 +30,9 @@ export interface DetectedEvent {
   /** Seconds into the video. */
   t: number;
   value?: unknown;
+  finalHit?: FinalHitEvidence;
+  /** Time the pipeline emitted the event, distinct from its backdated screen timestamp. */
+  emittedAt?: number;
 }
 
 export interface Score {
@@ -58,6 +63,8 @@ export interface HarnessReport {
   deaths?: Score;
   practiceOk?: boolean;
   learnedName?: string;
+  textReading?: 'on' | 'disabled' | 'failed';
+  evaluation?: ReturnType<typeof evaluate>;
 }
 
 /** Square TikTok-style edits of the game (centre crop, kill feed pasted top right), e.g. the reference videos. */
@@ -126,28 +133,32 @@ export async function runHarness(o: HarnessOptions): Promise<HarnessReport> {
   const fps = o.fps ?? 10;
   const frameMs = 1000 / fps;
   const labels = o.labels ?? {};
+  if (labels.schemaVersion === 1 && (o.startSec || o.durationSec)) throw new Error('Version 1 evaluation requires the full clip; trim and relabel a separate source instead.');
   const size = await probeSize(o.ffmpeg, o.video);
   const regions = labels.regions ?? (labels.layout === 'tiktok-square' ? TIKTOK_SQUARE_REGIONS : DEFAULT_REGIONS);
   const layout = layoutFor(size.width, size.height, labels.hudScale ?? 1, regions, labels.hudAspect);
   const events: DetectedEvent[] = [];
   const base = 1_000_000_000_000; // fake epoch so times look like real ones
+  let currentTime = 0;
   let gameType: string | undefined;
   const practiceKills: number[] = [];
   const sink: EventSink = {
-    gameEvent: (key, value, at) => {
-      events.push({ type: key, t: (at - base) / 1000, value });
+    gameEvent: (key, value, at, finalHit) => {
+      events.push({ type: key, t: (at - base) / 1000, value, finalHit, emittedAt: currentTime });
       if (key === 'match_start') gameType = undefined;
       if (key === 'kill' && gameType === 'Practice') practiceKills.push((at - base) / 1000);
     },
     infoUpdate: (_f, key, value) => {
-      events.push({ type: `info:${key}`, t: NaN, value });
+      events.push({ type: `info:${key}`, t: currentTime, value });
       if (key === 'game_type') gameType = String(value);
     },
   };
+  let textReading: 'on' | 'disabled' | 'failed' = 'disabled';
   let ocr: ScreenOcr | undefined;
   if (o.ocr !== false) {
     ocr = new ScreenOcr();
-    if (!(await ocr.init())) ocr = undefined;
+    if (!(await ocr.init())) { textReading = 'failed'; ocr = undefined; }
+    else textReading = 'on';
   }
   const pipeline = new DetectionPipeline(sink, ocr, {
     layout,
@@ -155,6 +166,7 @@ export async function runHarness(o: HarnessOptions): Promise<HarnessReport> {
     ocr: !!ocr,
     awaitOcr: true,
     playerName: o.playerName ?? labels.playerName,
+    strictPlayerName: o.playerName ?? labels.playerName,
     hudVerified: true,
     strictKills: true,
   });
@@ -165,6 +177,7 @@ export async function runHarness(o: HarnessOptions): Promise<HarnessReport> {
     src.on('frame', (frame: Uint8Array, index: number) => {
       src.pause();
       chain = chain.then(async () => {
+        currentTime = index * frameMs / 1000;
         await pipeline.processFrame(frame, base + index * frameMs);
         frames = index + 1;
         if (index % (fps * 10) === 0) o.onProgress?.(index / fps);
@@ -177,11 +190,13 @@ export async function runHarness(o: HarnessOptions): Promise<HarnessReport> {
   });
   src.start();
   await done;
+  currentTime = frames * frameMs / 1000;
   pipeline.finish(base + frames * frameMs);
   await ocr?.terminate();
 
   const at = (type: string) => events.filter((e) => e.type === type).map((e) => e.t);
   const report: HarnessReport = {
+    textReading,
     video: o.video,
     width: size.width,
     height: size.height,
@@ -196,16 +211,28 @@ export async function runHarness(o: HarnessOptions): Promise<HarnessReport> {
   if (labels.kills) report.kills = score(at('kill'), labels.kills);
   if (labels.deaths) report.deaths = score(at('death'), labels.deaths);
   if (labels.practice !== undefined) report.practiceOk = labels.practice ? practiceKills.length === at('kill').length : practiceKills.length === 0;
+  if (labels.schemaVersion === 1) report.evaluation = evaluate(events, labels as EvaluationLabels);
   return report;
 }
 
 export function readLabels(file: string): Labels {
-  return JSON.parse(fs.readFileSync(file, 'utf8')) as Labels;
+  const labels = JSON.parse(fs.readFileSync(file, 'utf8')) as Labels;
+  if (labels.schemaVersion !== undefined) {
+    if (labels.schemaVersion !== 1) throw new Error('Unsupported labels schema');
+    for (const key of ['finalHits', 'assists', 'deaths', 'ownHero', 'killFeed', 'boundaries'] as const)
+      if (!Array.isArray(labels[key])) throw new Error(`Missing label array: ${key}`);
+    for (const key of ['finalHits', 'assists', 'deaths'] as const)
+      if (labels[key]!.some(t => !Number.isFinite(t) || t < 0)) throw new Error(`Invalid timestamp: ${key}`);
+    for (const span of [...labels.ownHero!, ...labels.boundaries!])
+      if (!Number.isFinite(span.start) || !Number.isFinite(span.end) || span.start < 0 || span.end <= span.start) throw new Error('Invalid label span');
+    if (!labels.streakConfig || ['preRollMs','postRollMs','maxClipMs'].some(k => !Number.isFinite((labels.streakConfig as unknown as Record<string,number>)[k]))) throw new Error('Missing streak configuration');
+  }
+  return labels;
 }
 
 export function formatReport(r: HarnessReport): string {
   const lines = [
-    `${r.video}`,
+    `${r.video} (text reading: ${r.textReading})`,
     `  ${r.width}x${r.height}, ${r.seconds.toFixed(1)} s, ${r.frames} frames, ${r.msPerFrame} ms/frame analysis, ${r.ocrReads} text reads (${r.ocrMsPerRead} ms each)`,
   ];
   const evs = r.events.filter((e) => !e.type.startsWith('info:') && e.type !== 'kill_feed');
@@ -222,5 +249,6 @@ export function formatReport(r: HarnessReport): string {
     );
   }
   if (r.practiceOk !== undefined) lines.push(`  practice range handled: ${r.practiceOk ? 'yes' : 'NO'}`);
+  if (r.evaluation) lines.push(JSON.stringify(r.evaluation, null, 2));
   return lines.join('\n');
 }
