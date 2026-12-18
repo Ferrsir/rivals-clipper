@@ -2,12 +2,12 @@
 # Run in MSYS2 MINGW64 on Windows; compiler/tool versions are recorded with each artifact.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
-work=${FFMPEG_BUILD_DIR:-$repo/.ffmpeg-build}
+work=${FFMPEG_BUILD_DIR:-/c/sixstack-ffmpeg-build}
 mkdir -p "$work/sources" "$work/src" "$work/prefix" "$repo/native/bin"
 export SOURCE_DATE_EPOCH=1785715200
 export LC_ALL=C
 # CMake compiles with absolute paths; normalize embedded __FILE__ strings.
-maproot=$(cygpath -m "$repo")
+maproot=$(cygpath -m "$work")
 export CFLAGS="-ffile-prefix-map=$maproot=/sixstack"
 export CXXFLAGS="$CFLAGS"
 # Static compiler runtime inputs must match the published MSYS2 source packages.

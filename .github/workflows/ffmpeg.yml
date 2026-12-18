@@ -26,8 +26,8 @@ jobs:
           name: minimal-ffmpeg-diagnostics
           include-hidden-files: true
           path: |
-            .ffmpeg-build/src/ffmpeg/ffbuild/config.log
-            .ffmpeg-build/src/ffmpeg/config.h
+            C:/sixstack-ffmpeg-build/src/ffmpeg/ffbuild/config.log
+            C:/sixstack-ffmpeg-build/src/ffmpeg/config.h
             native/bin/ffmpeg-*.txt
       - uses: actions/upload-artifact@v4
         with:
