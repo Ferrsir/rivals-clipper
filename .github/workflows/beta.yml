@@ -30,6 +30,8 @@ jobs:
       - run: node scripts/verify-package.cjs
         env:
           BETA_PACKAGE: '1'
+      - name: Record exact packaged FFmpeg build
+        run: node scripts/record-ffmpeg-build.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: SixStack-private-beta-${{ github.run_number }}
@@ -37,5 +39,9 @@ jobs:
             release/RivalsClipperBeta-Setup-*.exe
             release/SHA256SUMS.txt
             docs/beta/*.md
+            docs/release/third-party/ffmpeg-9.0.2-*.txt
+            docs/release/third-party/ffmpeg-9.0.2-build-info.json
+            docs/release/third-party/ffmpeg-source-manifest.json
+            docs/release/third-party/ffmpeg-source-status.md
           retention-days: 14
           if-no-files-found: error

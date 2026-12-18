@@ -32,6 +32,8 @@ async function main() {
   }
   assert.ok(fs.existsSync(path.join(unpacked, 'LICENSES.chromium.html')), 'Missing Chromium notices (LICENSES.chromium.html)');
   assert.ok(['LICENSE.electron.txt', 'LICENSE'].some(f => fs.existsSync(path.join(unpacked, f))), 'Missing Electron license');
+  const notices = fs.readFileSync(path.join(resources, 'THIRD_PARTY_NOTICES.md'), 'utf8');
+  assert.ok(notices.includes('https://github.com/Ferrsir/sixstack-third-party-source/releases/tag/ffmpeg-9.0.2-gyan-full-build'), 'Missing FFmpeg source download URL');
   const help = spawnSync(path.join(resources, 'native/ffmpeg.exe'), ['-hide_banner', '-h', 'filter=gfxcapture'], { encoding: 'utf8', windowsHide: true });
   assert.equal(help.status, 0);
   assert.match(help.stdout, /window_exe/);
