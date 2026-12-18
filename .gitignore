@@ -6,3 +6,5 @@ dist-test/
 .env
 native/bin/
 __pycache__/
+dist-server/
+community-data/

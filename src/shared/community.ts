@@ -124,3 +124,33 @@ export function rankClipLeaderboard(rows: ClipLeaderboardRow[], by: 'votes' | 'v
     .sort((a, b) => key(b) - key(a) || a.clipId.localeCompare(b.clipId))
     .slice(0, Math.max(0, limit));
 }
+
+// ---------- Phase A client wiring (COM-A1..A3) ----------
+
+/**
+ * Whether the community UI/IPC is active in this build. Shipped builds keep it off (`COMMUNITY_ENABLED` is false);
+ * it turns on only for a beta build, or when SIXSTACK_COMMUNITY=1 is set, AND a server URL is configured.
+ */
+export function communityEnabled(opts: { beta: boolean; serverUrl?: string; env?: Record<string, string | undefined> }): boolean {
+  if (!opts.serverUrl || !/^https?:\/\//i.test(opts.serverUrl)) return false;
+  return COMMUNITY_ENABLED || opts.beta || opts.env?.SIXSTACK_COMMUNITY === '1';
+}
+
+/** Draft consent wording (design §9); the version string changes whenever this changes. */
+export const CONSENT_COPY = {
+  version: CONSENT_TEXT_VERSION,
+  owns: "I own this footage and any music, voice or other material in it, and I'm allowed to share it.",
+  names: "I understand this video may show other players' names (for example in the kill feed), that anyone can view a Public clip, and that I can remove it at any time.",
+  notice: "Publishing uploads a copy of this clip (game audio only, no microphone), its title and hero to SixStack's server. Your local file isn't changed. SixStack is not affiliated with or endorsed by NetEase or Marvel.",
+  autoShare: 'Auto-share uploads a copy of your top-ranked clips under the same statements above. It is off unless you turn it on, and you can delete any shared clip at any time.',
+} as const;
+
+export interface AutoShareSettings {
+  enabled: boolean;
+  /** Share this many top clips (library rating, then score). */
+  topX: number;
+  visibility: Exclude<ClipVisibility, 'private'>;
+  consent?: PublishConsent;
+}
+export const DEFAULT_AUTO_SHARE: AutoShareSettings = { enabled: false, topX: 3, visibility: 'unlisted' };
+export const MAX_AUTO_SHARE = 50;

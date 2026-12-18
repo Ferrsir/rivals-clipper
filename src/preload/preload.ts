@@ -63,5 +63,11 @@ contextBridge.exposeInMainWorld('studioBridge', {
   },
 });
 
+// Community client bridge: only "community:" channels pass through (kept separate to stay out of the main API).
+const communityAllowed = (ch: string) => typeof ch === 'string' && ch.startsWith('community:');
+contextBridge.exposeInMainWorld('communityBridge', {
+  invoke: (ch: string, ...args: unknown[]) => (communityAllowed(ch) ? ipcRenderer.invoke(ch, ...args) : Promise.reject(new Error(`Blocked channel ${ch}`))),
+});
+
 window.addEventListener('error', event => ipcRenderer.send('diagnostics:error', event.error?.stack || event.message));
 window.addEventListener('unhandledrejection', event => ipcRenderer.send('diagnostics:error', String(event.reason?.stack || event.reason)));
