@@ -36,6 +36,7 @@ import { installGracefulShutdown, sendIfOpen } from './shutdown';
 import { deadSpans } from './vision/death-screen';
 import { judgeClip, killWhileDead, scanDeathScreen, trimClipFile } from './clip-check';
 import { Updater } from './updater';
+import { setupCommunity } from './community/electron';
 
 const MARVEL_RIVALS = 24890; // Overwolf game id
 const GEP_FEATURES = ['gep_internal', 'game_info', 'match_info'];
@@ -271,8 +272,15 @@ function status(msg: string, extra?: unknown) {
   sendIfOpen(win, 'status', statusPayload(extra));
 }
 
+/** Community client (off unless enabled); auto-share only does anything if the user opted in. */
+let community: ReturnType<typeof setupCommunity> | undefined;
+let autoShareTimer: NodeJS.Timeout | undefined;
+
 function pushClip(clip: ClipSidecar) {
   sendIfOpen(win, 'clip-saved', clip);
+  clearTimeout(autoShareTimer);
+  autoShareTimer = setTimeout(() => void community?.onClipsChanged(), 30_000);
+  autoShareTimer.unref?.();
 }
 
 // ---------- storage root (F: drive by default) ----------
@@ -1072,6 +1080,13 @@ function setupIpc() {
   ipcMain.handle('update:check', () => beta ? betaUpdateStatus() : updater.check());
   ipcMain.handle('update:install', (_e, force?: unknown) => beta ? false : updater.install(force === true));
   ipcMain.handle('update:cancel', () => updater.cancel());
+  community = setupCommunity({
+    beta,
+    isClipFile: (f) => isClipFile(f, paths(settings.rootFolder).clips),
+    allClips: () => library.query({ limit: 100_000 }).items,
+    ffmpeg: anyFfmpeg,
+    log: (line) => log?.write('community', { line }),
+  });
 }
 
 function registerHotkey() {

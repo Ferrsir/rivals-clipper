@@ -1,0 +1,9 @@
+/* Community panel: isolated styles, shell tokens only. Rendered only when the community feature is enabled. */
+.community-panel .community-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.community-panel label { display: block; margin: 8px 0; }
+.community-panel .community-check { display: flex; gap: 8px; align-items: flex-start; }
+.community-panel .community-note { color: var(--muted, #9aa0b4); font-size: 0.9em; margin: 8px 0; }
+.community-panel ul.community-list { list-style: none; margin: 8px 0; padding: 0; }
+.community-panel ul.community-list li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line-2, #2a2d3d); }
+.community-panel .community-status { min-height: 1.4em; }
+.community-panel input[type="text"], .community-panel select, .community-panel input[type="number"] { max-width: 100%; }
