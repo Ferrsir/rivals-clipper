@@ -3,10 +3,35 @@ const $ = (id) => document.getElementById(id);
 let clips = [];
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 const aiReady = () => !!(ai && ai.provider !== 'none' && ai[ai.provider]?.loggedIn);
+// Electron wraps main-process errors; people only need the sentence the handler wrote.
+const errorText = (err) => String(err?.message ?? err ?? 'Something went wrong.')
+  .replace(/^Error invoking remote method '[^']+': /, '').replace(/^(Error: )+/, '');
+
+/** In-app feedback instead of blocking alert() dialogs. Errors stay longer and are announced assertively. */
+function toast(message, kind = 'info', ms = kind === 'error' ? 9000 : 4500) {
+  const host = $('toasts');
+  const el = document.createElement('div');
+  el.className = `toast ${kind}`;
+  if (kind === 'error') el.setAttribute('role', 'alert');
+  const text = document.createElement('span');
+  text.textContent = message;
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'toast-close';
+  close.setAttribute('aria-label', 'Dismiss');
+  close.textContent = '✕';
+  close.onclick = () => el.remove();
+  el.append(text, close);
+  host.append(el);
+  while (host.children.length > 3) host.firstElementChild.remove();
+  setTimeout(() => el.remove(), ms);
+  return el;
+}
 
 const fields = ['resolution', 'fps', 'gameAudio', 'recordMic', 'micDeviceId', 'useMicInReelsByDefault', 'clipAssists', 'clipPractice', 'limitAutoClips', 'minimumFinalHits', 'preRollSeconds', 'postRollSeconds', 'chainSeconds', 'manualClipHotkey'];
 // Kill detection panel (built-in mode).
-fields.push('engine', 'playerName', 'hudScale', 'hudAspect', 'readScreenText', 'detectionFps', 'localEncoder');
+// Built-in screen detection is the only engine offered; readForm always saves 'local'.
+fields.push('playerName', 'hudScale', 'hudAspect', 'readScreenText', 'detectionFps', 'localEncoder');
 
 function renderStatus(s) {
   const bits = [s.msg];
@@ -56,6 +81,7 @@ const tagLabel = (tag) => tag === 'team-wipe' ? 'Wipe tag (unverified)' : tag;
 // This player stays mounted when a background save or tag refreshes the Library.
 function watchClip(c) {
   const dialog = $('clipPlayer'), video = $('clipVideo'), status = $('clipPlaybackStatus');
+  playingClip = c;
   status.textContent = 'Loading clip…';
   video.onloadedmetadata = () => { status.textContent = `Recorded duration: ${video.duration.toFixed(1)} seconds`; };
   video.onerror = () => { status.textContent = 'Playback failed. Use Show file to open the original MP4.'; };
@@ -78,7 +104,18 @@ function watchClip(c) {
 document.addEventListener('click', (e) => {
   for (const d of document.querySelectorAll('details.more[open]')) if (!d.contains(e.target)) d.open = false;
 });
+// Escape closes an open card menu and returns focus to its button (menus are not modal dialogs).
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  const open = document.querySelector('details.more[open]');
+  if (!open) return;
+  open.open = false;
+  open.querySelector('summary').focus();
+  e.preventDefault();
+});
 $('closeClipPlayer').onclick = () => $('clipPlayer').close();
+let playingClip;
+$('showClipFile').onclick = () => { if (playingClip) void Promise.resolve(clipper.show(playingClip.videoFile)).catch((err) => toast(errorText(err), 'error')); };
 $('clipPlayer').onclose = () => {
   const video = $('clipVideo');
   video.pause();
@@ -246,17 +283,37 @@ function clipRow(c) {
   more.addEventListener('click', (e) => { if (e.target.closest('.menu button')) more.open = false; });
   li.querySelector('.watch').addEventListener('click', () => watchClip(c));
   li.querySelectorAll('[data-star]').forEach((b) =>
-    b.addEventListener('click', async () => replace(await clipper.rate(c.videoFile, Number(b.dataset.star)))),
+    b.addEventListener('click', async () => {
+      try { await replace(await clipper.rate(c.videoFile, Number(b.dataset.star))); }
+      catch (err) { toast(`Rating not saved. ${errorText(err)}`, 'error'); }
+    }),
   );
-  li.querySelector('.useMic')?.addEventListener('change', async (e) => replace(await clipper.setMic(c.videoFile, e.target.checked)));
+  li.querySelector('.useMic')?.addEventListener('change', async (e) => {
+    try { await replace(await clipper.setMic(c.videoFile, e.target.checked)); }
+    catch (err) { e.target.checked = !e.target.checked; toast(`Mic choice not saved. ${errorText(err)}`, 'error'); }
+  });
   li.querySelector('.delete').addEventListener('click', async () => {
     if (!confirm('Move this clip to the Recycle Bin?')) return;
-    await clipper.deleteClip(c.videoFile).catch(alert);
+    try {
+      await clipper.deleteClip(c.videoFile);
+      toast('Clip moved to the Recycle Bin.');
+    } catch (err) { toast(`The clip could not be deleted. ${errorText(err)}`, 'error'); }
     await refreshLibrary();
   });
-  li.querySelector('.exportGame').addEventListener('click', () => clipper.exportClip(c.videoFile, false).catch(alert));
-  li.querySelector('.exportMic')?.addEventListener('click', () => clipper.exportClip(c.videoFile, true).catch(alert));
-  li.querySelector('.show').addEventListener('click', () => clipper.show(c.videoFile));
+  const exportClip = async (withMic) => {
+    const pending = toast(withMic ? 'Exporting with your mic…' : 'Exporting with game audio…', 'info', 120000);
+    try {
+      await clipper.exportClip(c.videoFile, withMic);
+      pending.remove();
+      toast('Export finished. Its folder is open.');
+    } catch (err) {
+      pending.remove();
+      toast(`Export failed. ${errorText(err)}`, 'error');
+    }
+  };
+  li.querySelector('.exportGame').addEventListener('click', () => exportClip(false));
+  li.querySelector('.exportMic')?.addEventListener('click', () => exportClip(true));
+  li.querySelector('.show').addEventListener('click', () => void Promise.resolve(clipper.show(c.videoFile)).catch((err) => toast(errorText(err), 'error')));
   li.querySelector('.editDetails').addEventListener('click', () => editDetails(c));
   const fav = li.querySelector('.fav');
   fav.setAttribute('aria-label', `Favorite ${c.userDetails?.title ?? c.hero ?? 'clip'}`);
@@ -281,8 +338,8 @@ function clipRow(c) {
     const label = e.target.textContent;
     e.target.disabled = true;
     e.target.textContent = 'Tagging…';
-    try { replace(await clipper.aiTag(c.videoFile)); }
-    catch (err) { alert(err); }
+    try { await replace(await clipper.aiTag(c.videoFile)); }
+    catch (err) { toast(`AI tagging failed. ${errorText(err)}`, 'error'); }
     finally {
       e.target.disabled = false;
       e.target.textContent = label;
@@ -344,7 +401,7 @@ function renderFacets(f) {
   fillSelect($('fHero'), f.heroes, 'All heroes');
   fillSelect($('fMap'), f.maps, 'All maps');
   fillSelect($('fType'), f.gameTypes, 'All modes');
-  fillSelect($('fLocalMatch'), f.localMatches ?? [], 'All local match references');
+  fillSelect($('fLocalMatch'), f.localMatches ?? [], 'Any match reference');
   $('fFavoritesCount').textContent = String(f.favorites ?? 0);
   for (const t of [...activeTags]) if (!f.tags.some((x) => x.value === t)) activeTags.delete(t);
   $('tagChips').replaceChildren(
@@ -451,10 +508,17 @@ function renderClips(total, libraryTotal, summary) {
   renderSummary(total, libraryTotal, summary);
   const empty = $('emptyLibrary');
   empty.classList.toggle('hidden', clips.length > 0);
+  const firstRun = libraryTotal === 0;
   $('emptyText').textContent = libraryTotal === undefined
     ? 'Your clips couldn’t be loaded. Try again to refresh this view.'
-    : libraryTotal ? 'No clips match these filters.' : 'No clips yet. Play a match or save a clip manually.';
+    : libraryTotal ? 'No clips match these filters.'
+      : `No clips yet. Start Marvel Rivals and play, or press your manual clip hotkey (${$('manualClipHotkey').value || 'F9'}) during a match.`;
+  $('emptyClearFilters').classList.toggle('hidden', !libraryTotal || clips.length > 0);
+  $('emptySetup').classList.toggle('hidden', !firstRun);
+  // New installs see the setup checklist open; once clips exist it stays as the user left it.
+  if (firstRun && !setupShown) { setupShown = true; document.querySelector('.getting-started').open = true; }
 }
+let setupShown = false;
 
 $('q').addEventListener('input', queueQuery);
 $('fFavorites').addEventListener('click', () => {
@@ -463,14 +527,16 @@ $('fFavorites').addEventListener('click', () => {
 });
 for (const id of ['fHero', 'fMap', 'fType', 'fLocalMatch', 'fKills', 'fRating']) $(id).addEventListener('change', runQuery);
 $('aiTagAll').addEventListener('click', async () => {
-  if (!aiReady()) return alert('Sign in to Claude or ChatGPT first (Settings, Account).');
+  if (!aiReady()) return;
   let n;
   try { n = await clipper.aiTagUntagged(); }
-  catch (err) { alert(err); return; }
+  catch (err) { toast(`AI tagging failed. ${errorText(err)}`, 'error'); return; }
   if (n == null) return;
   $('aiTagAll').querySelector('span').textContent = n ? `Tagging ${n} clip${n === 1 ? '' : 's'}…` : 'Every clip is tagged';
   setTimeout(() => ($('aiTagAll').querySelector('span').textContent = 'AI-tag untagged clips'), 4000);
 });
+$('emptyClearFilters').addEventListener('click', () => $('clearFilters').click());
+$('emptySetup').addEventListener('click', () => showTab('settings'));
 $('clearFilters').addEventListener('click', () => {
   $('q').value = '';
   for (const id of ['fHero', 'fMap', 'fType', 'fLocalMatch']) $(id).value = '';
@@ -517,6 +583,7 @@ function readForm() {
     const el = $(f);
     patch[f] = el.type === 'checkbox' ? el.checked : el.type === 'number' || f === 'fps' || 'number' in el.dataset ? Number(el.value) : el.value;
   }
+  patch.engine = 'local';
   patch.rootFolder = $('rootFolder').value;
   return patch;
 }
@@ -545,7 +612,11 @@ $('save').addEventListener('click', () => saveSettingsWithFeedback($('save')));
 $('saveDetection').addEventListener('click', () => saveSettingsWithFeedback($('saveDetection')));
 $('pickFolder').addEventListener('click', async () => {
   const p = await clipper.pickFolder();
-  if (p) $('rootFolder').value = p;
+  if (!p) return;
+  $('rootFolder').value = p;
+  const feedback = $('settingsSaveStatus');
+  $('save').insertAdjacentElement('afterend', feedback);
+  feedback.textContent = 'New library folder chosen. Select Save settings to start using it.';
 });
 $('openFolder').addEventListener('click', () => clipper.openFolder());
 $('sort').addEventListener('change', runQuery);
@@ -582,15 +653,23 @@ function renderUpdate(u) {
   const tab = document.querySelector('.tab[data-tab="settings"]');
   const show = ['available', 'ready', 'waiting'].includes(u.phase);
   let dot = tab.querySelector('.dot');
-  if (show && !dot) { dot = document.createElement('span'); dot.className = 'dot'; dot.title = 'Update available'; tab.append(dot); }
+  if (show && !dot) {
+    dot = document.createElement('span'); dot.className = 'dot'; dot.title = 'Update available';
+    const label = document.createElement('i'); label.className = 'sr-only'; label.textContent = ' (update available)';
+    dot.append(label); tab.append(dot);
+  }
   if (!show && dot) dot.remove();
 }
-$('updateCheck').addEventListener('click', async () => renderUpdate(await clipper.update.check()));
+const updateAction = (fn) => async () => {
+  try { renderUpdate(await fn()); }
+  catch (err) { toast(`Update problem: ${errorText(err)}`, 'error'); }
+};
+$('updateCheck').addEventListener('click', updateAction(() => clipper.update.check()));
 $('updateInstall').addEventListener('click', async () => {
   if (!confirm('Install the update now? Rivals Clipper closes, installs the new version and opens again. Your clips stay where they are. A Studio export that is still running gets stopped.')) return;
-  renderUpdate(await clipper.update.install($('updateInstall').dataset.force === '1'));
+  await updateAction(() => clipper.update.install($('updateInstall').dataset.force === '1'))();
 });
-$('updateCancel').addEventListener('click', async () => renderUpdate(await clipper.update.cancel()));
+$('updateCancel').addEventListener('click', updateAction(() => clipper.update.cancel()));
 clipper.update.onStatus(renderUpdate);
 clipper.update.status().then(renderUpdate).catch(() => {});
 clipper.onClip(replace);
@@ -620,12 +699,27 @@ function showTab(name) {
     // The Studio is a separate ES module (renderer/studio/index.js) that owns #studio-root.
     import('./studio/index.js')
       .then((m) => m.mount($('studio-root')))
-      .catch((err) => console.warn('Studio not available yet', err));
+      .catch((err) => {
+        studioMounted = false;
+        console.warn('Studio could not load', err);
+        const root = $('studio-root');
+        const msg = document.createElement('p');
+        msg.textContent = 'The Studio could not open. Your clips are safe. Try again, or restart the app if this keeps happening.';
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.textContent = 'Try again';
+        retry.onclick = () => { root.replaceChildren(); showTab('studio'); };
+        root.replaceChildren(msg, retry);
+      });
   }
 }
 document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => showTab(t.dataset.tab)));
 
 $('setupRecording').addEventListener('click', () => showTab('settings'));
+$('accountBadge').addEventListener('click', () => {
+  showTab('settings');
+  document.querySelector('#accountList')?.closest('.card')?.scrollIntoView({ block: 'start' });
+});
 
 // ---------- sign-in ----------
 const LABEL = { claude: 'Claude', codex: 'ChatGPT' };
@@ -672,13 +766,16 @@ function renderProviderCards(container, statuses, compact) {
     statusEl.textContent = active ? `Signed in${acct}, active. Uses the ${CLI[p]} login on this PC.` : st.text;
     btn.textContent = active ? 'Active' : st.action;
     btn.disabled = active;
-    btn.onclick = () => doAction(p, st.kind, btn, statusEl);
+    btn.onclick = () => doAction(p, st.kind, btn, statusEl).catch((err) => {
+      btn.disabled = false;
+      statusEl.textContent = `That didn’t work: ${errorText(err)}`;
+    });
     const out = card.querySelector('.logout');
     if (out) {
       out.classList.toggle('hidden', !statuses[p].loggedIn);
       out.onclick = async () => {
-        await clipper.ai.logout(p);
-        await refreshAi();
+        try { await clipper.ai.logout(p); } catch (err) { toast(`Sign-out failed. ${errorText(err)}`, 'error'); }
+        await refreshAi().catch(() => {});
       };
     }
   });
@@ -696,7 +793,9 @@ async function refreshAi() {
   renderProviderCards($('accountList'), ai, true);
   const active = ai.provider !== 'none' && ai[ai.provider]?.loggedIn ? LABEL[ai.provider] : null;
   const acct = active && ai[ai.provider].account ? ` (${ai[ai.provider].account})` : '';
-  $('accountBadge').textContent = active ? `Signed in: ${active}${acct}` : 'Not signed in';
+  $('accountBadge').textContent = active ? `AI: ${active}${acct}` : 'Local mode · AI off';
+  // Bulk tagging is an AI action; local-only users never see a control that cannot work.
+  $('aiTagAll').classList.toggle('hidden', !aiReady());
   renderTagAuto();
   return ai;
 }
@@ -715,7 +814,7 @@ $('tagAuto').addEventListener('click', async () => {
   catch (err) {
     // Make a failed durable opt-out visible. The running app already stopped tag jobs.
     ai.tagAuto = false;
-    alert(err);
+    toast(`Automatic tagging setting not saved. ${errorText(err)}`, 'error');
   }
   finally { renderTagAuto(); }
 });

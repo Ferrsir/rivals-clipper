@@ -1,6 +1,19 @@
-/* Rivals Clipper shell. Dark, high-contrast, with comic-hero accents. The Studio (studio/studio.css) reads the same tokens. */
+/* App shell. Dark, high-contrast, with comic-hero accents. The Studio (studio/studio.css) reads the same tokens.
+   Token reference and component rules: docs/ui/sixstack-design-2026-12.md. Keep legacy names (--bg, --panel, …) as the
+   Studio depends on them; new rules should use the semantic tokens below. */
 :root {
   color-scheme: dark;
+  /* Spacing: 4 px base. */
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-12: 48px;
+  /* Type scale (px at 100% zoom). */
+  --fs-xs: 11px; --fs-sm: 12px; --fs-md: 14px; --fs-lg: 16px; --fs-xl: 18px; --fs-2xl: 22px; --fs-display: 38px;
+  --fw-regular: 400; --fw-semibold: 600; --fw-bold: 700; --fw-black: 800;
+  /* Semantic colors (all text pairs ≥ 4.5:1 on --surface-1; UI strokes ≥ 3:1). */
+  --surface-0: #0a0b14; --surface-1: #141729; --surface-2: #1b1f35; --surface-overlay: #181c33;
+  --text-strong: #eef0fa; --text-muted: #8e96b5; --stroke-subtle: #262b45; --stroke-strong: #6b7396;
+  --brand: #ffc83d; --brand-ink: #1a1200; --focus: #ffc83d;
+  --success: #3ee08f; --danger: #ff5d6c; --info: #5b8cff; --highlight: #ff4d7d;
+  --target-min: 24px;
   --bg: #0a0b14;
   --bg-2: #0e1020;
   --panel: #141729;
@@ -69,7 +82,7 @@ label.field > .row { margin-top: 6px; }
 label.check { display: flex; align-items: flex-start; gap: 12px; color: var(--text); cursor: pointer; font-size: 14px; }
 label.check > input {
   appearance: none; flex: none; width: 36px; height: 20px; margin: 1px 0 0; padding: 0; border-radius: 999px;
-  background: var(--line); border: 1px solid var(--line-2); position: relative; cursor: pointer; display: inline-block;
+  background: var(--line); border: 1px solid var(--stroke-strong); position: relative; cursor: pointer; display: inline-block;
 }
 label.check > input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #c9cee3; transition: transform .18s ease, background-color .18s; }
 label.check > input:checked { background: var(--accent); border-color: var(--accent); }
@@ -116,7 +129,8 @@ label.check small { display: block; }
 .tab.active svg { color: var(--accent); }
 .tab .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--pink); margin-left: auto; box-shadow: 0 0 0 3px rgba(255, 77, 125, 0.2); }
 .sidebar-foot { margin-top: auto; }
-.account { color: var(--muted); font-size: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255, 255, 255, 0.02); overflow-wrap: anywhere; }
+.account { display: block; width: 100%; text-align: left; color: var(--muted); font-size: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(255, 255, 255, 0.02); overflow-wrap: anywhere; }
+.account:hover:not(:disabled) { color: var(--text); background: rgba(255, 255, 255, 0.05); }
 
 .content { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .topbar { display: flex; align-items: center; gap: 16px; padding: 16px 24px 14px; border-bottom: 1px solid var(--line); background: linear-gradient(180deg, rgba(20, 23, 41, 0.9), rgba(10, 11, 20, 0.6)); }
@@ -233,7 +247,7 @@ label.check small { display: block; }
 .tag { font-size: 11px; padding: 2px 8px; border-radius: 999px; color: var(--accent); background: rgba(255, 200, 61, 0.09); border: 1px solid rgba(255, 200, 61, 0.2); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: auto; padding-top: 8px; border-top: 1px solid var(--line); }
 .stars { display: inline-flex; }
-.stars button { border: none; background: none; padding: 0 1px; color: #3a405e; font-size: 18px; line-height: 1; }
+.stars button { border: none; background: none; padding: 3px 2px; min-width: var(--target-min); min-height: var(--target-min); color: var(--stroke-strong); font-size: 18px; line-height: 1; }
 .stars button:hover:not(:disabled) { background: none; color: #ffe08a; }
 .stars button.on { color: var(--accent); text-shadow: 0 0 10px rgba(255, 200, 61, 0.45); }
 .actions label.check { margin: 0 0 0 auto; font-size: 12px; color: var(--muted); align-items: center; gap: 8px; }
@@ -373,3 +387,53 @@ summary:focus-visible, [tabindex="-1"]:focus-visible { outline: 2px solid var(--
 .fav.on { color: var(--pink); }
 .fav.on svg { fill: currentColor; }
 .fav-filter[aria-pressed="true"] { color: #1a1200; background: var(--grad); border-color: transparent; font-weight: 700; }
+
+/* ---------- design pass 2026-12 (docs/ui/sixstack-design-2026-12.md) ---------- */
+/* Headings take programmatic focus for screen readers; the ring is for keyboard controls only. */
+h1[tabindex="-1"]:focus, h1[tabindex="-1"]:focus-visible { outline: none; }
+
+/* Welcome: one primary action, optional AI grouped below it. */
+.signin-card #skipSignin { max-width: 360px; margin: var(--space-6) auto 0; display: block; }
+.signin-optional { margin: var(--space-8) 0 var(--space-1); font-size: var(--fs-lg); color: var(--text-strong); }
+.signin-card p.signin-fineprint { margin: 0 auto; max-width: 560px; }
+.signin-card .notice { margin: var(--space-3) auto 0; max-width: 520px; }
+.providers { margin-top: var(--space-4); }
+
+/* Stats: four across when there is room, otherwise two; no orphaned tile. */
+.stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
+.stat { padding: var(--space-3) var(--space-4); border-top: 3px solid var(--c); }
+.stat-value { font-size: 24px; }
+.stat-value::first-letter { color: inherit; }
+@media (max-width: 1100px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Empty states carry their next action. */
+.empty button { margin-top: var(--space-1); }
+
+/* In-app notifications (replace alert()). */
+.toasts { position: fixed; right: var(--space-4); bottom: var(--space-4); z-index: 50; display: flex; flex-direction: column; gap: var(--space-2); max-width: min(420px, calc(100vw - 32px)); pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4); border-radius: 12px; border: 1px solid var(--stroke-subtle); border-left: 4px solid var(--info); background: var(--surface-overlay); color: var(--text-strong); box-shadow: var(--shadow); overflow-wrap: anywhere; }
+.toast.error { border-left-color: var(--danger); }
+.toast span { flex: 1; }
+.toast-close { flex: none; width: var(--target-min); height: var(--target-min); padding: 0; display: grid; place-items: center; border: 0; background: none; color: var(--text-muted); }
+
+/* Player header actions. */
+.player-actions { display: flex; align-items: center; gap: var(--space-2); }
+.player-actions button:not(.icon-btn) { padding: 5px 12px; font-size: var(--fs-sm); }
+
+/* The Studio needs the width: collapse the shell sidebar to icons there below 1180 px. */
+@media (max-width: 1180px) {
+  body[data-tab="studio"] .app { grid-template-columns: 68px 1fr; }
+  body[data-tab="studio"] .brand span { display: none; }
+  body[data-tab="studio"] .tab span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  body[data-tab="studio"] .brand { justify-content: center; padding: 2px 0 22px; }
+  body[data-tab="studio"] .tab { justify-content: center; padding: 10px; }
+  body[data-tab="studio"] .account { display: none; }
+}
+/* Icon-only navigation keeps its names for assistive tech and as tooltips. */
+@media (max-width: 860px) {
+  .tab span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; display: inline !important; }
+  .topbar { flex-wrap: wrap; padding: var(--space-3) var(--space-4); }
+  .status { max-width: 100%; }
+  .view { padding: var(--space-4); }
+}
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
