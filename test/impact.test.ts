@@ -222,6 +222,8 @@ test('impact results are cached under a versioned field and unknown sidecar fiel
     assert.equal(disk.impact.report.band, record.report.band, 'AI never changes the rating');
     // An older or unknown schema is ignored, not shown.
     assert.equal(isCurrentImpact({ ...record, schema: 0 }), false);
+    assert.equal(isCurrentImpact({ ...record, evidence: { ...e, feed: [null] } }), false);
+    assert.equal(isCurrentImpact({ ...record, report: { ...record.report, fights: [{ start: 0, end: 2, result: 'won' }] } }), false);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

@@ -19,11 +19,11 @@ export interface UltSpan {
 
 /** Your ultimate went from lit (ready or active) to charging. */
 export interface UltUse {
-  /** Best estimate of when you pressed it; equals litFrom when no change inside the lit span was seen. */
+  /** Possible change within the lit span, or the start of that span if no change was seen. */
   start: number;
-  /** When the icon went back to charging (the ultimate was over). */
+  /** When the icon appeared to return to charging. */
   end: number;
-  /** True when the moment of use was seen as a change of the lit icon; false when only the end is known. */
+  /** True when the lit icon also changed appearance before the transition. */
   startSeen: boolean;
   /** HUD hidden between states. This need not indicate death. */
   throughGap: boolean;
@@ -70,7 +70,7 @@ export interface ImpactReason {
   points?: number;
   /** Rule that produced it, e.g. "opening-pick". */
   rule: string;
-  /** True when it relies on an estimate (fight outcome, ult start) rather than something seen directly. */
+  /** True for estimates such as a possible trade or icon change. */
   heuristic?: boolean;
 }
 
@@ -130,7 +130,17 @@ export interface ImpactRecord {
 
 export function isCurrentImpact(v: unknown): v is ImpactRecord {
   const r = v as ImpactRecord | undefined;
-  return !!r && typeof r === 'object' && r.schema === IMPACT_SCHEMA && r.analyzer === IMPACT_ANALYZER &&
-    Number.isFinite(r.analyzedAt) && Array.isArray(r.evidence?.unconfirmedKOs) &&
-    Array.isArray(r.report?.reasons) && Array.isArray(r.report.suggestions) && Array.isArray(r.report.fights);
+  if (!r || r.schema !== IMPACT_SCHEMA || r.analyzer !== IMPACT_ANALYZER || !Number.isFinite(r.analyzedAt)) return false;
+  const { evidence: e, report, ai } = r;
+  const times = (ts: number[]) => Array.isArray(ts) && ts.every(Number.isFinite);
+  const timed = (x: Suggestion | ImpactReason) => typeof x?.text === 'string' && (x.t === undefined || Number.isFinite(x.t));
+  return !!e && Number.isFinite(e.durationSec) && e.durationSec > 0 &&
+    times(e.finals) && times(e.assists) && times(e.deaths) && times(e.unconfirmedKOs) &&
+    Array.isArray(e.feed) && e.feed.every((x) => Number.isFinite(x?.t)) &&
+    Array.isArray(e.ult?.uses) && e.ult.uses.every((u) => Number.isFinite(u?.start) && Number.isFinite(u.end)) &&
+    !!report && typeof report.headline === 'string' && Array.isArray(report.unknowns) &&
+    Array.isArray(report.reasons) && report.reasons.every(timed) &&
+    Array.isArray(report.suggestions) && report.suggestions.every(timed) &&
+    Array.isArray(report.fights) && report.fights.every((f) => Number.isFinite(f?.start) && Number.isFinite(f.end) && f.result === 'unknown') &&
+    (!ai || (typeof ai.overview === 'string' && Array.isArray(ai.tips)));
 }

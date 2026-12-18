@@ -27,7 +27,7 @@ or can't see value (healing, saves, zoning). v1 therefore:
 
 ## 2. User flow
 
-Library → click a clip → player opens → **Impact** panel under the video:
+Library → click a clip → player opens → **Impact** panel beside the video (below it on smaller screens):
 
 1. No result yet: an explanation and **Analyse impact**. Text reading (names in the feed) is a separate opt-in. It
    needs your player name and screen-text reading turned on in Settings. Analysis runs on this PC, shows progress
@@ -35,7 +35,7 @@ Library → click a clip → player opens → **Impact** panel under the video:
 2. Result: band (Strong / Helpful / Mixed / Costly / Not enough evidence), confidence (low or medium), and a
    headline of counts. A timeline shows your final hits, assists, deaths and unconfirmed KOs (click to seek),
    icon changes, and team/enemy feed rows.
-3. **Why** (± / info bullets with timestamps; "estimate" chips), **Review prompts** (≤4), **What this can't see**,
+3. **Evidence** (timestamped observations and labelled estimates), **What to review** (≤4), **What this can't see**,
    **How this was worked out**.
 4. **Re-analyse**, and the optional, consented **AI commentary**.
 
@@ -48,7 +48,7 @@ One pass over the clip at 10 fps through the production HUD mosaic, with one ext
 
 | Signal | How | Reliability on the owner's library |
 | --- | --- | --- |
-| Final hits | Only kills carrying strict local feed proof (`isVerifiedFinalHit`: kill-feed row id + victim), from the saved sidecar or the replay. Each feed row counts once. | Strict proof needs your exact player name. Most library clips were recorded without it, so most of their KOs stay unconfirmed (§7). |
+| Final hits | Only kills carrying strict local feed proof (`isVerifiedFinalHit`: kill-feed row id + victim), from the saved sidecar or the replay. Each feed row counts once. | Strict proof needs your exact player name. The sampled clips lacked qualifying proof (§7). |
 | Unconfirmed KOs | Any other KO signal (KO list or banner). Shown, never scored. In hand-checked clips several saved "kills" were really assists: the feed had no row with the player. | — |
 | Assists, deaths | Production `DetectionPipeline` (KO-list assist badge, respawn countdown / death card), merged with the saved events (±1.5 s, matched once) | As DETECT-01: unvalidated |
 | Team / enemy feed rows | New: every row's name colours. Ally names ≈ (120,140,200), enemy names ≈ (220,120,110) salmon (orange scenery ≈ (150,70,25) is rejected). Scorer on the left. Rows enter at the **top** and push older rows down, so an entry is counted when a new row settles in the top slot and pushes the old top down. Light rows (yours) skipped. | Hand-checked on 3 clips: **12 of 18 entries found, none false**. It undercounts by design: simultaneous entries, look-alike rows and a top row expiring just before a new one are missed. |
@@ -59,11 +59,11 @@ One pass over the clip at 10 fps through the production HUD mosaic, with one ext
 - **Alive counts**: this HUD has no team portraits.
 - **Fight outcome**: feed counts are incomplete.
 - **Ultimate value**: the icon can't show what an ultimate achieved.
-- **Opponent identities and heroes**: not stored, not read.
+- **Opponent identities and heroes** are excluded from Impact. Opt-in local OCR may process feed names in memory.
 - **Tab/end scoreboard**: no automatic layout calibration yet (DETECT-01). Damage and healing also carry policy caution (MATCH-02 §1.1).
 - **Teammates' ultimates**: not visible in the HUD.
 
-**Privacy**: no player names are stored, not even yours. Feed rows keep only the team colour and time. OCR runs only
+**Privacy**: Impact stores no player names. Existing clip metadata and settings are unchanged. Feed rows keep only the team colour and time. OCR runs only
 on explicit opt-in, and its text stays in memory inside the production detector. Results live in the local sidecar
 and do **not** trigger the clip-saved notification, so community auto-share isn't scheduled by an analysis. Clip and
 sidecar paths are checked against the library folder, with real paths and no symlinked sidecars.
@@ -72,7 +72,7 @@ sidecar paths are checked against the library folder, with real paths and no sym
 
 1. **Exchanges**: your events and in-clip feed rows within 7 s of each other. Counts are shown with
    "Outcome unknown". An exchange is *truncated* near the clip edges (2.5 s) or when feed rows were already on screen.
-   "First event in this exchange" is only claimed with lead-in: not truncated, HUD seen ≥50%, the next event
+   "First event in this exchange" is only claimed with lead-in: start clear of the clip edge, HUD seen ≥50%, the next event
    ≥0.5 s later, and no unconfirmed KO just before it.
 2. **Points**: final hit +3, assist +1.5, death −3. Everything else is information: possible trade (a final within
    3 s of a death), icon change (with finals/assists within 3 s), unconfirmed KO, exchange counts.
@@ -104,13 +104,17 @@ a different schema or analyzer, is ignored and the panel offers a fresh analysis
 
 ## 7. Validation so far
 
-- Unit tests (`test/impact.test.ts`, synthetic, 14 tests):
+- Unit tests (`test/impact.test.ts`, synthetic, 17 tests):
   - ult classification and timelines (ready → active → charging, gap, flicker);
   - feed colours, light-row and scenery rejection, top-slot counting;
   - strict-proof merging (one count per feed row);
   - every model rule, including "never a fight result" and "icon never scored";
   - AI facts limited to times, no frames, reply clamping;
-  - sidecar caching with unknown-field preservation and path checks.
+  - sidecar caching with unknown-field preservation and path checks,
+  - zero-time events and missing feed proof,
+  - a generated MP4 with an icon transition visible only in the pixels, cancellation during decode and immediate retry.
+- The headless shell suite exercises the player through the production IPC handlers, checks an unrated
+  result, reopens it from cache and seeks via an evidence timestamp.
 - Local runner: `node dist/tools/impact-eval.js <folder> [n] [seed]`. No OCR. It prints only aggregate counts and
   writes nothing.
 - Hand checks by eye on 3 private clips: feed counting (above), one icon change on a 59 s clip, and that several
@@ -122,7 +126,7 @@ Final code (no OCR), owner's private library, 20 random clips (mostly 8–12 s, 
 
 | Measure | Count |
 | --- | --- |
-| Strict-proof final hits | 0 (the library was recorded without a configured player name) |
+| Strict-proof final hits | 0 (no qualifying saved proof in this sample) |
 | Unconfirmed KOs | 45 |
 | Assists / deaths | 2 / 1 |
 | In-clip team + enemy feed rows | 28 |
@@ -131,34 +135,28 @@ Final code (no OCR), owner's private library, 20 random clips (mostly 8–12 s, 
 | Bands | 17 not enough evidence · 2 helpful · 1 costly |
 | Confidence | 20 low |
 
-An earlier draft run (with OCR) on 40 clips measured analysis at about 0.5× clip length. In it the icon was
-readable in ≥80% of samples for 13 of 20 clips. These numbers show the honest state: on clips recorded without strict
-final-hit proof, Impact mostly reports what it *can't* establish. Set your player name before recording to get
-scored finals.
+No event at zero received opening credit. The preceding OCR-enabled draft counted 42 kill signals,
+including 29 without a nearby player feed row, and returned medium confidence on every clip.
+The rerun disabled OCR to avoid reading names. The two runs exercise different inputs and do
+not measure accuracy. Human-labelled events are needed to measure precision and recall.
 
-## 8. Competitive note (public pages only, read 2026-12-17)
+## 8. Competitive note (public pages checked 2026-12-18)
 
-- **RivalsVision** ([site](https://rivalsvision.com/about), [X @RivalsVisionX](https://x.com/RivalsVisionX), account
-  joined Nov 2026): a stats and match-analysis site in beta. Its public pages and posts describe full-match top-down replays
-  with cooldowns, ults and kill feed, a win-probability curve marking where a game was decided, "damage receipts", a
-  per-player "Impact" score with percentiles by role, tier lists and a trainer. Its data comes from whole matches
-  (server-side match data), not from your own clip. The site's pages are script-rendered, so the details above come
-  from its public posts and navigation, not a full read.
-- **Callup.gg AI Coach** ([page](https://callup.gg/ai-coach/marvel-rivals)): samples frames from an uploaded clip and rates
-  aim, positioning, ability use, ultimate economy and team-up synergy, with timestamped moments and one assignment.
-- **RivalsCoach.app** ([page](https://rivalscoach.app/)): frame-based timestamped coaching from uploads. It says
-  plainly that it doesn't review every frame.
+- [RivalsVision](https://rivalsvision.com/about) links to competitive rankings, hero information,
+  training and insights. Its [hero pages](https://rivalsvision.com/heroes/hela?section=stats)
+  group statistics, tactics, counterplay and team combinations. These are broader contexts than
+  a local fragment of one player's perspective can support.
+- [Callup.gg AI Coach](https://callup.gg/ai-coach/marvel-rivals) describes sampling uploaded clips
+  to review positioning, role execution and ability timing. Its review includes timestamped moments.
 
-**SixStack's difference.** It works on the clip you already have, locally, with no upload. It separates *what
-was seen* from *what was estimated*, lists what it cannot see, and never claims fight results or ultimate value it
-can't observe. We do not copy anyone's wording, UI, branding or scoring formula: band names, rules and
-points are our own.
+SixStack starts with a saved local clip, links each prompt to an observation, and keeps the
+uncertainty visible alongside its own participation rules.
 
 ## 9. Limitations
 
 - All thresholds and points are hand-set from a handful of clips by one player at one resolution (mostly 2584×1080,
   default HUD scale). Other HUD scales, colour-blind modes and patches may break the colour tests.
-- Feed counting undercounts (see §3), so exchange counts are lower bounds.
+- Feed counting undercounts (see §3), so counts are incomplete and can also include false positives.
 - Most library clips are 8–12 s and start at a kill, so exchanges are usually **truncated**. Longer pre-roll would help.
 - Final hits need strict proof (your exact name), and most existing clips lack it, so impact on older clips leans on
   unconfirmed KOs and lands at "Not enough evidence" or low confidence. That is the honest result.
@@ -173,7 +171,7 @@ points are our own.
    (an analysis window of up to 20 s before the trigger).
 3. **Scoreboard (local)**: Tab and end screen reading with calibrated cells, own row only by default.
 4. **Team-level impact** (Phase B, blocked on NetEase permission per MATCH-02/COMMUNITY-01): when community clips of the
-   *same fight from other perspectives* exist (same match reference plus timestamps), merge their evidence. Then
-   alive counts become exact, every ultimate in the fight is known, and "who won the fight for the team"
-   can be answered across players. This needs consented sharing of evidence (not names) and a match-association
-   rule the owner has to define.
+   *same fight from other perspectives* exist (same match reference plus timestamps), compare their evidence. More views could
+   help check feed gaps, event order and objective changes. Overlapping views still cannot prove
+   causality or complete coverage. This needs explicit consent, a way to match clips without
+   player names, and separate validation before use.
