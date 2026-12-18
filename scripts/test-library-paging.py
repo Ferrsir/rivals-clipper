@@ -98,7 +98,7 @@ console.log(JSON.stringify(setClipFavorite(process.argv[2],process.argv[3],proce
 window.clipper = {
   ai:{status: async()=>({provider:'none',onboarded:true,claude:{provider:'claude'},codex:{provider:'codex'}})},
   status: async()=>({msg:'Offline fixture',engine:'local'}), update:{onStatus:noop,status:async()=>null},
-  getSettings:async()=>({}),listMics:async()=>[],onStatus:noop,onClip:cb=>window.testChange=cb,
+  betaState:async()=>({beta:false,accepted:true,enabled:false}),betaConsent:async()=>true,saveFeedback:async()=>false,getSettings:async()=>({}),listMics:async()=>[],onStatus:noop,onClip:cb=>window.testChange=cb,
   deleteClip:path=>testDeleteFixture(path),
   setLocalMatch:async(path,reference)=>{
     if(window.testFailMatch){window.testFailMatch=false;throw Error('injected save failure');}
