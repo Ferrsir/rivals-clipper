@@ -34,6 +34,8 @@ export function registerCommunityIpc(d: CommunityIpcDeps) {
     return { textVersion: String(c.textVersion ?? ''), acceptedAt: Number(c.acceptedAt) || 0, ownsContent: c.ownsContent === true, understandsNamesVisible: c.understandsNamesVisible === true };
   };
 
+  // Show the tab immediately. Fetch providers and account data only when the person opens Community.
+  d.ipc.handle('community:enabled', () => d.enabled());
   // State is always answerable so the renderer can ask whether to show anything at all.
   d.ipc.handle('community:state', async () => {
     const enabled = d.enabled();
@@ -41,9 +43,9 @@ export function registerCommunityIpc(d: CommunityIpcDeps) {
     if (!enabled) return { enabled: false };
     let account: unknown, providers: string[] = [], online = true, info: unknown;
     const wasSignedIn = d.client.signedIn();
-    if (wasSignedIn) account = await d.client.me().catch(() => { online = d.client.signedIn(); return undefined; });
+    if (wasSignedIn) account = await d.client.me().catch(() => { online = !d.client.signedIn(); return undefined; });
     const p = await d.client.providers().catch(() => { if (!account) online = false; return undefined; });
-    if (p) { info = p.info; if (!account) providers = p.providers; }
+    if (p) { online = true; info = p.info; if (!account) providers = p.providers; }
     return {
       enabled, online, serverUrl: d.client.serverUrl(), signedIn: d.client.signedIn(), account, providers, info,
       entitlements: entitlementsFor({ beta: d.beta === true }),
@@ -109,6 +111,7 @@ export function registerCommunityIpc(d: CommunityIpcDeps) {
     const topX = Math.min(MAX_AUTO_SHARE, Math.max(1, Math.round(Number(i.topX) || DEFAULT_AUTO_SHARE.topX)));
     const visibility = i.visibility === 'public' ? 'public' : 'unlisted';
     if (i.enabled === true) {
+      if (!d.client.signedIn()) throw new CommunityError('Sign in before enabling auto-share.', 'signed_out');
       const consent = consentOf(i.consent);
       const problem = validatePublishRequest({ clipId: 'auto', title: 'auto-share', visibility, consent });
       if (problem) throw new CommunityError(problem, 'consent_required'); // both checkboxes, current wording

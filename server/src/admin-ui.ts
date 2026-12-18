@@ -7,7 +7,7 @@ export const ADMIN_JS = String.raw`(function () {
     var n = document.createElement(tag);
     props = props || {};
     for (var k in props) { if (k === 'text') n.textContent = props[k]; else if (k === 'class') n.className = props[k]; else if (k.slice(0, 2) === 'on') n[k] = props[k]; else n.setAttribute(k, props[k]); }
-    for (var i = 2; i < arguments.length; i++) if (arguments[i] != null) n.append(arguments[i]);
+    for (var i = 2; i < arguments.length; i++) if (arguments[i] != null) n.append(...[].concat(arguments[i]));
     return n;
   }
   function api(method, path, body) {
@@ -118,11 +118,11 @@ export const ADMIN_JS = String.raw`(function () {
     views[t]().then(function (node) { app.append(node); }).catch(function (e) { say(e.message, true); });
   }
   function signedOut(providers) {
-    app.replaceChildren(el('div', { class: 'box' }, el('h1', { text: 'Staff console' }), el('p', { text: 'Sign in with an account listed in COMMUNITY_ADMINS.' }),
+    app.replaceChildren(el('div', { class: 'box' }, el('h1', { text: 'Staff console' }), el('p', { text: 'Use a staff account invited to this beta.' }),
       el('div', { class: 'act' }, providers.map(function (p) { return el('a', { class: 'btn', href: '/admin/login?provider=' + encodeURIComponent(p), text: 'Continue with ' + p.charAt(0).toUpperCase() + p.slice(1) }); }))));
   }
   api('GET', '/v1/admin/me').then(function (me) {
-    who.replaceChildren(el('span', { text: me.displayName }), el('button', { class: 'btn', text: 'Sign out', onclick: function () { api('POST', '/admin/logout').then(function () { location.reload(); }); } }));
+    who.replaceChildren(el('span', { text: me.displayName || 'Staff' }), el('button', { class: 'btn', text: 'Sign out', onclick: function () { api('POST', '/admin/logout').then(function () { location.reload(); }); } }));
     show('overview');
   }).catch(function (e) {
     if (e.status === 403) { app.replaceChildren(el('div', { class: 'box error' }, el('h1', { text: 'Not allowed' }), el('p', { text: 'This account is not a SixStack administrator.' }))); return; }

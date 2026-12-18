@@ -8,7 +8,7 @@ import { exportClip } from '../ffmpeg';
 import fs from 'node:fs';
 import { CommunityClient } from './client';
 import { registerCommunityIpc } from './ipc';
-import { CommunityStore, resolveServerUrl } from './settings';
+import { CommunityStore } from './settings';
 import { TokenStore } from './token-store';
 
 export function setupCommunity(o: {
@@ -26,7 +26,7 @@ export function setupCommunity(o: {
     decrypt: (b) => safeStorage.decryptString(b),
   });
   const client = new CommunityClient({
-    store, tokens,
+    store, tokens, beta: o.beta, packaged: app.isPackaged,
     openExternal: (url) => shell.openExternal(url),
     stagingDir: path.join(dir, 'staging'),
     readClip: (videoFile) => {
@@ -40,7 +40,7 @@ export function setupCommunity(o: {
       return exportClip(ff, videoFile, stagingDir, { withMic: false, hasMicTrack: false });
     },
   });
-  const enabled = () => communityEnabled({ beta: o.beta, serverUrl: resolveServerUrl(store.get()), env: process.env });
+  const enabled = () => communityEnabled({ beta: o.beta, serverUrl: client.serverUrl(), env: process.env });
   // Leftover staging copies from a crash are removed at start-up.
   fs.rmSync(path.join(dir, 'staging'), { recursive: true, force: true });
   return registerCommunityIpc({ ipc: ipcMain, client, store, enabled, beta: o.beta, allClips: o.allClips, log: o.log });

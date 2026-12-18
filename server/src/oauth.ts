@@ -18,7 +18,7 @@ export function discordProvider(clientId: string, clientSecret: string, f: Fetch
   return {
     id: 'discord',
     authorizeUrl: ({ state, redirectUri }) =>
-      'https://discord.com/oauth2/authorize?' + new URLSearchParams({ client_id: clientId, response_type: 'code', scope: 'identify email', redirect_uri: redirectUri, state, prompt: 'none' }),
+      'https://discord.com/oauth2/authorize?' + new URLSearchParams({ client_id: clientId, response_type: 'code', scope: 'identify email', redirect_uri: redirectUri, state }),
     async exchange({ code, redirectUri }) {
       const tok = await json(await f('https://discord.com/api/oauth2/token', {
         method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -50,7 +50,7 @@ export function googleProvider(clientId: string, clientSecret: string, f: Fetch 
 /** Only providers whose credentials are configured are offered. */
 export function providersFromEnv(env: NodeJS.ProcessEnv = process.env): OAuthProvider[] {
   const out: OAuthProvider[] = [];
-  if (env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET) out.push(discordProvider(env.DISCORD_CLIENT_ID, env.DISCORD_CLIENT_SECRET));
-  if (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) out.push(googleProvider(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET));
+  if (env.DISCORD_CLIENT_ID?.trim() && env.DISCORD_CLIENT_SECRET?.trim()) out.push(discordProvider(env.DISCORD_CLIENT_ID, env.DISCORD_CLIENT_SECRET));
+  if (env.GOOGLE_CLIENT_ID?.trim() && env.GOOGLE_CLIENT_SECRET?.trim()) out.push(googleProvider(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET));
   return out;
 }

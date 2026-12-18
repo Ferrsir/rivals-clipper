@@ -17,7 +17,7 @@ export const fakeThumbnailer: Thumbnailer = async (_video, out) => { fs.writeFil
 /** code = `fake:<subject>:<name>[:<email>]`; there is no network and no secret. */
 export const fakeProvider: OAuthProvider = {
   id: 'fake',
-  authorizeUrl: ({ state, redirectUri }) => `http://fake.invalid/authorize?state=${state}&redirect_uri=${encodeURIComponent(redirectUri)}`,
+  authorizeUrl: ({ state, redirectUri }) => `https://fake.invalid/authorize?state=${state}&redirect_uri=${encodeURIComponent(redirectUri)}`,
   async exchange({ code }) {
     const [tag, subject, name, email] = code.split(':');
     if (tag !== 'fake' || !subject) throw new Error('bad code');
@@ -46,7 +46,7 @@ export interface Harness {
 
 export async function harness(env: Record<string, string> = {}, extra: { thumbnailer?: Thumbnailer | null } = {}): Promise<Harness> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'community-test-'));
-  const config = loadConfig({ COMMUNITY_SIGNING_SECRET: 'x'.repeat(40), COMMUNITY_DATA_DIR: dir, ...env });
+  const config = loadConfig({ COMMUNITY_SIGNING_SECRET: 'x'.repeat(40), COMMUNITY_DATA_DIR: dir, COMMUNITY_ALLOW: 'fake:x,fake:me', ...env });
   const clock = { t: 1_800_000_000_000 };
   const db = openDb(path.join(dir, 'c.sqlite'));
   const storage = new Storage(dir, config.signingSecret);
@@ -73,6 +73,8 @@ export async function harness(env: Record<string, string> = {}, extra: { thumbna
     base, dir, config, clock, app, storage, db, call,
     setup: (token, over = {}) => call('POST', '/v1/me/setup', { token, body: { displayName: 'player', ageConfirmed: true, acceptTerms: true, acceptPrivacy: true, termsVersion: 'community-terms-1', ...over } }),
     async signIn(subject, name = subject, email, opts = {}) {
+      // Tests without an explicit access policy invite their synthetic fixture accounts individually.
+      if (env.COMMUNITY_ALLOW === undefined) config.allowList.push('fake:' + subject.toLowerCase());
       const verifier = crypto.randomBytes(32).toString('base64url');
       const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
       const start = await call('POST', '/v1/auth/start', { body: { provider: 'fake', challenge, clientRedirect: 'http://127.0.0.1:5555/cb' } });
@@ -85,7 +87,8 @@ export async function harness(env: Record<string, string> = {}, extra: { thumbna
       if (tok.status !== 200) throw new Error('token failed: ' + tok.text);
       // Most tests want a finished account; the account-creation tests pass { setup: false }.
       if (opts.setup !== false && !tok.json.account.setupDone) {
-        const done = await h.setup(tok.json.token, { displayName: tok.json.account.displayName });
+        const displayName = name.length >= 3 ? name : name + 'user';
+        const done = await h.setup(tok.json.token, { displayName });
         if (done.status !== 201) throw new Error('setup failed: ' + JSON.stringify(done.json));
       }
       return { token: tok.json.token, id: tok.json.account.id };

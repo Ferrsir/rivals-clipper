@@ -38,7 +38,12 @@ const MIGRATIONS: string[] = [
   ALTER TABLE accounts ADD COLUMN game_username TEXT;
   ALTER TABLE accounts ADD COLUMN terms_version TEXT;
   ALTER TABLE accounts ADD COLUMN age_confirmed_at INTEGER;
-  UPDATE accounts SET setup_done = 1;
+  -- Existing accounts also need to accept the new terms and explicitly choose a public name.
+  -- A pre-verification session or email cannot grant access to the new private beta.
+  DELETE FROM sessions;
+  DELETE FROM oauth_states;
+  DELETE FROM login_tickets;
+  UPDATE accounts SET email=NULL;
   ALTER TABLE login_tickets ADD COLUMN restored INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE clips ADD COLUMN thumb_key TEXT;
   ALTER TABLE clips ADD COLUMN finals INTEGER;

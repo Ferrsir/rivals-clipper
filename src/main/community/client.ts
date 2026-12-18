@@ -17,6 +17,8 @@ export interface Loopback { redirectUri: string; ticket: Promise<string>; close(
 
 export interface ClientDeps {
   store: CommunityStore;
+  beta?: boolean;
+  packaged?: boolean;
   tokens: Pick<TokenStore, 'get' | 'set' | 'clear'>;
   openExternal(url: string): void | Promise<void>;
   /** Directory for temporary share copies (never the library). */
@@ -71,7 +73,7 @@ export class CommunityClient {
   private f: typeof fetch;
   constructor(private d: ClientDeps) { this.f = d.fetch ?? fetch; }
 
-  serverUrl(): string | undefined { return resolveServerUrl(this.d.store.get(), this.d.env); }
+  serverUrl(): string | undefined { return resolveServerUrl(this.d.store.get(), this.d.env, this.d.beta, this.d.packaged); }
   signedIn(): boolean { return !!this.d.tokens.get(); }
 
   private async api<T = any>(method: string, p: string, body?: unknown, extra: { auth?: boolean; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<T> {
@@ -82,7 +84,7 @@ export class CommunityClient {
     let res: Response;
     try {
       res = await this.f(base + p, {
-        method, signal: extra.signal,
+        method, redirect: 'error', signal: extra.signal ?? AbortSignal.timeout(15000),
         headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...(extra.auth !== false && token ? { authorization: `Bearer ${token}` } : {}), ...extra.headers },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
@@ -93,7 +95,7 @@ export class CommunityClient {
     const text = await res.text();
     let json: any; try { json = text ? JSON.parse(text) : {}; } catch { json = {}; }
     if (!res.ok) {
-      if (res.status === 401 && extra.auth !== false) this.d.tokens.clear(); // expired or revoked session
+      if (res.status === 401 && extra.auth !== false && token === this.d.tokens.get()) this.clearSession(); // expired or revoked session
       throw new CommunityError(json.message ?? `Server error (${res.status})`, json.code ?? 'error', res.status);
     }
     return json as T;
@@ -108,25 +110,31 @@ export class CommunityClient {
     const loop = await (this.d.startLoopback ?? startLoopback)();
     try {
       const start = await this.api<{ url: string }>('POST', '/v1/auth/start', { provider, challenge, clientRedirect: loop.redirectUri }, { auth: false });
-      if (!/^https?:\/\//.test(start.url)) throw new CommunityError('The server returned an invalid sign-in address.', 'bad_url');
+      if (!/^https:\/\//.test(start.url)) throw new CommunityError('The server returned an invalid sign-in address.', 'bad_url');
       await this.d.openExternal(start.url);
       const ticket = await loop.ticket;
       const out = await this.api<{ token: string; account: any; restored?: boolean }>('POST', '/v1/auth/token', { ticket, verifier }, { auth: false });
+      this.clearSession();
       this.d.tokens.set(out.token);
       return { account: out.account, restored: out.restored === true };
     } finally { loop.close(); }
   }
 
+  private clearSession() {
+    this.d.tokens.clear();
+    // Publishing permission belongs to this sign-in, never the next person using this PC.
+    this.d.store.update((s) => { s.shared = {}; s.autoShare = { ...s.autoShare, enabled: false, consent: undefined }; });
+  }
+
   async signOut(): Promise<void> {
     try { if (this.signedIn()) await this.api('DELETE', '/v1/auth/session'); } catch { /* local sign-out always succeeds */ }
-    this.d.tokens.clear();
+    this.clearSession();
   }
 
   /** Schedules deletion (30-day grace); the account and its clips vanish at once, signing in again within the grace period undoes it. */
   async deleteAccount(): Promise<{ deleteAfter: number; graceDays: number }> {
     const out = await this.api<{ deleteAfter: number; graceDays: number }>('DELETE', '/v1/me');
-    this.d.tokens.clear();
-    this.d.store.update((s) => { s.shared = {}; s.autoShare = { ...s.autoShare, enabled: false, consent: undefined }; });
+    this.clearSession();
     return { deleteAfter: out.deleteAfter, graceDays: out.graceDays };
   }
 
@@ -162,7 +170,17 @@ export class CommunityClient {
     return this.api('GET', `/v1/leaderboards/clips?${p}`);
   }
 
-  async mine(): Promise<{ clips: SharedClip[]; usage: { bytes: number; n: number; quotaBytes: number; quotaClips: number } }> { return this.api('GET', '/v1/me/clips'); }
+  async mine() {
+    const session = this.d.tokens.get();
+    const out = await this.api<{ clips: (SharedClip & { localClipId?: string; uploadState?: string })[]; usage: { bytes: number; n: number; quotaBytes: number; quotaClips: number } }>('GET', '/v1/me/clips');
+    if (session === this.d.tokens.get()) this.d.store.update((s) => {
+      s.shared = {};
+      for (const c of out.clips) if (c.localClipId && c.uploadState === 'ready' && !s.shared[c.localClipId]) {
+        s.shared[c.localClipId] = { cloudId: c.id, pageUrl: c.pageUrl, visibility: c.visibility };
+      }
+    });
+    return out;
+  }
 
   /**
    * Publish a rendered/shared COPY of a library clip. Order matters and is tested:
@@ -174,9 +192,10 @@ export class CommunityClient {
     const problem = validatePublishRequest({ clipId: 'x', title: String(input?.title ?? ''), hero: input?.hero, visibility: input?.visibility, consent: input?.consent });
     if (problem) throw new CommunityError(problem, 'consent_required');
     if (input.visibility !== 'public' && input.visibility !== 'unlisted') throw new CommunityError('Choose Public or Unlisted.', 'bad_visibility');
-    if (!this.signedIn()) throw new CommunityError('Sign in to the community first.', 'signed_out');
+    const session = this.d.tokens.get();
+    if (!session) throw new CommunityError('Sign in to the community first.', 'signed_out');
     const { videoFile, sidecar } = this.d.readClip(input.videoFile);
-    if (sidecar.durationMs > OWNER_LIMITS.maxSharedClipSeconds * 1000 + 500) throw new CommunityError(`Shared clips are limited to ${OWNER_LIMITS.maxSharedClipSeconds} seconds. This clip is ${Math.round(sidecar.durationMs / 1000)} s; trim it in Studio first.`, 'clip_too_long');
+    if (sidecar.durationMs > OWNER_LIMITS.maxSharedClipSeconds * 1000) throw new CommunityError(`Shared clips are limited to ${OWNER_LIMITS.maxSharedClipSeconds} seconds. This clip is ${Math.round(sidecar.durationMs / 1000)} s; trim it in Studio first.`, 'clip_too_long');
     const prior = this.d.store.get().shared[sidecar.id];
     if (prior) throw new CommunityError('This clip is already shared.', 'already_shared');
 
@@ -188,16 +207,20 @@ export class CommunityClient {
     }
     let cloudId: string | undefined;
     try {
+      if (this.d.tokens.get() !== session || (opts.auto && !this.d.store.get().autoShare.enabled)) throw new CommunityError('Sharing cancelled.', 'cancelled');
       const bytes = fs.readFileSync(copy);
       const created = await this.api<{ clip: SharedClip; upload: { url: string } }>('POST', '/v1/clips',
         { clipId: sidecar.id, title: input.title.trim(), hero: input.hero || undefined, finals: Math.min(99, killCount(sidecar)), visibility: input.visibility, consent: { ...input.consent, textVersion: CONSENT_TEXT_VERSION }, sizeBytes: bytes.length },
         { headers: { 'idempotency-key': crypto.randomUUID() }, signal: opts.signal });
       cloudId = created.clip.id;
-      const put = await this.f(created.upload.url, { method: 'PUT', headers: { 'content-type': 'video/mp4' }, body: bytes, signal: opts.signal }).catch((e) => {
+      const upload = new URL(created.upload.url);
+      if (upload.origin !== this.serverUrl() || upload.username || upload.password || upload.pathname !== `/v1/upload/${cloudId}`) throw new CommunityError('The server returned an invalid upload address.', 'bad_url');
+      const put = await this.f(created.upload.url, { method: 'PUT', redirect: 'error', headers: { 'content-type': 'video/mp4' }, body: bytes, signal: opts.signal }).catch((e) => {
         throw (e as Error).name === 'AbortError' ? new CommunityError('Cancelled.', 'cancelled') : new CommunityError('Upload failed. Check your connection and try again.', 'offline');
       });
       if (!put.ok) throw new CommunityError(((await put.json().catch(() => ({}))) as any).message ?? `Upload failed (${put.status}).`, 'upload_failed', put.status);
       const done = await this.api<{ clip: SharedClip }>('POST', `/v1/clips/${cloudId}/complete`, undefined, { signal: opts.signal });
+      if (this.d.tokens.get() !== session) throw new CommunityError('Sharing cancelled.', 'cancelled');
       this.d.store.update((s) => { s.shared[sidecar.id] = { cloudId: done.clip.id, pageUrl: done.clip.pageUrl, visibility: input.visibility, auto: opts.auto }; s.withdrawn = s.withdrawn.filter((id) => id !== sidecar.id); });
       return { cloudId: done.clip.id, pageUrl: done.clip.pageUrl };
     } catch (e) {

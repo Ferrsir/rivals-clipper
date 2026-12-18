@@ -1,6 +1,7 @@
 /** SixStack community API (Phase A: accounts, publish/delete, feed, engagement, Clip of the Day, leaderboards, moderation). */
 import crypto from 'node:crypto';
 import http from 'node:http';
+import { isIP } from 'node:net';
 import { CONSENT_TEXT_VERSION, MAX_BIO_LENGTH, MAX_TITLE_LENGTH, MIN_AGE, SIGN_IN_ERRORS, TERMS_VERSION, canChangeVisibility, validateDisplayName, validateGameUsername, validatePublishRequest, type ClipVisibility, type PublishClipRequest, type ReportReason } from '../../src/shared/community';
 import { registerAdmin } from './admin';
 import type { ServerConfig } from './config';
@@ -31,6 +32,13 @@ const REPORT_REASONS: ReportReason[] = ['spam', 'harassment', 'cheating', 'copyr
 const LOOPBACK = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d{2,5}(\/[\w\-./]*)?$/;
 const SETUP_OK = /^\/v1\/(me|me\/setup|me\/name-available|auth\/session)$/;
 export const ADMIN_COOKIE = 'sixstack_admin';
+
+// Trust only the last value appended by our local proxy. Earlier entries can come from the caller.
+export function proxyAddress(peer = '', forwarded?: string): string {
+  if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(peer)) return peer;
+  const ip = forwarded?.split(',').pop()?.trim();
+  return ip && isIP(ip) ? ip : peer;
+}
 
 export function createApp(deps: Deps) {
   const { config, db, storage, providers } = deps;
@@ -87,7 +95,10 @@ export function createApp(deps: Deps) {
     if (!s) return undefined;
     if (s.expires_at <= now()) { q.run('DELETE FROM sessions WHERE token_hash = ?', s.token_hash); return undefined; }
     const a = q.get('SELECT * FROM accounts WHERE id = ?', s.account_id);
-    return a && a.status === 'active' ? a : undefined;
+    if (!a || a.status !== 'active' || !matches(config.allowList, a.provider, a.subject, a.email)) return undefined;
+    // Restarting after an invitation or staff change also restricts outstanding 30-day tokens.
+    if (a.role === 'staff' && !matches(config.admins, a.provider, a.subject, a.email)) a.role = 'user';
+    return a;
   }
 
   const blockedEitherWay = (viewerId: string | undefined, ownerId: string) =>
@@ -102,13 +113,13 @@ export function createApp(deps: Deps) {
     if (!clip) return undefined;
     if (viewerId && clip.owner_id === viewerId) return clip.upload_state === 'deleted' && clip.moderation !== 'removed' ? undefined : clip;
     if (clip.upload_state !== 'ready' || clip.moderation !== 'approved' || clip.visibility === 'private') return undefined;
-    const owner = q.get('SELECT status FROM accounts WHERE id = ?', clip.owner_id);
-    if (!owner || owner.status !== 'active') return undefined;
+    const owner = q.get('SELECT status,setup_done FROM accounts WHERE id = ?', clip.owner_id);
+    if (!owner || !owner.setup_done || owner.status !== 'active') return undefined;
     if (blockedEitherWay(viewerId, clip.owner_id)) return undefined;
     return clip;
   };
 
-  const ownerName: AppCtx['ownerName'] = (id) => (q.get('SELECT display_name FROM accounts WHERE id = ?', id)?.display_name as string | undefined) ?? 'deleted account';
+  const ownerName: AppCtx['ownerName'] = (id) => (q.get('SELECT display_name FROM accounts WHERE id = ? AND setup_done=1', id)?.display_name as string | undefined) ?? 'deleted account';
 
   function mediaUrl(clip: Row, scope: 'pub' | 'own'): string {
     const exp = now() + config.signedUrlTtlMs;
@@ -159,16 +170,6 @@ export function createApp(deps: Deps) {
     return (name as string).trim();
   }
 
-  function uniqueDefaultName(seed: string | undefined): string {
-    const base = (seed ?? 'player').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 18) || 'player';
-    for (let i = 0; i < 20; i++) {
-      const candidate = (base.length >= 3 ? base : base + 'user') + (i === 0 && !q.get('SELECT 1 x FROM accounts WHERE display_name_ci = ?', base.toLowerCase()) ? '' : Math.floor(1000 + Math.random() * 9000));
-      if (validateDisplayName(candidate)) continue;
-      if (!q.get('SELECT 1 x FROM accounts WHERE display_name_ci = ?', candidate.toLowerCase())) return candidate;
-    }
-    return 'player' + newId(4).replace(/[^A-Za-z0-9]/g, 'x');
-  }
-
   const matches = (list: string[], provider: string, subject: string, email?: string) =>
     list.includes(`${provider}:${subject}`.toLowerCase()) || (!!email && list.includes(email.toLowerCase()));
 
@@ -194,17 +195,7 @@ export function createApp(deps: Deps) {
     }).end(body);
   };
 
-  /**
-   * Client address. Behind Tailscale Funnel/serve (or any local reverse proxy) every connection comes from loopback, so the
-   * forwarded header is trusted ONLY when the socket peer is loopback, and then only its last entry (the one our proxy
-   * appended; earlier entries are client-controlled).
-   */
-  const clientIp: AppCtx['clientIp'] = (req) => {
-    const peer = req.socket.remoteAddress ?? '';
-    const loop = peer === '::1' || peer === '127.0.0.1' || peer === '::ffff:127.0.0.1';
-    const xff = loop ? String(req.headers['x-forwarded-for'] ?? '').split(',').map((x) => x.trim()).filter(Boolean).pop() : undefined;
-    return xff && /^[0-9a-fA-F:.]{2,45}$/.test(xff) ? xff : peer;
-  };
+  const clientIp: AppCtx['clientIp'] = (req) => proxyAddress(req.socket.remoteAddress, String(req.headers['x-forwarded-for'] ?? ''));
 
   const ctx: AppCtx = {
     clientIp,
@@ -262,15 +253,20 @@ export function createApp(deps: Deps) {
     let ident;
     try { ident = await provider.exchange({ code, redirectUri: `${config.publicBaseUrl}/v1/auth/callback` }); }
     catch { return fail('provider'); }
-    if (config.allowList.length && !matches(config.allowList, provider.id, ident.subject, ident.email) && !matches(config.admins, provider.id, ident.subject, ident.email)) return fail('not_allowed');
+    if (!matches(config.allowList, provider.id, ident.subject, ident.email)) return fail('not_allowed');
     let acct = q.get('SELECT * FROM accounts WHERE provider=? AND subject=?', provider.id, ident.subject);
     const role = matches(config.admins, provider.id, ident.subject, ident.email) ? 'staff' : 'user';
+    if (isAdmin && role !== 'staff') return fail('not_allowed');
+    if (acct?.status === 'pending_deletion' && acct.delete_after <= now()) {
+      finalizeDeletions();
+      acct = undefined;
+    }
     if (!acct) {
+      // No public name or game username until the person chooses one and explicitly accepts the terms.
       const id = newId();
-      const name = uniqueDefaultName(ident.name);
-      q.run('INSERT INTO accounts (id, provider, subject, email, display_name, display_name_ci, created_at, role, setup_done) VALUES (?,?,?,?,?,?,?,?,0)', id, provider.id, ident.subject, ident.email ?? null, name, name.toLowerCase(), now(), role);
+      q.run('INSERT INTO accounts (id, provider, subject, email, created_at, role) VALUES (?,?,?,?,?,?)', id, provider.id, ident.subject, ident.email ?? null, now(), role);
       acct = q.get('SELECT * FROM accounts WHERE id=?', id)!;
-    } else q.run('UPDATE accounts SET role=?, email=COALESCE(?, email) WHERE id=?', role, ident.email ?? null, acct.id);
+    } else q.run('UPDATE accounts SET role=?, email=? WHERE id=?', role, ident.email ?? null, acct.id);
     if (acct.status === 'suspended') return fail('suspended');
     let restored = 0;
     if (acct.status === 'pending_deletion') { // signing in again inside the grace period cancels the deletion
@@ -279,7 +275,6 @@ export function createApp(deps: Deps) {
       restored = 1;
     } else if (acct.status !== 'active') return fail('suspended');
     if (isAdmin) {
-      if (role !== 'staff') return fail('not_allowed');
       const token = newId(32);
       q.run('INSERT INTO sessions (token_hash, account_id, created_at, expires_at) VALUES (?,?,?,?)', sha(token), acct.id, now(), now() + 12 * 3_600_000);
       return void c.res.writeHead(302, { location: '/admin', 'cache-control': 'no-store', 'set-cookie': `${ADMIN_COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${12 * 3600}${config.publicBaseUrl.startsWith('https:') ? '; Secure' : ''}` }).end();
@@ -298,10 +293,12 @@ export function createApp(deps: Deps) {
     if (t) q.run('DELETE FROM login_tickets WHERE ticket_hash = ?', t.ticket_hash); // single use
     const verifierHash = crypto.createHash('sha256').update(str(b.verifier, 'verifier', 200)).digest('base64url');
     if (!t || t.expires_at <= now() || t.challenge !== verifierHash) throw new ApiError(401, 'bad_ticket', 'Sign-in could not be completed. Try again.');
+    const account = q.get('SELECT * FROM accounts WHERE id=?', t.account_id);
+    if (!account || account.status !== 'active' || !matches(config.allowList, account.provider, account.subject, account.email)) throw new ApiError(403, 'not_allowed', SIGN_IN_ERRORS.not_allowed);
     const token = newId(32);
     const expiresAt = now() + config.sessionTtlMs;
     q.run('INSERT INTO sessions (token_hash, account_id, created_at, expires_at) VALUES (?,?,?,?)', sha(token), t.account_id, now(), expiresAt);
-    return { token, expiresAt, restored: !!t.restored, account: accountView(q.get('SELECT * FROM accounts WHERE id=?', t.account_id)!) };
+    return { token, expiresAt, restored: !!t.restored, account: accountView(account) };
   });
 
   add('DELETE', '/v1/auth/session', 'user', (c) => { q.run('DELETE FROM sessions WHERE token_hash=?', sha(c.token!)); return { ok: true }; });
@@ -467,7 +464,7 @@ export function createApp(deps: Deps) {
     if (size > config.maxClipBytes) reject('clip_too_large', 'File is too large.', 413);
     const info = probeMp4(storage.path(clip.storage_key));
     if ('error' in info) return reject('bad_media', info.error);
-    if (info.durationMs > config.maxClipSeconds * 1000 + 500) return reject('clip_too_long', `Shared clips are limited to ${config.maxClipSeconds} seconds.`);
+    if (info.durationMs > config.maxClipSeconds * 1000) return reject('clip_too_long', `Shared clips are limited to ${config.maxClipSeconds} seconds.`);
     // The uploading user approves their own post: no staff pre-approval. Takedown/removal remain staff powers.
     q.run(`UPDATE clips SET upload_state='ready', moderation='approved', duration_ms=?, size_bytes=?, published_at=? WHERE id=?`, info.durationMs, size, now(), clip.id);
     await makeThumb(clip.id);
@@ -526,8 +523,8 @@ export function createApp(deps: Deps) {
     const clip = q.get('SELECT * FROM clips WHERE id=?', c.params[0]);
     if (!clip || (scope !== 'pub' && scope !== 'own') || !storage.verify('GET', sigScope(scope), clip.id, exp, c.url.searchParams.get('sig') ?? '', now())) throw new ApiError(404, 'not_found', 'Not found.');
     const live = clip.upload_state === 'ready' && clip.moderation !== 'removed' && clip.storage_key;
-    const publicOk = clip.moderation === 'approved' && clip.visibility !== 'private' && q.get('SELECT status FROM accounts WHERE id=?', clip.owner_id)?.status === 'active';
-    if (!live || (scope === 'pub' && !publicOk)) throw new ApiError(404, 'not_found', 'Not found.');
+    const publicOk = clip.moderation === 'approved' && clip.visibility !== 'private';
+    if (!live || !q.get(`SELECT 1 FROM accounts WHERE id=? AND status='active' AND setup_done=1`, clip.owner_id) || (scope === 'pub' && !publicOk)) throw new ApiError(404, 'not_found', 'Not found.');
     return clip;
   }
 
@@ -546,7 +543,7 @@ export function createApp(deps: Deps) {
       'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'content-length': end - start + 1, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff',
       ...(status === 206 ? { 'content-range': `bytes ${start}-${end}/${size}` } : {}),
     });
-    storage.open(clip.storage_key, { start, end }).pipe(c.res);
+    storage.open(clip.storage_key, { start, end }).on('error', () => c.res.destroy()).pipe(c.res);
     return undefined;
   });
 
@@ -634,12 +631,14 @@ export function createApp(deps: Deps) {
   }
 
   const handler: http.RequestListener = async (req, res) => {
-    const url = new URL(req.url ?? '/', 'http://x');
     const send = (status: number, body: unknown) => {
       if (res.headersSent) return;
       res.writeHead(status, { 'content-type': 'application/json', ...SECURITY_HEADERS }).end(JSON.stringify(body));
     };
     try {
+      let url: URL;
+      try { url = new URL(req.url ?? '/', 'http://x'); }
+      catch { throw new ApiError(400, 'bad_url', 'Invalid request URL.'); }
       for (const r of routes) {
         const m = r.method === req.method ? r.re.exec(url.pathname) : null;
         if (!m) continue;
@@ -651,11 +650,11 @@ export function createApp(deps: Deps) {
           token = /(?:^|;\s*)sixstack_admin=([\w-]+)/.exec(String(req.headers.cookie ?? ''))?.[1];
         }
         const account = sessionAccount(token);
+        if (account) limit(`acct:${account.id}`, 120, 60_000);
         if (r.auth === 'user' || r.auth === 'admin') {
           if (!account) throw new ApiError(401, 'unauthorized', 'Sign in required.');
           if (r.auth === 'admin' && account.role !== 'staff') throw new ApiError(403, 'forbidden', 'Staff only.');
-          if (!account.setup_done && r.auth !== 'admin' && !SETUP_OK.test(url.pathname)) throw new ApiError(403, 'setup_required', 'Finish creating your account first.');
-          limit(`acct:${account.id}`, 120, 60_000);
+          if (!account.setup_done && r.auth !== 'admin' && !(SETUP_OK.test(url.pathname) && req.method !== 'PATCH')) throw new ApiError(403, 'setup_required', 'Finish creating your account first.');
         }
         const ctx2: Ctx = { req, res, url, params: m.slice(1).map(decodeURIComponent), account, token };
         const out = await r.handler(ctx2);

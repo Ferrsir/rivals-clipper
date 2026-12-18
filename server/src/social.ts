@@ -25,7 +25,7 @@ export interface Social {
 export function registerSocial(c0: AppCtx): Social {
   const { config, q, add, now, limit, readJson, exact, str, viewable, clipView, ownerName, rules, blockFilter } = c0;
 
-  const eligible = `c.visibility='public' AND c.moderation='approved' AND c.upload_state='ready' AND a.status='active'`;
+  const eligible = `c.visibility='public' AND c.moderation='approved' AND c.upload_state='ready' AND a.status='active' AND a.setup_done=1`;
   const heroParam = (h: unknown): string | undefined => {
     if (h === undefined || h === null || h === '') return undefined;
     if (typeof h !== 'string' || !HERO_RE.test(h)) throw new ApiError(400, 'bad_hero', 'Invalid hero.');
@@ -130,7 +130,7 @@ export function registerSocial(c0: AppCtx): Social {
     const bf = blockFilter('cm.account_id', viewerId);
     const [cAt, cId] = cursor ? cursor.split('.') : ['', ''];
     if (cursor && (!/^\d+$/.test(cAt) || !cId)) throw new ApiError(400, 'bad_cursor', 'Invalid cursor.');
-    const rows = q.all(`SELECT cm.* FROM comments cm JOIN accounts a ON a.id=cm.account_id WHERE cm.clip_id=? AND a.status='active' ${bf.sql}
+    const rows = q.all(`SELECT cm.* FROM comments cm JOIN accounts a ON a.id=cm.account_id WHERE cm.clip_id=? AND a.status='active' AND a.setup_done=1 ${bf.sql}
       ${cursor ? 'AND (cm.created_at < ? OR (cm.created_at = ? AND cm.id < ?))' : ''} ORDER BY cm.created_at DESC, cm.id DESC LIMIT ?`,
       clipId, ...bf.params, ...(cursor ? [Number(cAt), Number(cAt), cId] : []), lim + 1);
     const staff = !!viewerId && q.get('SELECT role FROM accounts WHERE id=?', viewerId)?.role === 'staff';
@@ -226,10 +226,10 @@ export function registerSocial(c0: AppCtx): Social {
   // ---------- Clip of the Day ----------
   function computeCommunity(day: string): CotdResult | undefined {
     const start = dayStart(day), end = start + DAY;
-    const clips: CandidateClip[] = q.all(`SELECT c.* FROM clips c JOIN accounts a ON a.id=c.owner_id WHERE c.upload_state='ready' AND a.status='active' AND c.published_at >= ? AND c.published_at < ?`, end - 2 * DAY, end)
+    const clips: CandidateClip[] = q.all(`SELECT c.* FROM clips c JOIN accounts a ON a.id=c.owner_id WHERE c.upload_state='ready' AND a.status='active' AND a.setup_done=1 AND c.published_at >= ? AND c.published_at < ?`, end - 2 * DAY, end)
       .map((r) => ({ id: r.id, ownerId: r.owner_id, publishedAt: r.published_at, visibility: r.visibility, moderation: r.cotd_blocked ? 'limited' : r.moderation }));
     const votes: VoteInput[] = q.all(`SELECT v.*, a.created_at acct_created, (SELECT COUNT(*) FROM clips x WHERE x.owner_id=v.voter_id AND x.upload_state='ready') pub
-      FROM votes v JOIN accounts a ON a.id=v.voter_id WHERE v.voided=0 AND v.weight>0 AND v.at>=? AND v.at<?`, start, end)
+      FROM votes v JOIN accounts a ON a.id=v.voter_id WHERE a.status='active' AND v.voided=0 AND v.weight>0 AND v.at>=? AND v.at<?`, start, end)
       .map((r) => ({ voterId: r.voter_id, clipId: r.clip_id, at: r.at, watchedSeconds: r.watched_seconds, voterAccountCreatedAt: r.acct_created, voterPublishedClips: r.pub }));
     return rankClipOfDay(clips, votes, start, rules);
   }

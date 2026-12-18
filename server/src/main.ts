@@ -9,6 +9,7 @@ import { Storage } from './storage';
 
 const config = loadConfig();
 const providers = providersFromEnv();
+if (!config.allowList.length) console.warn('COMMUNITY_ALLOW is empty. All private beta sign-ins and existing sessions are disabled.');
 if (!providers.length) console.warn('No OAuth provider configured (set DISCORD_CLIENT_ID/SECRET and/or GOOGLE_CLIENT_ID/SECRET). Sign-in is unavailable.');
 const db = openDb(path.join(config.dataDir, 'community.sqlite'));
 const app = createApp({ config, db, storage: new Storage(config.dataDir, config.signingSecret), providers });

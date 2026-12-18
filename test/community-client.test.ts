@@ -61,7 +61,7 @@ async function rig(opts: { env?: Record<string, string>; copyOverride?: (video: 
 /** Sign in and finish the first-time account step, like the app does. */
 async function signInDone(client: CommunityClient) {
   const out = await client.signIn('fake');
-  const account = out.account.setupDone ? out.account : await client.setupAccount({ displayName: out.account.displayName, ageConfirmed: true, acceptTerms: true, acceptPrivacy: true });
+  const account = out.account.setupDone ? out.account : await client.setupAccount({ displayName: 'Meeee', ageConfirmed: true, acceptTerms: true, acceptPrivacy: true });
   return { account, restored: out.restored };
 }
 
@@ -244,7 +244,7 @@ test('IPC: disabled builds expose only {enabled:false}; enabled builds require c
     assert.equal(st.copy.version, CONSENT_COPY.version);
     const signedIn = await call('community:signIn', 'fake');
     assert.equal(signedIn.account.setupDone, false, 'a new account must finish creation first');
-    await call('community:setup', { displayName: signedIn.account.displayName, ageConfirmed: true, acceptTerms: true, acceptPrivacy: true });
+    await call('community:setup', { displayName: 'MyTester', ageConfirmed: true, acceptTerms: true, acceptPrivacy: true });
     // Publish through IPC enforces consent in the main process, whatever the renderer sends.
     await assert.rejects(call('community:publish', { videoFile: clip1.videoFile, title: 'T', visibility: 'public', consent: { textVersion: CONSENT_COPY.version, ownsContent: true } }), /Confirm the publishing statements/);
     assert.equal(r.calls.copy, 0);

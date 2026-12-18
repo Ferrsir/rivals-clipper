@@ -95,9 +95,10 @@ test('display names: unique case-insensitively, validated, profanity filtered', 
     assert.equal((await patch(b.token, 'sh1t_lord')).json.code, 'bad_name');
     assert.equal((await patch(b.token, 'Robert')).json.displayName, 'Robert');
     assert.equal((await h.call('PATCH', '/v1/me', { token: b.token, body: { role: 'staff' } })).json.code, 'unknown_field');
-    // A second user whose provider name collides gets a distinct default.
-    const c = await h.signIn('c', 'Robert');
-    assert.notEqual((await h.call('GET', '/v1/me', { token: c.token })).json.displayName.toLowerCase(), 'robert');
+    // Provider names are never taken as consent to use a real name.
+    const c = await h.signIn('c', 'Robert', undefined, { setup: false });
+    assert.equal((await h.call('GET', '/v1/me', { token: c.token })).json.displayName, null);
+    assert.equal((await h.setup(c.token, { displayName: 'robert' })).status, 409);
   } finally { await h.close(); }
 });
 

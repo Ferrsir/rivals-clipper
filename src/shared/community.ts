@@ -1,11 +1,12 @@
 /**
  * COMMUNITY-01 Phase A contracts (docs/product/community-design-2026-12.md).
- * Types and pure rules only: no network, no storage, imported nowhere. Phase B (cross-user identity,
+ * Types and pure rules only: no network, no storage. Phase B (cross-user identity,
  * match pages, player stats) is deliberately NOT modelled here; it is blocked on NetEase's written answer.
  */
 
-/** Master switch; flipping it does nothing today because nothing imports this module at runtime. */
+/** Stable override. Beta uses the entitlement table. */
 export const COMMUNITY_ENABLED = false;
+export const COMMUNITY_PUBLIC_URL = 'https://aurora-server.tail56439f.ts.net:8443';
 
 import { isFeatureEnabled } from './entitlements';
 
@@ -40,7 +41,7 @@ export function validatePublishRequest(req: PublishClipRequest): string | undefi
   if (!title) return 'Add a title.';
   if (title.length > MAX_TITLE_LENGTH || /[\u0000-\u001f\u007f]/.test(title)) return 'Title is too long or has control characters.';
   if (req.consent.textVersion !== CONSENT_TEXT_VERSION) return 'Please review the current publishing terms.';
-  if (!req.consent.ownsContent || !req.consent.understandsNamesVisible || !(req.consent.acceptedAt > 0)) {
+  if (req.consent.ownsContent !== true || req.consent.understandsNamesVisible !== true || !Number.isFinite(req.consent.acceptedAt) || req.consent.acceptedAt <= 0) {
     return 'Confirm the publishing statements to continue.';
   }
   return undefined;
@@ -142,7 +143,7 @@ export function isAllowedServerUrl(url: unknown): url is string {
   if (typeof url !== 'string') return false;
   let u: URL;
   try { u = new URL(url); } catch { return false; }
-  if (u.username || u.password) return false;
+  if (u.username || u.password || u.search || u.hash || !/^\/*$/.test(u.pathname)) return false;
   if (u.protocol === 'https:') return true;
   return u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
 }

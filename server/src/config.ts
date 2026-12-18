@@ -1,6 +1,6 @@
 /** Server configuration. Everything secret comes from the environment; nothing is committed. */
 import path from 'node:path';
-import { OWNER_LIMITS } from '../../src/shared/community';
+import { COMMUNITY_PUBLIC_URL, isAllowedServerUrl, OWNER_LIMITS } from '../../src/shared/community';
 
 export interface ServerConfig {
   port: number;
@@ -17,7 +17,7 @@ export interface ServerConfig {
   quotaClips: number;
   sessionTtlMs: number;
   signedUrlTtlMs: number;
-  /** Accounts allowed to sign in. Entries are `provider:subject` or an email. Empty = anyone who can reach the server. */
+  /** Accounts allowed to sign in. Entries are `provider:subject` or a verified email. Empty denies everyone, including staff. */
   allowList: string[];
   /** Accounts with the owner/staff role. Same entry format. */
   admins: string[];
@@ -46,10 +46,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
   const signingSecret = env.COMMUNITY_SIGNING_SECRET ?? '';
   if (signingSecret.length < 32) throw new Error('COMMUNITY_SIGNING_SECRET must be set to at least 32 characters (try: openssl rand -hex 32).');
   const port = num(env.COMMUNITY_PORT, 8787);
+  const publicBaseUrl = env.COMMUNITY_PUBLIC_URL || COMMUNITY_PUBLIC_URL;
+  if (!isAllowedServerUrl(publicBaseUrl)) throw new Error('COMMUNITY_PUBLIC_URL must be an HTTPS origin (HTTP only for loopback development).');
   return {
     port,
     host: env.COMMUNITY_HOST || '127.0.0.1',
-    publicBaseUrl: (env.COMMUNITY_PUBLIC_URL || `http://127.0.0.1:${port}`).replace(/\/+$/, ''),
+    publicBaseUrl: new URL(publicBaseUrl).origin,
     dataDir: path.resolve(env.COMMUNITY_DATA_DIR || './community-data'),
     signingSecret,
     maxClipBytes: num(env.COMMUNITY_MAX_CLIP_MB, 100) * 1024 * 1024,
