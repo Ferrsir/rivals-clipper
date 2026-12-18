@@ -151,7 +151,7 @@ export class CommunityClient {
       });
       if (!put.ok) throw new CommunityError(((await put.json().catch(() => ({}))) as any).message ?? `Upload failed (${put.status}).`, 'upload_failed', put.status);
       const done = await this.api<{ clip: SharedClip }>('POST', `/v1/clips/${cloudId}/complete`, undefined, { signal: opts.signal });
-      this.d.store.update((s) => { s.shared[sidecar.id] = { cloudId: done.clip.id, pageUrl: done.clip.pageUrl, visibility: input.visibility, auto: opts.auto }; });
+      this.d.store.update((s) => { s.shared[sidecar.id] = { cloudId: done.clip.id, pageUrl: done.clip.pageUrl, visibility: input.visibility, auto: opts.auto }; s.withdrawn = s.withdrawn.filter((id) => id !== sidecar.id); });
       return { cloudId: done.clip.id, pageUrl: done.clip.pageUrl };
     } catch (e) {
       if (cloudId) await this.api('DELETE', `/v1/clips/${cloudId}`).catch(() => undefined); // cancel/failure leaves no cloud clip
@@ -178,7 +178,8 @@ export class CommunityClient {
     const cloudId = this.cloudIdFor(localId);
     try { await this.api('DELETE', `/v1/clips/${cloudId}`); }
     catch (e) { if (!(e instanceof CommunityError && e.status === 404)) throw e; }
-    this.d.store.update((s) => { delete s.shared[localId]; });
+    // Remember the withdrawal so auto-share does not quietly upload the same clip again.
+    this.d.store.update((s) => { delete s.shared[localId]; if (!s.withdrawn.includes(localId)) s.withdrawn.push(localId); });
   }
 
   report(targetType: 'clip' | 'account', targetId: string, reason: ReportReason, note?: string) { return this.api('POST', '/v1/reports', { targetType, targetId, reason, note }); }

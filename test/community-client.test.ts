@@ -262,6 +262,10 @@ test('auto-share: picks top X by rating then score, off by default, needs consen
     assert.deepEqual(Object.keys(r.store.get().shared).sort(), ['b', 'd']);
     assert.equal(Object.values(r.store.get().shared).every((s) => s.auto && s.visibility === 'unlisted'), true);
     assert.equal((await ctl.onClipsChanged())!.shared, 0, 'nothing is shared twice');
+    await r.client.deleteShared('b');
+    assert.deepEqual(r.store.get().withdrawn, ['b']);
+    assert.equal((await ctl.onClipsChanged())!.shared, 0, 'a clip deleted from the community is never auto-shared again');
+    assert.equal(r.store.get().shared.b, undefined);
     await call('community:setAutoShare', { enabled: false, topX: 3 });
     assert.equal(r.store.get().autoShare.enabled, false);
     assert.equal(r.store.get().autoShare.consent, undefined, 'turning it off clears the stored consent');

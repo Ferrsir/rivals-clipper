@@ -25,7 +25,8 @@ export function discordProvider(clientId: string, clientSecret: string, f: Fetch
         body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, grant_type: 'authorization_code', code, redirect_uri: redirectUri }),
       }), 'Discord token exchange');
       const me = await json(await f('https://discord.com/api/users/@me', { headers: { authorization: `Bearer ${tok.access_token}` } }), 'Discord profile');
-      return { subject: String(me.id), email: typeof me.email === 'string' ? me.email : undefined, name: me.global_name || me.username };
+      // An unverified Discord email is just a string anyone can type: it must never match the allow or admin list.
+      return { subject: String(me.id), email: me.verified === true && typeof me.email === 'string' ? me.email : undefined, name: me.global_name || me.username };
     },
   };
 }
@@ -41,7 +42,7 @@ export function googleProvider(clientId: string, clientSecret: string, f: Fetch 
         body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, grant_type: 'authorization_code', code, redirect_uri: redirectUri }),
       }), 'Google token exchange');
       const me = await json(await f('https://openidconnect.googleapis.com/v1/userinfo', { headers: { authorization: `Bearer ${tok.access_token}` } }), 'Google profile');
-      return { subject: String(me.sub), email: me.email_verified === false ? undefined : me.email, name: me.name };
+      return { subject: String(me.sub), email: me.email_verified === true && typeof me.email === 'string' ? me.email : undefined, name: me.name };
     },
   };
 }
