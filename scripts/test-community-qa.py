@@ -64,7 +64,7 @@ def run():
         assert seeded["clips"] == 30, seeded
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True, args=["--allow-file-access-from-files"])
-            ctx = browser.new_context(viewport={"width": 1280, "height": 900}, reduced_motion="reduce")
+            ctx = browser.new_context(viewport={"width": 1280, "height": 900}, reduced_motion="reduce", bypass_csp=True)  # Playwright evaluates strings; page CSP is covered by assertions on src hosts
             # Only the local community server may be reached; everything else is blocked and recorded.
             def gate(route):
                 if route.request.url.startswith(be.base):
@@ -142,7 +142,7 @@ def run():
             login(cancel=True)
             btn.click()
             expect(page.locator("#tab-community .community-alert")).to_contain_text("cancelled")
-            be.call("qa:allow", [[]])
+            be.call("qa:allow", [[]])  # back to the default invitation list
 
             print('first time: OAuth -> account creation', flush=True)
             # ---------- first time: OAuth -> account creation ----------

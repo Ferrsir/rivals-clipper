@@ -19,6 +19,8 @@ export interface ServerConfig {
   signedUrlTtlMs: number;
   /** Accounts allowed to sign in. Entries are `provider:subject` or a verified email. Empty denies everyone, including staff. */
   allowList: string[];
+  /** Default private beta: only a specific shared link can be opened anonymously. */
+  publicDiscovery: boolean;
   /** Accounts with the owner/staff role. Same entry format. */
   admins: string[];
   /** Total stored clip bytes across all accounts (owner decision: 45 GB). */
@@ -68,6 +70,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     uploadsPerDay: num(env.COMMUNITY_UPLOADS_PER_DAY, 20),
     sessionTtlMs: num(env.COMMUNITY_SESSION_DAYS, 30) * 86_400_000,
     signedUrlTtlMs: 60 * 60_000,
+    publicDiscovery: env.COMMUNITY_PUBLIC_DISCOVERY === '1',
     allowList: list(env.COMMUNITY_ALLOW),
     admins: list(env.COMMUNITY_ADMINS),
     autoLimitReports: num(env.COMMUNITY_AUTO_LIMIT_REPORTS, 3),

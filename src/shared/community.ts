@@ -32,7 +32,7 @@ export interface PublishClipRequest {
   consent: PublishConsent;
 }
 
-export const CONSENT_TEXT_VERSION = 'community-publish-1';
+export const CONSENT_TEXT_VERSION = 'community-publish-2';
 export const MAX_TITLE_LENGTH = 100;
 
 export function validatePublishRequest(req: PublishClipRequest): string | undefined {
@@ -157,8 +157,8 @@ export function communityEnabled(opts: { beta: boolean; serverUrl?: string; env?
 export const CONSENT_COPY = {
   version: CONSENT_TEXT_VERSION,
   owns: "I own this footage and any music, voice or other material in it, and I'm allowed to share it.",
-  names: "I understand this video may show other players' names (for example in the kill feed), that anyone can view a Public clip, and that I can remove it at any time.",
-  notice: "Publishing uploads a copy of this clip (game audio only, no microphone), its title and hero to SixStack's server. Your local file isn't changed. SixStack is not affiliated with or endorsed by NetEase or Marvel.",
+  names: "I understand the video may show other players' names. Anyone with the link can watch it and see my display name, even if it is Unlisted. Public clips also appear in the feed.",
+  notice: "Publishing uploads a copy of this clip (game audio only, no microphone), its title, hero and Finals count to SixStack's server. You can remove it at any time. Your local file isn't changed. SixStack is not affiliated with or endorsed by NetEase or Marvel.",
   autoShare: 'Auto-share uploads a copy of your top-ranked clips under the same statements above. It is off unless you turn it on, and you can delete any shared clip at any time.',
 } as const;
 

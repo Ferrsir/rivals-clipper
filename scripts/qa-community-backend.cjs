@@ -54,13 +54,15 @@ const { ffmpegThumbnailer } = require(path.join(distServer, 'thumb.js'));
 const clipsDir = path.join(root, 'clips');
 const library = new Library(() => clipsDir);
 const dataDir = path.join(root, 'server');
+// Invitation-only server: everyone the QA flow signs in must be on the list (strangers are not).
+const ALLOWED = ['fake:me', 'fake:boss', ...['aria', 'bolt', 'cyra', 'dax', 'edda', 'fenn'].map((n) => `fake:${n}`)];
 const config = loadConfig({
-  COMMUNITY_SIGNING_SECRET: 'q'.repeat(40), COMMUNITY_DATA_DIR: dataDir, COMMUNITY_ADMINS: 'fake:boss', COMMUNITY_ALLOW: process.env.QA_ALLOW || '',
+  COMMUNITY_SIGNING_SECRET: 'q'.repeat(40), COMMUNITY_DATA_DIR: dataDir, COMMUNITY_ADMINS: 'fake:boss', COMMUNITY_ALLOW: process.env.QA_ALLOW || ALLOWED.join(','),
   COMMUNITY_UPLOADS_PER_DAY: '200', COMMUNITY_FFMPEG: process.env.FFMPEG_PATH || 'ffmpeg',
 });
 const fakeProvider = {
   id: 'fake',
-  authorizeUrl: ({ state }) => `http://fake.invalid/authorize?state=${state}`,
+  authorizeUrl: ({ state }) => `https://fake.invalid/authorize?state=${state}`,
   async exchange({ code }) { const [tag, subject, name, email] = code.split(':'); if (tag !== 'fake' || !subject) throw new Error('bad code'); return { subject, name, email }; },
 };
 const db = openDb(path.join(dataDir, 'community.sqlite'));
@@ -90,11 +92,11 @@ async function signIn(subject, name) {
   const cb = await fetch(`${base}/v1/auth/callback?code=${encodeURIComponent(`fake:${subject}:${name}`)}&state=${start.json.state}`, { redirect: 'manual' });
   const ticket = new URL(cb.headers.get('location')).searchParams.get('ticket');
   const tok = (await api('POST', '/v1/auth/token', undefined, { ticket, verifier })).json;
-  if (!tok.account.setupDone) await api('POST', '/v1/me/setup', tok.token, { displayName: tok.account.displayName, ageConfirmed: true, acceptTerms: true, acceptPrivacy: true, termsVersion: 'community-terms-1' });
+  if (!tok.account.setupDone) await api('POST', '/v1/me/setup', tok.token, { displayName: name, ageConfirmed: true, acceptTerms: true, acceptPrivacy: true, termsVersion: 'community-terms-1' });
   return { token: tok.token, id: tok.account.id };
 }
 const age = (id, days) => db.prepare('UPDATE accounts SET created_at=? WHERE id=?').run(clock.t - days * 86_400_000, id);
-const consent = () => ({ textVersion: 'community-publish-1', acceptedAt: clock.t, ownsContent: true, understandsNamesVisible: true });
+const consent = () => ({ textVersion: 'community-publish-2', acceptedAt: clock.t, ownsContent: true, understandsNamesVisible: true });
 async function publish(u, video, title, hero, finals) {
   const r = await api('POST', '/v1/clips', u.token, { clipId: 'seed-' + title, title, hero, finals, visibility: 'public', consent: consent(), sizeBytes: video.length });
   await fetch(r.json.upload.url, { method: 'PUT', headers: { 'content-type': 'video/mp4' }, body: video });
@@ -135,7 +137,7 @@ async function seed() {
 const shell = {
   'clips:query': (q) => library.query(q ?? {}),
   'qa:login': (mode) => { nextLogin = mode; return true; },
-  'qa:allow': (list) => { config.allowList = list; return true; },
+  'qa:allow': (list) => { config.allowList = list.length ? list : ALLOWED; return true; },
   'qa:seed': () => seed(),
   'qa:serverUrl': (url) => { store.update((s) => { s.serverUrl = url || base; }); return store.get().serverUrl; },
   'qa:base': () => base,

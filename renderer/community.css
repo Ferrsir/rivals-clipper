@@ -67,3 +67,10 @@
   .community-view ol.community-ranks li > .community-note { grid-column: 2; }
   .community-view .community-provider { width: 100%; }
 }
+.community-view { overflow-wrap: anywhere; }
+.community-view .community-status:empty { display: none; }
+.community-view .community-welcome, .community-view .community-setup { max-width: 780px; margin: 24px auto; }
+.community-view .community-two .community-card { margin: 0; }
+.community-view .community-feature-list li + li { margin-top: 8px; }
+.community-view .community-clipbody { max-width: 100%; }
+.community-view .community-card > label:not(.check) { display: block; margin: 8px 0; }

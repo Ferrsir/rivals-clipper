@@ -70,7 +70,7 @@ export function registerSocial(c0: AppCtx): Social {
   });
 
   const heroes = () => q.all(`SELECT c.hero hero, COUNT(*) clips FROM clips c JOIN accounts a ON a.id=c.owner_id WHERE ${eligible} AND c.hero IS NOT NULL GROUP BY c.hero COLLATE NOCASE ORDER BY clips DESC, hero LIMIT 100`) as Array<{ hero: string; clips: number }>;
-  add('GET', '/v1/heroes', 'none', () => ({ heroes: heroes() }));
+  add('GET', '/v1/heroes', 'optional', () => ({ heroes: heroes() }));
 
   // ---------- views (deduped per account per day; anonymous page views per daily-salted hash) ----------
   function addView(clipId: string, viewerKey: string, watched: number): boolean {

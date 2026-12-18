@@ -150,7 +150,7 @@ export class CommunityClient {
     if (o.sort) p.set('sort', o.sort); if (o.hero) p.set('hero', o.hero); if (o.cursor) p.set('cursor', o.cursor);
     return this.api('GET', `/v1/feed?${p}`);
   }
-  heroes() { return this.api('GET', '/v1/heroes', undefined, { auth: false }); }
+  heroes() { return this.api('GET', '/v1/heroes'); }
   clip(id: string) { return this.api('GET', `/v1/clips/${encodeURIComponent(id)}`); }
   view(id: string, watchedSeconds: number) { return this.api('POST', `/v1/clips/${encodeURIComponent(id)}/view`, { watchedSeconds }); }
   react(id: string, kind: string | null) {

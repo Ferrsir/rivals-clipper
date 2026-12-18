@@ -51,7 +51,7 @@ export function renderCotdPage(days: Row[]): string {
   return shell('Clip of the Day', `${NAV}<main><h1>Clip of the Day</h1><p>One community-voted clip each UTC day (accounts must be a few days old, one vote per clip, no self-votes) and a staff pick. Past winners:</p>${rows.length ? `<ul class="grid">${rows.join('')}</ul>` : '<p>No winners yet.</p>'}${FOOT}</main>`);
 }
 
-export function renderClipPage(c: { clip: Row; comments: Row[]; baseUrl: string }): string {
+export function renderClipPage(c: { clip: Row; comments: Row[]; baseUrl: string; restricted: boolean }): string {
   const k = c.clip;
   const s = k.stats ?? { views: 0, votes: 0, comments: 0, reactions: {} };
   const rx = Object.entries(s.reactions as Record<string, number>).filter(([, n]) => n > 0).map(([kind, n]) => `<span class="pill">${esc(kind)} ${esc(n)}</span>`).join('');
@@ -60,10 +60,10 @@ export function renderClipPage(c: { clip: Row; comments: Row[]; baseUrl: string 
   const cm = c.comments.length
     ? `<ul class="comments">${c.comments.map((m) => `<li><span class="who">${esc(m.author.displayName)}</span> <small>${esc(ago(m.createdAt))}${m.editedAt ? ' · edited' : ''}</small><p>${esc(m.body)}</p></li>`).join('')}</ul>`
     : '<p>No comments yet.</p>';
-  return shell(k.title, `${NAV}<main><video controls playsinline preload="metadata" poster="${esc(k.thumbUrl)}" src="${esc(k.mediaUrl)}"></video><h1>${esc(k.title)}</h1>
+  return shell(k.title, `${c.restricted ? '<header class="top"><b>SixStack</b> · Shared clip</header>' : NAV}<main><video controls playsinline preload="metadata" poster="${esc(k.thumbUrl)}" src="${esc(k.mediaUrl)}"></video><h1>${esc(k.title)}</h1>
 <div class="meta"><span>by <b>${esc(k.owner.displayName)}</b></span>${k.hero ? `<span class="pill">${esc(k.hero)}</span>` : ''}${k.finals != null ? `<span class="pill">${esc(k.finals)} finals</span>` : ''}${k.durationMs ? `<span>${esc(dur(k.durationMs))}</span>` : ''}${k.publishedAt ? `<span>${esc(ago(k.publishedAt))}</span>` : ''}</div>
 <div class="meta" style="margin-top:8px"><span>${esc(s.views)} views</span><span>${esc(s.votes)} votes</span><span>${esc(s.comments)} comments</span>${rx}</div>
-<h2>Comments</h2>${cm}<p>To react, vote or comment, open this clip in the SixStack app (private beta).</p>${FOOT}</main>`, head);
+${c.restricted ? '<p>Anyone with this link can watch. Comments are only available to invited members in SixStack.</p>' : '<h2>Comments</h2>' + cm}${FOOT}</main>`, head);
 }
 
 export function renderPolicyPage(kind: 'terms' | 'privacy', config: ServerConfig): string {
@@ -76,9 +76,9 @@ export function renderPolicyPage(kind: 'terms' | 'privacy', config: ServerConfig
 <h2>Leaving</h2><p>Delete your account in the app. Your profile, clips, comments and votes disappear at once and are permanently erased after ${config.deletionGraceDays} days; signing in again within that time cancels the deletion.</p>
 <h2>Not affiliated</h2><p>SixStack is not affiliated with or endorsed by NetEase or Marvel. Beta software: expect changes and downtime.</p>`
     : `<h1>SixStack privacy summary (beta draft)</h1>${draft}
-<h2>What we keep</h2><p>Your sign-in provider id and email (private, never shown), your display name, optional bio, an optional Marvel Rivals username you type (private, not shown to anyone), the clips you choose to publish with title, hero and finals count, and your reactions, comments and votes.</p>
-<h2>What we do not keep</h2><p>No passwords, no game account ids, no other players' names or uids, no microphone audio (shared copies carry game audio only), no contents of your local library, no device or IP profile. Page views are counted with a daily-rotating anonymous hash.</p>
-<h2>Where it lives</h2><p>On the owner's own server. Public clips are visible to anyone with the link; Unlisted clips only to people who have the link.</p>
+<h2>What we keep</h2><p>Your sign-in provider id and email (private, never shown), your display name, optional bio, an optional Marvel Rivals username you type (private, not shown to anyone), the clips you choose to publish with title, hero and finals count, and your reactions, comments, views, consent choices and votes.</p>
+<h2>What we do not keep</h2><p>No passwords, no game account ids, no roster or other players’ IDs (names may appear inside videos), no microphone audio (shared copies carry game audio only), no contents of your local library, no device or IP profile. Page views are counted with a daily-rotating anonymous hash.</p>
+<h2>Where it lives</h2><p>On the owner's own server. Anyone with a link can see the clip, title and your display name without an account. Unlisted clips stay out of the feed. ${config.publicDiscovery ? 'Public clips and comments are discoverable on the web.' : 'Only invited members can browse the feed and see comments in the app.'}</p>
 <h2>Deleting</h2><p>Deleting a clip removes its video, thumbnail, comments, votes and reactions. Deleting your account removes everything after a ${config.deletionGraceDays}-day undo window. A short moderation record (account id only) is kept to prevent abuse.</p>`;
   return shell(kind === 'terms' ? 'Terms' : 'Privacy', `${NAV}<main>${body}</main>`);
 }

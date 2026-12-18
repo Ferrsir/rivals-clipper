@@ -1,7 +1,7 @@
 /** Community client settings: a small JSON file kept apart from the main settings (nothing here is a library setting). */
 import fs from 'node:fs';
 import path from 'node:path';
-import { COMMUNITY_PUBLIC_URL, DEFAULT_AUTO_SHARE, MAX_AUTO_SHARE, isAllowedServerUrl, type AutoShareSettings, type ClipVisibility } from '../../shared/community';
+import { COMMUNITY_PUBLIC_URL, CONSENT_TEXT_VERSION, DEFAULT_AUTO_SHARE, MAX_AUTO_SHARE, isAllowedServerUrl, type AutoShareSettings, type ClipVisibility } from '../../shared/community';
 
 export interface SharedRecord { cloudId: string; pageUrl: string; visibility: ClipVisibility; auto?: boolean }
 export interface CommunitySettings {
@@ -25,7 +25,7 @@ export function sanitizeCommunity(raw: unknown): CommunitySettings {
   return {
     serverUrl: isAllowedServerUrl(r.serverUrl) ? r.serverUrl.replace(/\/+$/, '') : undefined,
     autoShare: {
-      enabled: a.enabled === true && !!consent,
+      enabled: a.enabled === true && consent?.textVersion === CONSENT_TEXT_VERSION && consent.ownsContent === true && consent.understandsNamesVisible === true && consent.acceptedAt > 0,
       topX,
       visibility: a.visibility === 'public' ? 'public' : 'unlisted',
       consent,

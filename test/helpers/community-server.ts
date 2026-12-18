@@ -46,7 +46,7 @@ export interface Harness {
 
 export async function harness(env: Record<string, string> = {}, extra: { thumbnailer?: Thumbnailer | null } = {}): Promise<Harness> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'community-test-'));
-  const config = loadConfig({ COMMUNITY_SIGNING_SECRET: 'x'.repeat(40), COMMUNITY_DATA_DIR: dir, COMMUNITY_ALLOW: 'fake:x,fake:me', ...env });
+  const config = loadConfig({ COMMUNITY_SIGNING_SECRET: 'x'.repeat(40), COMMUNITY_DATA_DIR: dir, COMMUNITY_ALLOW: 'fake:x,fake:me', COMMUNITY_PUBLIC_DISCOVERY: '1', ...env });
   const clock = { t: 1_800_000_000_000 };
   const db = openDb(path.join(dir, 'c.sqlite'));
   const storage = new Storage(dir, config.signingSecret);
@@ -94,7 +94,7 @@ export async function harness(env: Record<string, string> = {}, extra: { thumbna
       return { token: tok.json.token, id: tok.json.account.id };
     },
     age: (id, days) => { db.prepare('UPDATE accounts SET created_at=? WHERE id=?').run(clock.t - days * 86_400_000, id); },
-    consent: () => ({ textVersion: 'community-publish-1', acceptedAt: clock.t, ownsContent: true, understandsNamesVisible: true }),
+    consent: () => ({ textVersion: 'community-publish-2', acceptedAt: clock.t, ownsContent: true, understandsNamesVisible: true }),
     async publish(token, over = {}, video = mp4(10)) {
       const res = await call('POST', '/v1/clips', { token, body: { clipId: 'local-1', title: 'Triple kill', hero: 'Storm', visibility: 'public', consent: h.consent(), sizeBytes: video.length, ...over } });
       if (res.status !== 201) return { id: '', res };

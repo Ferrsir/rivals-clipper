@@ -6,8 +6,7 @@
   const bridge = window.communityBridge;
   if (!bridge) return;
   let state;
-  try { state = await bridge.invoke('community:state'); } catch { return; }
-  if (!state || !state.enabled) return;
+  try { if (!await bridge.invoke('community:enabled')) return; } catch { return; }
   const nav = document.querySelector('nav.sidebar');
   const settingsTab = document.querySelector('.tab[data-tab="settings"]');
   const settingsView = document.getElementById('tab-settings');
@@ -40,7 +39,7 @@
   settingsTab.before(tabBtn);
   const view = el('section', { id: 'tab-community', class: 'view hidden community-view', 'aria-label': 'Community' });
   settingsView.after(view);
-  if (typeof PAGES !== 'undefined') PAGES.community = ['Community', 'Share clips with friends, browse the feed and vote for Clip of the Day.'];
+  if (typeof PAGES !== 'undefined') PAGES.community = ['Community', 'Private beta'];
   tabBtn.addEventListener('click', () => { if (typeof showTab === 'function') showTab('community'); void refresh(); });
 
   // ---------- shared pieces ----------
@@ -68,7 +67,7 @@
     const list = e.features.filter((f) => f.tier === 'pro-candidate');
     return el('details', { class: 'community-beta' },
       el('summary', { text: 'Private beta · all Pro features unlocked' }),
-      el('p', { class: 'community-note', text: 'You are on a beta build, so every feature the product brief lists as a possible paid "Pro" feature is on for you, free. Nothing here is billed, and nothing is promised for the shipped app.' }),
+      el('p', { class: 'community-note', text: 'All available Pro tools are free during this beta. AI editing requires your own provider account.' }),
       el('ul', { class: 'community-feature-list' }, list.map((f) => el('li', {}, el('strong', { text: f.label }), el('span', { class: 'community-note', text: ` ${f.exists ? 'Unlocked' : 'Not built yet'} · ${f.description}` })))));
   }
 
@@ -80,7 +79,7 @@
     const info = state.info || {};
     const box = el('div', { class: 'community-welcome' },
       el('h2', { text: 'Share your best plays with friends' }),
-      el('p', { class: 'community-lead', text: 'A SixStack account lets you publish clips, watch friends\' clips, react, comment and vote for Clip of the Day. SixStack works fully without one: nothing is uploaded unless you press Publish.' }),
+      el('p', { class: 'community-lead', text: 'A SixStack account lets you publish clips, watch friends\' clips, react, comment and vote for Clip of the Day. You can record and edit without an account. Clips stay on your PC unless you publish them or turn on auto-share.' }),
       betaBadge(),
       el('div', { class: 'community-two' },
         el('div', { class: 'community-card' }, el('h3', { text: 'Shared when you choose' }),
@@ -88,22 +87,24 @@
             .map((t) => el('li', { text: t })))),
         el('div', { class: 'community-card' }, el('h3', { text: 'Stays on your PC' }),
           el('ul', {}, ['Your clip library and original files', 'Scores, AI tags and match data', 'Your microphone', 'Anything you do not publish'].map((t) => el('li', { text: t }))))));
+    const disclosure = box.querySelector('.community-two');
     if (flash) box.append(el('p', { class: 'community-ok', role: 'status', text: flash }));
     if (state.online === false) {
       box.append(el('div', { class: 'community-alert', role: 'alert' },
         el('p', { text: 'The community server is not reachable right now. Your clips are unaffected; try again in a moment.' }),
         el('button', { type: 'button', text: 'Retry', onclick: () => refresh() })));
     } else if (!providers.length) {
-      box.append(el('p', { class: 'community-note', text: 'No sign-in provider is configured on the server yet.' }));
+      box.append(el('p', { class: 'community-note', text: 'Sign-in is unavailable. The beta owner needs to configure Discord or Google.' }), el('button', { type: 'button', text: 'Retry', onclick: () => refresh() }));
     } else {
       box.append(el('div', { class: 'community-signin' },
         providers.map((p) => el('button', { type: 'button', class: 'community-primary community-provider', 'data-provider': p, text: `Continue with ${providerLabel(p)}`, onclick: (ev) => signIn(p, ev.currentTarget) }))));
     }
     box.append(
-      el('p', { class: 'community-note' }, 'We never see or store your password. You sign in on ', providers.map(providerLabel).join(' or ') || 'the provider', '\'s own page, and SixStack only gets your name and email. Your email stays private.'),
-      el('p', { class: 'community-note' }, 'By continuing you can read the ',
-        el('a', { href: info.termsUrl || '#', target: '_blank', rel: 'noopener noreferrer', text: 'Terms' }), ' and ',
-        el('a', { href: info.privacyUrl || '#', target: '_blank', rel: 'noopener noreferrer', text: 'Privacy summary' }), '. You must be ', String((state.limits || {}).minAge || 13), ' or older. SixStack is not affiliated with NetEase or Marvel.'));
+      el('p', { class: 'community-note' }, 'We never see or store your password. Your provider sends an account ID and may send a verified email. Both stay private.'),
+      el('p', { class: 'community-note' }, 'Invited friends only. Read the ',
+        el('a', { href: info.termsUrl || state.serverUrl + '/terms', target: '_blank', rel: 'noopener noreferrer', text: 'Terms' }), ' and ',
+        el('a', { href: info.privacyUrl || state.serverUrl + '/privacy', target: '_blank', rel: 'noopener noreferrer', text: 'Privacy summary' }), '. You must be ', String((state.limits || {}).minAge || 13), ' or older. SixStack is not affiliated with NetEase or Marvel.'));
+    box.append(disclosure);
     return box;
   }
 
@@ -155,16 +156,16 @@
       say('');
       if (r) { flash = ''; await refresh(); } else update();
     });
-    queueMicrotask(check);
+    if (name.value) queueMicrotask(check);
     return el('div', { class: 'community-setup' },
       el('h2', { text: 'Create your SixStack account' }),
       el('p', { class: 'community-lead', text: `You are signed in${a.provider ? ' with ' + providerLabel(a.provider) : ''}. One last step: choose how you appear to other people.` }),
       el('div', { class: 'community-field' }, el('label', { for: 'cNewName', text: 'Display name' }), name, nameHelp),
       el('div', { class: 'community-field' }, el('label', { for: 'cGameName', text: 'Marvel Rivals username (optional)' }), game,
-        el('p', { class: 'community-note', text: 'Only for you. It is never shown to other people and is not used for anything yet.' })),
+        el('p', { class: 'community-note', text: 'If entered, this is saved privately on the community server. Leave blank to skip.' })),
       el('label', { class: 'check community-check' }, age, el('span', { text: `I am ${lim.minAge || 13} or older.` })),
-      el('label', { class: 'check community-check' }, terms, el('span', {}, 'I accept the ', el('a', { href: info.termsUrl || '#', target: '_blank', rel: 'noopener noreferrer', text: 'Terms' }), '.')),
-      el('label', { class: 'check community-check' }, priv, el('span', {}, 'I have read the ', el('a', { href: info.privacyUrl || '#', target: '_blank', rel: 'noopener noreferrer', text: 'Privacy summary' }), ': SixStack keeps my sign-in email private and stores only the display name and clips I choose to share.')),
+      el('label', { class: 'check community-check' }, terms, el('span', {}, 'I accept the ', el('a', { href: info.termsUrl || state.serverUrl + '/terms', target: '_blank', rel: 'noopener noreferrer', text: 'Terms' }), '.')),
+      el('label', { class: 'check community-check' }, priv, el('span', {}, 'I have read the ', el('a', { href: info.privacyUrl || state.serverUrl + '/privacy', target: '_blank', rel: 'noopener noreferrer', text: 'Privacy summary' }), '. I agree to show my display name on clips and comments and save my optional username privately.')),
       el('div', { class: 'community-row' }, go,
         el('button', { type: 'button', class: 'link', text: 'Sign out instead', onclick: async () => { await call('community:signOut'); await refresh(); } })));
   }
@@ -193,10 +194,15 @@
     const mine = state.account && c.owner.id === state.account.id;
     const stats = c.stats || {};
     const video = el('video', { controls: true, playsInline: true, preload: 'metadata', poster: c.thumbUrl || '', src: c.mediaUrl || '', 'aria-label': c.title });
-    let watched = 0, reported = 0;
-    const report = (secs) => { if (secs >= reported + 5 || (secs >= 5 && !reported)) { reported = secs; void bridge.invoke('community:view', c.id, secs).catch(() => undefined); } };
-    video.addEventListener('timeupdate', () => { watched = Math.max(watched, video.currentTime); report(Math.floor(watched)); });
-    video.addEventListener('ended', () => report(Math.floor(video.duration || watched)));
+    let reported = -1;
+    // Count played ranges, so seeking directly to the end doesn't satisfy the watch requirement.
+    video.addEventListener('timeupdate', () => {
+      let seconds = 0;
+      for (let i = 0; i < video.played.length; i++) seconds += video.played.end(i) - video.played.start(i);
+      if (seconds <= 0 || reported >= 5 || (reported >= 0 && seconds < 5)) return;
+      reported = Math.floor(seconds);
+      void bridge.invoke('community:view', c.id, reported).catch(() => { reported = -1; });
+    });
     const countsEl = el('p', { class: 'community-note', 'aria-live': 'polite' });
     const setCounts = (s) => { countsEl.textContent = `${s.views} views · ${s.votes} votes · ${s.comments} comments`; };
     setCounts(stats);
@@ -381,16 +387,17 @@
   async function shareView() {
     const wrap = el('div', {});
     const maxSec = (state.limits || {}).maxSharedClipSeconds || 60;
+    const mine = await mineSection();
     const clips = (await window.clipper.queryClips({ sort: 'new', limit: 100 })).items.filter((c) => !state.shared[c.id]);
     const sec = el('div', { class: 'community-card' }, el('h3', { text: 'Share a clip' }));
     if (!clips.length) sec.append(el('p', { class: 'community-note', text: 'No unshared clips in your library.' }));
     else {
       const pick = el('select', { 'aria-label': 'Clip to share' });
-      for (const c of clips) pick.append(el('option', { value: c.videoFile, text: `${c.hero || 'Clip'} · ${new Date(c.createdAt).toLocaleString()}${c.userDetails && c.userDetails.title ? ' · ' + c.userDetails.title : ''}${c.durationMs > maxSec * 1000 + 500 ? ' (too long)' : ''}` }));
+      for (const c of clips) pick.append(el('option', { value: c.videoFile, text: `${c.hero || 'Clip'} · ${new Date(c.createdAt).toLocaleString()}${c.userDetails && c.userDetails.title ? ' · ' + c.userDetails.title : ''}${c.durationMs > maxSec * 1000 ? ' (too long)' : ''}` }));
       const title = el('input', { type: 'text', maxLength: 100, 'aria-label': 'Title' });
       const hero = el('input', { type: 'text', maxLength: 40, 'aria-label': 'Hero' });
       const lenNote = el('p', { class: 'community-note' });
-      const fill = () => { const c = clips.find((x) => x.videoFile === pick.value); title.value = (c.userDetails && c.userDetails.title) || `${c.hero || 'Clip'} highlight`; hero.value = c.hero || ''; lenNote.textContent = c.durationMs > maxSec * 1000 + 500 ? `This clip is ${Math.round(c.durationMs / 1000)} s. Shared clips are limited to ${maxSec} s: trim it in Studio first.` : ''; };
+      const fill = () => { const c = clips.find((x) => x.videoFile === pick.value); title.value = (c.userDetails && c.userDetails.title) || `${c.hero || 'Clip'} highlight`; hero.value = c.hero || ''; lenNote.textContent = c.durationMs > maxSec * 1000 ? `This clip is ${Math.round(c.durationMs / 1000)} s. Shared clips are limited to ${maxSec} s: trim it in Studio first.` : ''; };
       pick.onchange = fill; fill();
       const vis = el('select', { 'aria-label': 'Visibility' }, el('option', { value: 'unlisted', text: 'Unlisted (link only)' }), el('option', { value: 'public', text: 'Public (listed in the feed)' }));
       const consent = consentBlock(state.copy);
@@ -402,13 +409,14 @@
       } });
       sec.append(el('label', {}, 'Clip ', pick), el('label', {}, 'Title ', title), el('label', {}, 'Hero ', hero), lenNote, el('label', {}, 'Visibility ', vis), consent.box, go);
     }
-    wrap.append(sec, await mineSection(), autoSection());
+    wrap.append(sec, mine, autoSection());
     return wrap;
   }
 
   async function mineSection() {
     const sec = el('div', { class: 'community-card' }, el('h3', { text: 'My shared clips' }));
     const mine = await call('community:mine');
+    if (mine) state.shared = Object.fromEntries(mine.clips.filter((c) => c.localClipId && c.uploadState === 'ready').map((c) => [c.localClipId, { cloudId: c.id }]));
     if (!mine || !mine.clips.length) { sec.append(el('p', { class: 'community-note', text: 'Nothing shared yet.' })); return sec; }
     const byCloud = Object.fromEntries(Object.entries(state.shared).map(([local, r]) => [r.cloudId, local]));
     const list = el('ul', { class: 'community-list' });
@@ -453,9 +461,8 @@
     const help = el('p', { class: 'community-note', role: 'status', 'aria-live': 'polite' });
     const save = el('button', { type: 'button', text: 'Save profile', onclick: async () => {
       const r = await call('community:updateProfile', { displayName: name.value.trim(), gameUsername: game.value.trim() });
-      if (r) { state.account = r; help.textContent = 'Saved.'; head.textContent = r.displayName; }
+      if (r) { state.account = r; help.textContent = 'Saved.'; view.querySelector('.community-header strong').textContent = r.displayName; view.querySelector('.community-avatar').textContent = r.displayName[0].toUpperCase(); }
     } });
-    const head = el('strong', { text: a.displayName });
     const lim = state.limits || {};
     const del = el('div', { class: 'community-card community-danger' }, el('h3', { text: 'Delete account' }),
       el('p', { class: 'community-note', text: `Your profile, clips, comments and votes disappear right away and are erased for good after ${lim.accountDeletionGraceDays || 30} days. Sign in again within that time to cancel the deletion. Your local clips are never touched.` }));
@@ -477,15 +484,17 @@
 
   // ---------- layout ----------
   const SUBS = [['feed', 'Feed'], ['board', 'Leaderboards'], ['cotd', 'Clip of the Day'], ['share', 'My clips'], ['account', 'Account']];
-  let panelHost;
+  let panelHost, panelGeneration = 0;
   async function renderSub() {
     if (!panelHost) return;
+    const generation = ++panelGeneration;
     panelHost.replaceChildren(el('p', { class: 'community-note', text: 'Loading…' }));
     let node;
     try {
       if (openClip) node = await clipDetail(openClip, () => { openClip = null; void renderSub(); });
       else node = await ({ feed: feedView, board: boardView, cotd: cotdView, share: shareView, account: accountView }[sub])();
     } catch (e) { fail(clean(e)); node = el('p', { class: 'community-note', text: 'Could not load this view.' }); }
+    if (!panelHost || generation !== panelGeneration) return;
     panelHost.replaceChildren(...(flash ? [el('p', { class: 'community-ok', role: 'status', text: flash })] : []), node);
     flash = '';
     for (const b of view.querySelectorAll('.community-subtab')) b.setAttribute('aria-selected', String(b.dataset.sub === sub && !openClip));
@@ -507,7 +516,7 @@
     view.replaceChildren(alertBox, status);
     panelHost = undefined;
     if (!state.enabled) return;
-    if (!state.signedIn) { openClip = null; view.append(welcome()); }
+    if (!state.signedIn) { sub = 'feed'; openClip = null; view.append(welcome()); }
     else if (state.account && state.account.setupDone === false) view.append(setupForm());
     else if (!state.account) { view.append(el('div', { class: 'community-alert', role: 'alert' }, el('p', { text: 'Could not load your account. The server may be unreachable.' }), el('button', { type: 'button', text: 'Retry', onclick: () => refresh() }))); }
     else view.append(signedIn());
@@ -521,5 +530,4 @@
     el('p', { class: 'community-note', text: 'Sharing, the feed, voting and your community account now live in the Community tab.' }),
     el('button', { type: 'button', text: 'Open Community', onclick: () => { if (typeof showTab === 'function') showTab('community'); void refresh(); } })));
 
-  await refresh();
 })();

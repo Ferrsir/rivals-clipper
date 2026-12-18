@@ -130,7 +130,7 @@ test('publish: private until complete; public page + feed; consent record stored
     assert.equal(ranged.status, 206);
     assert.equal((await h.call('GET', '/v1/feed')).json.clips[0].id, id);
     const consent = h.db.prepare('SELECT * FROM consents WHERE clip_id=?').get(id) as any;
-    assert.equal(consent.text_version, 'community-publish-1');
+    assert.equal(consent.text_version, 'community-publish-2');
     assert.equal(consent.account_id, owner);
   } finally { await h.close(); }
 });

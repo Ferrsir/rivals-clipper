@@ -208,6 +208,7 @@ export function createApp(deps: Deps) {
   add('GET', '/v1/providers', 'none', () => ({
     providers: providers.map((p) => p.id),
     info: {
+      publicDiscovery: config.publicDiscovery,
       termsUrl: `${config.publicBaseUrl}/terms`, privacyUrl: `${config.publicBaseUrl}/privacy`, termsVersion: TERMS_VERSION, minAge: MIN_AGE,
       limits: { maxClipSeconds: config.maxClipSeconds, perUserBytes: config.quotaBytes, totalBytes: config.totalQuotaBytes, deletionGraceDays: config.deletionGraceDays },
     },
@@ -552,7 +553,7 @@ export function createApp(deps: Deps) {
     const real = clip.thumb_key && storage.hasThumb(clip.thumb_key);
     const body = real ? storage.readThumb(clip.thumb_key) : Buffer.from(placeholderSvg(clip.title, clip.hero ?? undefined));
     c.res.writeHead(200, {
-      'content-type': real ? 'image/jpeg' : 'image/svg+xml', 'content-length': body.length, 'cache-control': 'private, max-age=60', 'x-content-type-options': 'nosniff',
+      'content-type': real ? 'image/jpeg' : 'image/svg+xml', 'content-length': body.length, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff',
       'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
     }).end(body);
     return undefined;
@@ -631,6 +632,8 @@ export function createApp(deps: Deps) {
   }
 
   const handler: http.RequestListener = async (req, res) => {
+    res.setHeader('x-robots-tag', 'noindex, nofollow, noarchive, nosnippet');
+    res.setHeader('referrer-policy', 'no-referrer');
     const send = (status: number, body: unknown) => {
       if (res.headersSent) return;
       res.writeHead(status, { 'content-type': 'application/json', ...SECURITY_HEADERS }).end(JSON.stringify(body));
@@ -651,7 +654,7 @@ export function createApp(deps: Deps) {
         }
         const account = sessionAccount(token);
         if (account) limit(`acct:${account.id}`, 120, 60_000);
-        if (r.auth === 'user' || r.auth === 'admin') {
+        if (r.auth === 'user' || r.auth === 'admin' || (r.auth === 'optional' && !config.publicDiscovery)) {
           if (!account) throw new ApiError(401, 'unauthorized', 'Sign in required.');
           if (r.auth === 'admin' && account.role !== 'staff') throw new ApiError(403, 'forbidden', 'Staff only.');
           if (!account.setup_done && r.auth !== 'admin' && !(SETUP_OK.test(url.pathname) && req.method !== 'PATCH')) throw new ApiError(403, 'setup_required', 'Finish creating your account first.');
