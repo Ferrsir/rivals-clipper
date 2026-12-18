@@ -1,0 +1,39 @@
+name: Private beta artifact
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  beta:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build:native
+      - run: node scripts/verify-audio-policy.cjs
+      - name: Build unsigned isolated beta
+        shell: pwsh
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          npm run dist -- --config.extraMetadata.version=0.5.2-beta.${{ github.run_number }} --config.appId=com.ferris.rivalsclipper.beta --config.productName="Rivals Clipper Beta" --config.nsis.shortcutName="Rivals Clipper Beta" --config.win.artifactName='RivalsClipperBeta-Setup-${version}.${ext}' --config.win.signAndEditExecutable=false
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-FileHash release/*.exe -Algorithm SHA256 | Format-List | Out-File release/SHA256SUMS.txt
+      - run: node scripts/verify-package.cjs
+        env:
+          BETA_PACKAGE: '1'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SixStack-private-beta-${{ github.run_number }}
+          path: |
+            release/RivalsClipperBeta-Setup-*.exe
+            release/SHA256SUMS.txt
+            docs/beta/*.md
+          retention-days: 14
+          if-no-files-found: error
