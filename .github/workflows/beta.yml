@@ -47,9 +47,9 @@ jobs:
             release/RivalsClipperBeta-Setup-*.exe
             release/SHA256SUMS.txt
             docs/beta/*.md
-            docs/release/third-party/ffmpeg-9.0.2-*.txt
-            docs/release/third-party/ffmpeg-9.0.2-build-info.json
-            docs/release/third-party/ffmpeg-source-manifest.json
-            docs/release/third-party/ffmpeg-source-status.md
+            docs/release/third-party/ffmpeg-minimal-*.txt
+            docs/release/third-party/ffmpeg-minimal-build-info.json
+            native/bin/ffmpeg-*.json
+            native/bin/ffmpeg-toolchain.txt
           retention-days: 14
           if-no-files-found: error
