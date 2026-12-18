@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 
 contextBridge.exposeInMainWorld('clipper', {
   betaState: () => ipcRenderer.invoke('beta:state'),
-  betaConsent: (enabled: boolean) => ipcRenderer.invoke('beta:consent', enabled),
+  betaConsent: (enabled: boolean, evidence?: boolean) => ipcRenderer.invoke('beta:consent', enabled, evidence),
   saveFeedback: (data: unknown) => ipcRenderer.invoke('feedback:save', data),
   status: () => ipcRenderer.invoke('status'),
   listClips: () => ipcRenderer.invoke('clips:list'),

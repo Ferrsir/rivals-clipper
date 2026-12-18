@@ -1,7 +1,7 @@
 /** Community client settings: a small JSON file kept apart from the main settings (nothing here is a library setting). */
 import fs from 'node:fs';
 import path from 'node:path';
-import { DEFAULT_AUTO_SHARE, MAX_AUTO_SHARE, type AutoShareSettings, type ClipVisibility } from '../../shared/community';
+import { COMMUNITY_PUBLIC_URL, CONSENT_TEXT_VERSION, DEFAULT_AUTO_SHARE, MAX_AUTO_SHARE, isAllowedServerUrl, type AutoShareSettings, type ClipVisibility } from '../../shared/community';
 
 export interface SharedRecord { cloudId: string; pageUrl: string; visibility: ClipVisibility; auto?: boolean }
 export interface CommunitySettings {
@@ -23,9 +23,9 @@ export function sanitizeCommunity(raw: unknown): CommunitySettings {
     if (v && typeof v.cloudId === 'string' && typeof v.pageUrl === 'string' && ['private', 'unlisted', 'public'].includes(v.visibility)) shared[k] = { cloudId: v.cloudId, pageUrl: v.pageUrl, visibility: v.visibility, auto: v.auto === true };
   }
   return {
-    serverUrl: typeof r.serverUrl === 'string' && /^https?:\/\//i.test(r.serverUrl) ? r.serverUrl.replace(/\/+$/, '') : undefined,
+    serverUrl: isAllowedServerUrl(r.serverUrl) ? r.serverUrl.replace(/\/+$/, '') : undefined,
     autoShare: {
-      enabled: a.enabled === true && !!consent,
+      enabled: a.enabled === true && consent?.textVersion === CONSENT_TEXT_VERSION && consent.ownsContent === true && consent.understandsNamesVisible === true && consent.acceptedAt > 0,
       topX,
       visibility: a.visibility === 'public' ? 'public' : 'unlisted',
       consent,
@@ -53,7 +53,10 @@ export class CommunityStore {
 }
 
 /** Server URL: the SIXSTACK_COMMUNITY_URL env var wins over the saved setting. */
-export function resolveServerUrl(s: CommunitySettings, env: Record<string, string | undefined> = process.env): string | undefined {
-  const v = env.SIXSTACK_COMMUNITY_URL || s.serverUrl;
-  return v && /^https?:\/\//i.test(v) ? v.replace(/\/+$/, '') : undefined;
+export function resolveServerUrl(s: CommunitySettings, env: Record<string, string | undefined> = process.env, beta = false, packaged = false): string | undefined {
+  const v = env.SIXSTACK_COMMUNITY_URL || s.serverUrl || (beta ? COMMUNITY_PUBLIC_URL : undefined);
+  if (!isAllowedServerUrl(v)) return undefined;
+  const url = new URL(v);
+  if (packaged && url.protocol !== 'https:') return undefined;
+  return url.origin;
 }

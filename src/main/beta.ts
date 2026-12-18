@@ -24,14 +24,14 @@ export function zip(files: Record<string, Buffer>): Buffer {
   return Buffer.concat([...chunks, central, end]);
 }
 export class BetaDiagnostics {
-  accepted = false; enabled = false;
+  accepted = false; enabled = false; evidenceConsent = false;
   constructor(readonly folder: string, readonly home: string) {
-    try { const state = JSON.parse(fs.readFileSync(path.join(folder, 'consent.json'), 'utf8')); this.accepted = state.accepted === true; this.enabled = state.enabled === true; } catch {}
+    try { const state = JSON.parse(fs.readFileSync(path.join(folder, 'consent.json'), 'utf8')); this.accepted = state.accepted === true; this.enabled = state.enabled === true; this.evidenceConsent = state.evidenceConsent === true; } catch {}
   }
-  consent(enabled: boolean) {
+  consent(enabled: boolean, evidenceConsent = this.evidenceConsent) {
     fs.mkdirSync(this.folder, { recursive: true });
-    fs.writeFileSync(path.join(this.folder, 'consent.json'), JSON.stringify({ accepted: true, enabled }));
-    this.accepted = true; this.enabled = enabled;
+    fs.writeFileSync(path.join(this.folder, 'consent.json'), JSON.stringify({ accepted: true, enabled, evidenceConsent }));
+    this.accepted = true; this.enabled = enabled; this.evidenceConsent = evidenceConsent;
     if (!enabled) fs.rmSync(path.join(this.folder, 'errors.txt'), { force: true });
   }
   capture(error: unknown) {

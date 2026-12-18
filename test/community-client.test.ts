@@ -58,12 +58,19 @@ async function rig(opts: { env?: Record<string, string>; copyOverride?: (video: 
   };
 }
 
+/** Sign in and finish the first-time account step, like the app does. */
+async function signInDone(client: CommunityClient) {
+  const out = await client.signIn('fake');
+  const account = out.account.setupDone ? out.account : await client.setupAccount({ displayName: 'Meeee', ageConfirmed: true, acceptTerms: true, acceptPrivacy: true });
+  return { account, restored: out.restored };
+}
+
 test('flag: off in shipped builds, on only for beta/explicit opt-in with a server URL', () => {
-  assert.equal(communityEnabled({ beta: false, serverUrl: 'http://aurora:8787' }), false);
+  assert.equal(communityEnabled({ beta: false, serverUrl: 'https://aurora.example.com' }), false);
   assert.equal(communityEnabled({ beta: true }), false);
   assert.equal(communityEnabled({ beta: true, serverUrl: 'ftp://x' }), false);
-  assert.equal(communityEnabled({ beta: true, serverUrl: 'http://aurora:8787' }), true);
-  assert.equal(communityEnabled({ beta: false, serverUrl: 'http://aurora:8787', env: { SIXSTACK_COMMUNITY: '1' } }), true);
+  assert.equal(communityEnabled({ beta: true, serverUrl: 'https://aurora.example.com' }), true);
+  assert.equal(communityEnabled({ beta: false, serverUrl: 'https://aurora.example.com', env: { SIXSTACK_COMMUNITY: '1' } }), true);
 });
 
 test('end to end: sign in (loopback), publish a COPY, view page, unpublish, delete purges the server file; local file untouched', async () => {
@@ -73,7 +80,7 @@ test('end to end: sign in (loopback), publish a COPY, view page, unpublish, dele
     const before = fs.readFileSync(clip.videoFile);
     assert.equal(r.client.signedIn(), false);
     await assert.rejects(r.client.signIn('nope'), /not available/);
-    const { account } = await r.client.signIn('fake');
+    const { account } = await signInDone(r.client);
     assert.equal(account.displayName, 'Meeee');
     assert.equal(r.client.signedIn(), true);
 
@@ -109,7 +116,7 @@ test('consent gating: nothing is copied or sent unless both boxes are ticked wit
   const r = await rig();
   try {
     const clip = r.addClip('c1');
-    await r.client.signIn('fake');
+    await signInDone(r.client);
     const base = r.calls.fetch;
     const tries: Array<Record<string, unknown>> = [{ ownsContent: false }, { understandsNamesVisible: false }, { textVersion: 'old' }, { acceptedAt: 0 }];
     for (const t of tries) {
@@ -129,14 +136,14 @@ test('publish requires sign-in and a library clip; never uploads the original or
   try {
     const clip = r1.addClip('c1');
     await assert.rejects(r1.client.publish({ videoFile: clip.videoFile, title: 'T', visibility: 'public', consent: consent() }), (e: CommunityError) => e.code === 'signed_out');
-    await r1.client.signIn('fake');
+    await signInDone(r1.client);
     await assert.rejects(r1.client.publish({ videoFile: '/etc/passwd', title: 'T', visibility: 'public', consent: consent() }), /not a clip in your library/);
   } finally { await r1.cleanup(); }
   const originals: string[] = [];
   const r2 = await rig({ copyOverride: async (video) => { originals.push(video); return video; } });
   try {
     const clip = r2.addClip('c1');
-    await r2.client.signIn('fake');
+    await signInDone(r2.client);
     await assert.rejects(r2.client.publish({ videoFile: clip.videoFile, title: 'T', visibility: 'public', consent: consent() }), (e: CommunityError) => e.code === 'not_a_copy');
     assert.equal(fs.existsSync(clip.videoFile), true, 'the original is not deleted by cleanup');
     assert.equal(r2.h.db.prepare('SELECT COUNT(*) n FROM clips').get()!.n, 0);
@@ -147,7 +154,7 @@ test('failure after the cloud clip is created leaves no cloud clip; cancel mid-u
   const r = await rig({ env: { COMMUNITY_MAX_CLIP_SECONDS: '5' } });
   try {
     const clip = r.addClip('c1');
-    await r.client.signIn('fake');
+    await signInDone(r.client);
     await assert.rejects(r.client.publish({ videoFile: clip.videoFile, title: 'Too long', visibility: 'public', consent: consent() }), (e: CommunityError) => e.code === 'clip_too_long');
     assert.equal(r.store.get().shared.c1, undefined);
     assert.equal((r.h.db.prepare(`SELECT COUNT(*) n FROM clips WHERE upload_state!='deleted'`).get() as { n: number }).n, 0);
@@ -158,7 +165,7 @@ test('failure after the cloud clip is created leaves no cloud clip; cancel mid-u
   rr = await rig({ fetchImpl: ((url: string, init?: RequestInit) => { if (init?.method === 'PUT') { ctl.abort(); } return fetch(url, init); }) as typeof fetch });
   try {
     const clip = rr.addClip('c1');
-    await rr.client.signIn('fake');
+    await signInDone(rr.client);
     await assert.rejects(rr.client.publish({ videoFile: clip.videoFile, title: 'T', visibility: 'public', consent: consent() }, { signal: ctl.signal }), (e: CommunityError) => e.code === 'cancelled');
     assert.equal((rr.h.db.prepare(`SELECT COUNT(*) n FROM clips WHERE upload_state!='deleted'`).get() as { n: number }).n, 0, 'cancel mid-upload leaves no cloud clip');
     assert.deepEqual(fs.readdirSync(rr.staging), []);
@@ -169,7 +176,7 @@ test('offline server: friendly error, clips unaffected, signed-out app unaffecte
   const r = await rig();
   try {
     const clip = r.addClip('c1');
-    await r.client.signIn('fake');
+    await signInDone(r.client);
     await r.h.close();
     await assert.rejects(r.client.mine(), (e: CommunityError) => e.code === 'offline');
     await assert.rejects(r.client.publish({ videoFile: clip.videoFile, title: 'T', visibility: 'public', consent: consent() }), (e: CommunityError) => e.code === 'offline');
@@ -181,7 +188,7 @@ test('offline server: friendly error, clips unaffected, signed-out app unaffecte
 test('an expired/revoked session clears the local token', async () => {
   const r = await rig();
   try {
-    await r.client.signIn('fake');
+    await signInDone(r.client);
     r.h.db.exec('DELETE FROM sessions');
     await assert.rejects(r.client.mine(), (e: CommunityError) => e.status === 401);
     assert.equal(r.client.signedIn(), false);
@@ -192,11 +199,15 @@ test('delete account via the client wipes server data and local share records', 
   const r = await rig();
   try {
     const clip = r.addClip('c1');
-    await r.client.signIn('fake');
+    await signInDone(r.client);
     await r.client.publish({ videoFile: clip.videoFile, title: 'T', visibility: 'public', consent: consent() });
-    await r.client.deleteAccount();
+    const gone = await r.client.deleteAccount();
+    assert.equal(gone.graceDays, 30);
     assert.deepEqual(r.store.get().shared, {});
     assert.equal(r.client.signedIn(), false);
+    assert.equal(fs.readdirSync(`${r.h.dir}/objects`).length, 2, 'video + thumbnail are kept only for the 30-day undo window');
+    r.h.clock.t += 31 * 86_400_000;
+    r.h.app.sweep();
     assert.equal(fs.readdirSync(`${r.h.dir}/objects`).length, 0);
   } finally { await r.cleanup(); }
 });
@@ -204,7 +215,7 @@ test('delete account via the client wipes server data and local share records', 
 test('report and block through the client', async () => {
   const r = await rig();
   try {
-    await r.client.signIn('fake');
+    await signInDone(r.client);
     const other = await r.h.signIn('other', 'Other');
     const pub = await r.h.publish(other.token);
     assert.equal((await r.client.report('clip', pub.id, 'spam', 'meh') as { ok: boolean }).ok, true);
@@ -228,8 +239,12 @@ test('IPC: disabled builds expose only {enabled:false}; enabled builds require c
     const st = await call('community:state');
     assert.equal(st.enabled, true); assert.equal(st.signedIn, false); assert.deepEqual(st.providers, ['fake']);
     assert.equal(st.autoShare.enabled, false, 'auto-share is off by default');
+    assert.equal(st.autoShare.topX, 5, 'owner default: top 5');
+    assert.equal(st.autoShare.visibility, 'unlisted');
     assert.equal(st.copy.version, CONSENT_COPY.version);
-    await call('community:signIn', 'fake');
+    const signedIn = await call('community:signIn', 'fake');
+    assert.equal(signedIn.account.setupDone, false, 'a new account must finish creation first');
+    await call('community:setup', { displayName: 'MyTester', ageConfirmed: true, acceptTerms: true, acceptPrivacy: true });
     // Publish through IPC enforces consent in the main process, whatever the renderer sends.
     await assert.rejects(call('community:publish', { videoFile: clip1.videoFile, title: 'T', visibility: 'public', consent: { textVersion: CONSENT_COPY.version, ownsContent: true } }), /Confirm the publishing statements/);
     assert.equal(r.calls.copy, 0);
@@ -251,7 +266,7 @@ test('auto-share: picks top X by rating then score, off by default, needs consen
     for (const c of clips) r.addClip(c.id, { score: c.score, rating: c.rating });
     const ctl = registerCommunityIpc({ ipc: { handle: (ch, fn) => r.ipcHandlers.set(ch, fn) }, client: r.client, store: r.store, enabled: () => true, allClips: () => [...r.clips.values()] });
     const call = (ch: string, ...a: unknown[]) => Promise.resolve().then(() => r.ipcHandlers.get(ch)!({}, ...a));
-    await r.client.signIn('fake');
+    await signInDone(r.client);
     assert.deepEqual(await ctl.onClipsChanged(), undefined, 'off by default: nothing happens');
     assert.deepEqual(await call('community:autoShareNow'), { shared: 0, skipped: [] });
     assert.equal(r.h.db.prepare('SELECT COUNT(*) n FROM clips').get()!.n, 0);
@@ -273,11 +288,11 @@ test('auto-share: picks top X by rating then score, off by default, needs consen
 });
 
 test('settings: auto-share cannot be enabled without a consent record; bad values are clamped', () => {
-  const s = sanitizeCommunity({ serverUrl: 'http://x:1/', autoShare: { enabled: true, topX: 9999, visibility: 'bogus' }, shared: { a: { cloudId: 'c', pageUrl: 'p', visibility: 'public' }, b: { cloudId: 1 } } });
+  const s = sanitizeCommunity({ serverUrl: 'https://x.example:1/', autoShare: { enabled: true, topX: 9999, visibility: 'bogus' }, shared: { a: { cloudId: 'c', pageUrl: 'p', visibility: 'public' }, b: { cloudId: 1 } } });
   assert.equal(s.autoShare.enabled, false);
   assert.equal(s.autoShare.topX, 50);
   assert.equal(s.autoShare.visibility, 'unlisted');
-  assert.equal(s.serverUrl, 'http://x:1');
+  assert.equal(s.serverUrl, 'https://x.example:1');
   assert.deepEqual(Object.keys(s.shared), ['a']);
 });
 
@@ -305,4 +320,35 @@ test('loopback listener only accepts /cb with a ticket and times out', async () 
   const t = await startLoopback(20);
   await assert.rejects(t.ticket, /timed out/);
   t.close();
+});
+
+test('server URL must be https (plain http only for loopback dev); credentials in the URL are refused', async () => {
+  const { isAllowedServerUrl } = await import('../src/shared/community');
+  const { resolveServerUrl } = await import('../src/main/community/settings');
+  for (const ok of ['https://aurora-server.tail56439f.ts.net:8443', 'https://example.com/', 'http://127.0.0.1:8787', 'http://localhost:3000', 'http://[::1]:8787']) assert.equal(isAllowedServerUrl(ok), true, ok);
+  for (const bad of ['http://aurora.example.com', 'http://192.168.1.5:8787', 'http://127.0.0.1.evil.com', 'https://user:pw@example.com', 'ftp://example.com', 'javascript:alert(1)', '', undefined, 42]) assert.equal(isAllowedServerUrl(bad), false, String(bad));
+  assert.equal(communityEnabled({ beta: true, serverUrl: 'http://aurora.example.com:8787' }), false);
+  assert.equal(communityEnabled({ beta: true, serverUrl: 'https://aurora.example.com' }), true);
+  assert.equal(resolveServerUrl(sanitizeCommunity({ serverUrl: 'http://evil.example.com' }), {}), undefined);
+  assert.equal(resolveServerUrl(sanitizeCommunity({}), { SIXSTACK_COMMUNITY_URL: 'http://evil.example.com' }), undefined);
+  assert.equal(resolveServerUrl(sanitizeCommunity({ serverUrl: 'https://x.example.com//' }), {}), 'https://x.example.com');
+  const r = await rig();
+  try {
+    r.store.update((s) => { s.serverUrl = 'http://evil.example.com'; });
+    await assert.rejects(r.client.providers(), /No community server is configured/);
+  } finally { await r.cleanup(); }
+});
+
+test('client: loopback shows a styled success page and fails fast with the server error code', async () => {
+  const loop = await startLoopback(5000);
+  const page = await (await fetch(loop.redirectUri + '?ticket=abc')).text();
+  assert.match(page, /You are signed in/); assert.match(page, /return to SixStack/);
+  assert.equal(await loop.ticket, 'abc');
+  loop.close();
+  const bad = await startLoopback(5000);
+  const failed = bad.ticket.then(() => 'no', (e: CommunityError) => `${e.code}|${e.message}`);
+  const body = await (await fetch(bad.redirectUri + '?error=not_allowed')).text();
+  assert.match(body, /private beta list/); assert.match(body, /go back to SixStack/);
+  assert.match(await failed, /^not_allowed\|This account is not on the private beta list/);
+  bad.close();
 });

@@ -40,6 +40,7 @@ import { registerImpact } from './impact/register';
 import { IMPACT_AI_NOTICE } from './impact/ai-overview';
 import { Updater } from './updater';
 import { setupCommunity } from './community/electron';
+import { betaDefaultSettings } from '../shared/entitlements';
 
 const MARVEL_RIVALS = 24890; // Overwolf game id
 const GEP_FEATURES = ['gep_internal', 'game_info', 'match_info'];
@@ -69,7 +70,7 @@ let win: BrowserWindow | undefined;
 // Remembers where the library lives if you move it off F:.
 const rootPointer = path.join(app.getPath('userData'), 'library-root.txt');
 let settings: Settings = loadSettings(readRootPointer());
-if (beta && !fs.existsSync(paths(settings.rootFolder).settings)) settings = { ...settings, recordMic: false, useMicInReelsByDefault: false };
+if (beta && !fs.existsSync(paths(settings.rootFolder).settings)) settings = { ...settings, ...betaDefaultSettings(), recordMic: false, useMicInReelsByDefault: false };
 const tagConsent = new AiTagConsent(path.join(app.getPath('userData'), 'clip-tagging-consent.json'));
 let tagLifetime = new AbortController();
 
@@ -851,7 +852,7 @@ function retryBuffer(reason: string) {
 }
 
 async function startBuffer() {
-  if (quitting) return;
+  if (quitting || (beta && !diagnostics.accepted)) return;
   stopCapture();
   hitGate.reset(Date.now());
   captureRecovery.clearPending();
@@ -874,7 +875,7 @@ async function startBuffer() {
     return;
   }
   // Local mode: kills come from the screen. Started after the recorder so it knows the capture works.
-  if (rec.kind === 'local' && engine === 'local') await detector.start(settings).catch((err) => status(`Kill detection failed to start: ${(err as Error).message}`));
+  if (rec.kind === 'local' && engine === 'local') await detector.start(beta && !diagnostics.evidenceConsent ? { ...settings, localScreenEvidence: false } : settings).catch((err) => status(`Kill detection failed to start: ${(err as Error).message}`));
 }
 
 function setupRecorder() {
@@ -997,8 +998,22 @@ function createWindow() {
 
 function setupIpc() {
   ipcMain.on('diagnostics:error', (_e, message: unknown) => { if (typeof message === 'string') diagnostics.capture(message.slice(0, 16000)); });
-  ipcMain.handle('beta:state', () => ({ beta, accepted: diagnostics.accepted, enabled: diagnostics.enabled }));
-  ipcMain.handle('beta:consent', (_e, enabled: unknown) => { const first = !diagnostics.accepted; diagnostics.consent(enabled === true); if (beta && first) { registerHotkey(); setupLocalMode(); applyEngine(); } return true; });
+  ipcMain.handle('beta:state', () => ({
+    beta, accepted: diagnostics.accepted, enabled: diagnostics.enabled,
+    evidence: beta && settings.localScreenEvidence === true && diagnostics.evidenceConsent,
+  }));
+  ipcMain.handle('beta:consent', async (_e, enabled: unknown, evidence: unknown) => {
+    const first = !diagnostics.accepted;
+    const changeEvidence = beta && typeof evidence === 'boolean' && (evidence !== diagnostics.evidenceConsent || evidence !== settings.localScreenEvidence);
+    if (changeEvidence) {
+      settings = { ...settings, localScreenEvidence: evidence };
+      saveSettings(settings);
+    }
+    diagnostics.consent(enabled === true, beta && evidence === true);
+    if (beta && first) { registerHotkey(); setupLocalMode(); applyEngine(); }
+    else if (changeEvidence && gameRunning && engine === 'local') await startBuffer();
+    return true;
+  });
   ipcMain.handle('feedback:save', async (_e, input: unknown) => {
     const files = feedbackFiles(input, { app: app.getName(), version: app.getVersion(), platform: process.platform, arch: process.arch, os: os.release(), electron: process.versions.electron }, diagnostics);
     const result = await dialog.showSaveDialog({ title: 'Save feedback locally', defaultPath: 'SixStack-feedback.zip', filters: [{ name: 'ZIP archive', extensions: ['zip'] }] });

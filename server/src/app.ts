@@ -1,13 +1,21 @@
-/** SixStack community API (Phase A: accounts, publish/unpublish/delete own clip, report/block/takedown). */
+/** SixStack community API (Phase A: accounts, publish/delete, feed, engagement, Clip of the Day, leaderboards, moderation). */
 import crypto from 'node:crypto';
 import http from 'node:http';
-import { CONSENT_TEXT_VERSION, MAX_TITLE_LENGTH, canChangeVisibility, validatePublishRequest, type ClipVisibility, type PublishClipRequest, type ReportReason } from '../../src/shared/community';
+import { isIP } from 'node:net';
+import { CONSENT_TEXT_VERSION, MAX_BIO_LENGTH, MAX_TITLE_LENGTH, MIN_AGE, SIGN_IN_ERRORS, TERMS_VERSION, canChangeVisibility, validateDisplayName, validateGameUsername, validatePublishRequest, type ClipVisibility, type PublishClipRequest, type ReportReason } from '../../src/shared/community';
+import { registerAdmin } from './admin';
 import type { ServerConfig } from './config';
 import type { Db } from './db';
+import { ApiError, DAY, dayKey, newId, sha, type AppCtx, type AuthMode, type Ctx, type Handler, type Row } from './kit';
 import { probeMp4 } from './mp4';
 import type { OAuthProvider } from './oauth';
-import { renderClipPage, renderMessagePage } from './page';
+import { renderMessagePage, renderPolicyPage } from './page';
+import { registerPages } from './pages';
+import { registerSocial } from './social';
 import { Storage, TooLarge } from './storage';
+import { ffmpegThumbnailer, placeholderSvg, type Thumbnailer } from './thumb';
+
+export { ApiError };
 
 export interface Deps {
   config: ServerConfig;
@@ -15,52 +23,50 @@ export interface Deps {
   storage: Storage;
   providers: OAuthProvider[];
   now?: () => number;
+  thumbnailer?: Thumbnailer;
 }
 
-export class ApiError extends Error {
-  constructor(public status: number, public code: string, message: string) { super(message); }
-}
-
-type Row = Record<string, any>;
-interface Ctx {
-  req: http.IncomingMessage; res: http.ServerResponse; url: URL; params: string[];
-  account?: Row; token?: string;
-}
-type Handler = (c: Ctx) => Promise<unknown> | unknown;
-interface Route { method: string; re: RegExp; auth: 'none' | 'optional' | 'user' | 'admin'; handler: Handler }
+interface Route { method: string; re: RegExp; auth: AuthMode; handler: Handler }
 
 const REPORT_REASONS: ReportReason[] = ['spam', 'harassment', 'cheating', 'copyright', 'nsfw', 'doxxing', 'other'];
-const BAD_WORDS = ['fuck', 'shit', 'cunt', 'nigger', 'nigga', 'faggot', 'rape', 'nazi', 'hitler'];
-const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
-const newId = (n = 12) => crypto.randomBytes(n).toString('base64url');
 const LOOPBACK = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d{2,5}(\/[\w\-./]*)?$/;
+const SETUP_OK = /^\/v1\/(me|me\/setup|me\/name-available|auth\/session)$/;
+export const ADMIN_COOKIE = 'sixstack_admin';
+
+// Trust only the last value appended by our local proxy. Earlier entries can come from the caller.
+export function proxyAddress(peer = '', forwarded?: string): string {
+  if (!['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(peer)) return peer;
+  const ip = forwarded?.split(',').pop()?.trim();
+  return ip && isIP(ip) ? ip : peer;
+}
 
 export function createApp(deps: Deps) {
   const { config, db, storage, providers } = deps;
   const now = deps.now ?? Date.now;
+  const thumbnailer = deps.thumbnailer ?? ffmpegThumbnailer(config.ffmpegPath);
   const routes: Route[] = [];
   const buckets = new Map<string, { n: number; reset: number }>();
 
-  const q = {
-    get: (sql: string, ...a: any[]) => db.prepare(sql).get(...a) as Row | undefined,
-    all: (sql: string, ...a: any[]) => db.prepare(sql).all(...a) as Row[],
-    run: (sql: string, ...a: any[]) => db.prepare(sql).run(...a),
+  const q: AppCtx['q'] = {
+    get: (sql, ...a) => db.prepare(sql).get(...a) as Row | undefined,
+    all: (sql, ...a) => db.prepare(sql).all(...a) as Row[],
+    run: (sql, ...a) => db.prepare(sql).run(...a),
   };
   const audit = (actor: string | null, type: string, target: string, action: string, reason?: string) =>
-    q.run('INSERT INTO mod_actions (id, actor_id, target_type, target_id, action, reason, at) VALUES (?,?,?,?,?,?,?)', newId(), actor, type, target, action, reason ?? null, now());
+    void q.run('INSERT INTO mod_actions (id, actor_id, target_type, target_id, action, reason, at) VALUES (?,?,?,?,?,?,?)', newId(), actor, type, target, action, reason ?? null, now());
 
-  const add = (method: string, path: string, auth: Route['auth'], handler: Handler) =>
-    routes.push({ method, re: new RegExp('^' + path.replace(/:\w+/g, '([^/]+)') + '$'), auth, handler });
+  const add: AppCtx['add'] = (method, path, auth, handler) =>
+    void routes.push({ method, re: new RegExp('^' + path.replace(/:\w+/g, '([^/]+)') + '$'), auth, handler });
 
   // ---------- helpers ----------
-  const limit = (key: string, max: number, windowMs: number) => {
+  const limit: AppCtx['limit'] = (key, max, windowMs) => {
     const t = now();
     const b = buckets.get(key);
     if (!b || b.reset <= t) { buckets.set(key, { n: 1, reset: t + windowMs }); return; }
     if (++b.n > max) throw new ApiError(429, 'rate_limited', 'Too many requests. Try again shortly.');
   };
 
-  async function readJson(req: http.IncomingMessage, max = 64 * 1024): Promise<Row> {
+  const readJson: AppCtx['readJson'] = async (req, max = 64 * 1024) => {
     const chunks: Buffer[] = []; let size = 0;
     for await (const c of req) { size += (c as Buffer).length; if (size > max) throw new ApiError(413, 'too_large', 'Request body too large.'); chunks.push(c as Buffer); }
     if (!size) return {};
@@ -69,16 +75,16 @@ export function createApp(deps: Deps) {
       if (!v || typeof v !== 'object' || Array.isArray(v)) throw 0;
       return v;
     } catch { throw new ApiError(400, 'bad_json', 'Body must be a JSON object.'); }
-  }
+  };
 
   /** Reject unknown fields: the upload API has no field for roster uids, other players' names or match ids. */
-  function exact(body: Row, allowed: string[], required: string[] = []) {
+  const exact: AppCtx['exact'] = (body, allowed, required = []) => {
     const extra = Object.keys(body).filter((k) => !allowed.includes(k));
     if (extra.length) throw new ApiError(400, 'unknown_field', `Unknown field: ${extra[0]}`);
     for (const k of required) if (body[k] === undefined) throw new ApiError(400, 'missing_field', `Missing field: ${k}`);
-  }
+  };
 
-  const str = (v: unknown, name: string, max: number, min = 0): string => {
+  const str: AppCtx['str'] = (v, name, max, min = 0) => {
     if (typeof v !== 'string' || v.length > max || v.trim().length < min) throw new ApiError(400, 'bad_field', `${name} is invalid.`);
     return v;
   };
@@ -89,83 +95,124 @@ export function createApp(deps: Deps) {
     if (!s) return undefined;
     if (s.expires_at <= now()) { q.run('DELETE FROM sessions WHERE token_hash = ?', s.token_hash); return undefined; }
     const a = q.get('SELECT * FROM accounts WHERE id = ?', s.account_id);
-    return a && a.status === 'active' ? a : undefined;
+    if (!a || a.status !== 'active' || !matches(config.allowList, a.provider, a.subject, a.email)) return undefined;
+    // Restarting after an invitation or staff change also restricts outstanding 30-day tokens.
+    if (a.role === 'staff' && !matches(config.admins, a.provider, a.subject, a.email)) a.role = 'user';
+    return a;
   }
 
   const blockedEitherWay = (viewerId: string | undefined, ownerId: string) =>
     !!viewerId && !!q.get('SELECT 1 x FROM blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?)', viewerId, ownerId, ownerId, viewerId);
 
+  const blockFilter: AppCtx['blockFilter'] = (col, viewerId) => viewerId
+    ? { sql: `AND ${col} NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id=? UNION SELECT blocker_id FROM blocks WHERE blocked_id=?)`, params: [viewerId, viewerId] }
+    : { sql: '', params: [] };
+
   /** The single visibility rule: private, pending, limited, removed, deleted, suspended-owner and blocked clips are 404 to everyone else. */
-  function viewable(clip: Row | undefined, viewerId?: string): Row | undefined {
+  const viewable: AppCtx['viewable'] = (clip, viewerId) => {
     if (!clip) return undefined;
     if (viewerId && clip.owner_id === viewerId) return clip.upload_state === 'deleted' && clip.moderation !== 'removed' ? undefined : clip;
     if (clip.upload_state !== 'ready' || clip.moderation !== 'approved' || clip.visibility === 'private') return undefined;
-    const owner = q.get('SELECT status FROM accounts WHERE id = ?', clip.owner_id);
-    if (!owner || owner.status !== 'active') return undefined;
+    const owner = q.get('SELECT status,setup_done FROM accounts WHERE id = ?', clip.owner_id);
+    if (!owner || !owner.setup_done || owner.status !== 'active') return undefined;
     if (blockedEitherWay(viewerId, clip.owner_id)) return undefined;
     return clip;
-  }
+  };
 
-  const ownerName = (id: string) => (q.get('SELECT display_name FROM accounts WHERE id = ?', id)?.display_name as string | undefined) ?? 'deleted account';
+  const ownerName: AppCtx['ownerName'] = (id) => (q.get('SELECT display_name FROM accounts WHERE id = ? AND setup_done=1', id)?.display_name as string | undefined) ?? 'deleted account';
 
   function mediaUrl(clip: Row, scope: 'pub' | 'own'): string {
     const exp = now() + config.signedUrlTtlMs;
     return `${config.publicBaseUrl}/media/${clip.id}?scope=${scope}&exp=${exp}&sig=${storage.sign('GET', scope, clip.id, exp)}`;
   }
+  function thumbUrl(clip: Row, scope: 'pub' | 'own'): string {
+    const exp = now() + config.signedUrlTtlMs;
+    return `${config.publicBaseUrl}/thumb/${clip.id}?scope=${scope}&exp=${exp}&sig=${storage.sign('GET', scope + 't', clip.id, exp)}`;
+  }
 
-  function clipView(clip: Row, viewerId?: string) {
-    const mine = viewerId === clip.owner_id;
-    const live = clip.upload_state === 'ready' && clip.moderation !== 'removed';
+  function clipStats(clip: Row, viewerId?: string) {
+    const rx: Record<string, number> = { hype: 0, gg: 0, clean: 0 };
+    for (const r of q.all('SELECT kind, COUNT(*) n FROM reactions WHERE clip_id=? GROUP BY kind', clip.id)) rx[r.kind] = r.n;
     return {
-      id: clip.id, title: clip.title, hero: clip.hero ?? undefined, visibility: clip.visibility, durationMs: clip.duration_ms ?? undefined,
-      owner: { id: clip.owner_id, displayName: ownerName(clip.owner_id) },
-      createdAt: clip.created_at, publishedAt: clip.published_at ?? undefined,
-      pageUrl: `${config.publicBaseUrl}/c/${clip.id}`,
-      ...(live ? { mediaUrl: mediaUrl(clip, mine ? 'own' : 'pub') } : {}),
-      ...(mine ? { moderation: clip.moderation, moderationReason: clip.moderation_reason ?? undefined, uploadState: clip.upload_state, sizeBytes: clip.size_bytes, localClipId: clip.local_clip_id } : {}),
+      views: q.get('SELECT COUNT(DISTINCT viewer_key) n FROM views WHERE clip_id=?', clip.id)!.n,
+      votes: q.get('SELECT COUNT(*) n FROM votes WHERE clip_id=? AND voided=0 AND weight>0', clip.id)!.n,
+      comments: q.get('SELECT COUNT(*) n FROM comments WHERE clip_id=?', clip.id)!.n,
+      reactions: rx,
+      ...(viewerId ? { viewer: { reaction: q.get('SELECT kind FROM reactions WHERE clip_id=? AND account_id=?', clip.id, viewerId)?.kind as string | undefined, voted: !!q.get('SELECT 1 x FROM votes WHERE clip_id=? AND voter_id=?', clip.id, viewerId) } } : {}),
     };
   }
 
+  const clipView: AppCtx['clipView'] = (clip, viewerId) => {
+    const mine = viewerId === clip.owner_id;
+    const live = clip.upload_state === 'ready' && clip.moderation !== 'removed';
+    return {
+      id: clip.id, title: clip.title, hero: clip.hero ?? undefined, finals: clip.finals ?? undefined, visibility: clip.visibility, durationMs: clip.duration_ms ?? undefined,
+      owner: { id: clip.owner_id, displayName: ownerName(clip.owner_id) },
+      createdAt: clip.created_at, publishedAt: clip.published_at ?? undefined,
+      pageUrl: `${config.publicBaseUrl}/c/${clip.id}`,
+      commentsEnabled: !clip.comments_off,
+      ...(live ? { mediaUrl: mediaUrl(clip, mine ? 'own' : 'pub'), thumbUrl: thumbUrl(clip, mine ? 'own' : 'pub'), stats: clipStats(clip, viewerId) } : {}),
+      ...(mine ? { moderation: clip.moderation, moderationReason: clip.moderation_reason ?? undefined, uploadState: clip.upload_state, sizeBytes: clip.size_bytes, localClipId: clip.local_clip_id } : {}),
+    };
+  };
+
   function accountView(a: Row) {
-    return { id: a.id, displayName: a.display_name, bio: a.bio, role: a.role, provider: a.provider, email: a.email ?? undefined, createdAt: a.created_at };
+    return {
+      id: a.id, displayName: a.display_name, bio: a.bio, role: a.role, provider: a.provider, email: a.email ?? undefined, createdAt: a.created_at,
+      setupDone: !!a.setup_done, gameUsername: a.game_username ?? undefined,
+      ...(a.delete_after ? { deletionScheduledFor: a.delete_after } : {}),
+    };
   }
 
   function validName(name: unknown): string {
-    if (typeof name !== 'string') throw new ApiError(400, 'bad_name', 'Display name is required.');
-    const n = name.trim();
-    if (!/^[A-Za-z0-9_.-]{3,24}$/.test(n)) throw new ApiError(400, 'bad_name', 'Use 3-24 letters, numbers, dot, dash or underscore.');
-    const flat = n.toLowerCase().replace(/[0@]/g, 'o').replace(/[1!]/g, 'i').replace(/3/g, 'e').replace(/[$5]/g, 's').replace(/[^a-z]/g, '');
-    if (BAD_WORDS.some((w) => flat.includes(w))) throw new ApiError(400, 'bad_name', 'Please choose a different display name.');
-    return n;
-  }
-
-  function uniqueDefaultName(seed: string | undefined): string {
-    const base = (seed ?? 'player').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 18) || 'player';
-    for (let i = 0; i < 20; i++) {
-      const candidate = (base.length >= 3 ? base : base + 'user') + (i === 0 && !q.get('SELECT 1 x FROM accounts WHERE display_name_ci = ?', base.toLowerCase()) ? '' : Math.floor(1000 + Math.random() * 9000));
-      try { validName(candidate); } catch { continue; }
-      if (!q.get('SELECT 1 x FROM accounts WHERE display_name_ci = ?', candidate.toLowerCase())) return candidate;
-    }
-    return 'player' + newId(4).replace(/[^A-Za-z0-9]/g, 'x');
+    const problem = validateDisplayName(name);
+    if (problem) throw new ApiError(400, 'bad_name', problem);
+    return (name as string).trim();
   }
 
   const matches = (list: string[], provider: string, subject: string, email?: string) =>
     list.includes(`${provider}:${subject}`.toLowerCase()) || (!!email && list.includes(email.toLowerCase()));
 
-  /** Hard-purge a clip's stored copy and metadata (keeps a blank tombstone row for reports and idempotency). */
-  function purgeClip(id: string, how: { removed?: string } = {}) {
+  /** Hard-purge a clip's stored copy, thumbnail, engagement and metadata (keeps a blank tombstone row for reports and idempotency). */
+  const purgeClip: AppCtx['purgeClip'] = (id, how = {}) => {
     const c = q.get('SELECT * FROM clips WHERE id = ?', id);
     if (!c) return;
     if (c.storage_key) storage.delete(c.storage_key);
-    q.run(`UPDATE clips SET upload_state='deleted', storage_key=NULL, deleted_at=?, visibility='private', ${how.removed ? 'moderation=\'removed\', moderation_reason=?' : 'title=\'\', hero=NULL, local_clip_id=\'\''} WHERE id=?`,
+    if (c.thumb_key) storage.deleteThumb(c.thumb_key);
+    for (const t of ['comments', 'reactions', 'votes', 'views']) q.run(`DELETE FROM ${t} WHERE clip_id=?`, id);
+    q.run(`UPDATE clips SET upload_state='deleted', storage_key=NULL, thumb_key=NULL, deleted_at=?, visibility='private', ${how.removed ? 'moderation=\'removed\', moderation_reason=?' : 'title=\'\', hero=NULL, local_clip_id=\'\''} WHERE id=?`,
       ...[now(), ...(how.removed ? [how.removed] : []), id]);
-  }
+  };
 
   const usage = (ownerId: string) => q.get(`SELECT COALESCE(SUM(size_bytes),0) bytes, COUNT(*) n FROM clips WHERE owner_id=? AND upload_state IN ('pending','ready')`, ownerId)!;
 
+  const SECURITY_HEADERS = { 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cache-control': 'no-store' };
+  const htmlOut: AppCtx['htmlOut'] = (res, status, body, extra = {}) => {
+    res.writeHead(status, {
+      'content-type': 'text/html; charset=utf-8', ...SECURITY_HEADERS,
+      'content-security-policy': "default-src 'none'; media-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+      ...extra,
+    }).end(body);
+  };
+
+  const clientIp: AppCtx['clientIp'] = (req) => proxyAddress(req.socket.remoteAddress, String(req.headers['x-forwarded-for'] ?? ''));
+
+  const ctx: AppCtx = {
+    clientIp,
+    config, db, storage, now, q, add, limit, readJson, exact, str, audit, viewable, clipView, ownerName, purgeClip, htmlOut, blockFilter,
+    rules: { minVoterAccountAgeMs: config.minVoterAccountDays * DAY, minWatchedSeconds: 5, maxVotesPerVoterPerDay: config.maxVotesPerVoterPerDay, minDistinctVoters: config.cotdMinVoters, fullWeightAccountAgeMs: Math.max(14, config.minVoterAccountDays) * DAY },
+  };
+
   // ---------- health ----------
   add('GET', '/health', 'none', () => ({ ok: true, schema: (q.get('PRAGMA user_version') as Row).user_version }));
-  add('GET', '/v1/providers', 'none', () => ({ providers: providers.map((p) => p.id) }));
+  add('GET', '/v1/providers', 'none', () => ({
+    providers: providers.map((p) => p.id),
+    info: {
+      publicDiscovery: config.publicDiscovery,
+      termsUrl: `${config.publicBaseUrl}/terms`, privacyUrl: `${config.publicBaseUrl}/privacy`, termsVersion: TERMS_VERSION, minAge: MIN_AGE,
+      limits: { maxClipSeconds: config.maxClipSeconds, perUserBytes: config.quotaBytes, totalBytes: config.totalQuotaBytes, deletionGraceDays: config.deletionGraceDays },
+    },
+  }));
 
   // ---------- auth ----------
   add('POST', '/v1/auth/start', 'none', async (c) => {
@@ -180,31 +227,62 @@ export function createApp(deps: Deps) {
     return { state, url: provider.authorizeUrl({ state, redirectUri: `${config.publicBaseUrl}/v1/auth/callback` }) };
   });
 
+  /** Browser sign-in for the staff web console: same OAuth, but ends in an HttpOnly cookie instead of a loopback ticket. */
+  add('GET', '/admin/login', 'none', (c) => {
+    const provider = providers.find((p) => p.id === (c.url.searchParams.get('provider') ?? providers[0]?.id));
+    if (!provider) return htmlOut(c.res, 400, renderMessagePage('Sign-in unavailable', 'No sign-in provider is configured on this server.'));
+    const state = newId(24);
+    q.run('INSERT INTO oauth_states (state, provider, challenge, client_redirect, expires_at) VALUES (?,?,?,?,?)', state, provider.id, 'admin', 'admin', now() + 10 * 60_000);
+    c.res.writeHead(302, { location: provider.authorizeUrl({ state, redirectUri: `${config.publicBaseUrl}/v1/auth/callback` }), 'cache-control': 'no-store' }).end();
+  });
+
   add('GET', '/v1/auth/callback', 'none', async (c) => {
     const state = c.url.searchParams.get('state') ?? '';
     const code = c.url.searchParams.get('code') ?? '';
     const st = q.get('SELECT * FROM oauth_states WHERE state = ?', state);
     if (st) q.run('DELETE FROM oauth_states WHERE state = ?', state); // single use
-    const fail = (msg: string) => htmlOut(c.res, 400, renderMessagePage('Sign-in failed', msg));
-    if (!st || st.expires_at <= now()) return fail('This sign-in link expired. Go back to SixStack and try again.');
-    const provider = providers.find((p) => p.id === st.provider)!;
-    if (!code || c.url.searchParams.get('error')) return fail('Sign-in was cancelled.');
+    const valid = !!st && st.expires_at > now();
+    const isAdmin = valid && st!.client_redirect === 'admin';
+    // Desktop sign-ins go back to the app's loopback page with an error code so it can say what happened at once.
+    const fail = (kind: keyof typeof SIGN_IN_ERRORS) => {
+      if (valid && !isAdmin) { const d = new URL(st!.client_redirect); d.searchParams.set('error', kind); return void c.res.writeHead(302, { location: d.toString(), 'cache-control': 'no-store' }).end(); }
+      htmlOut(c.res, 400, renderMessagePage('Sign-in failed', SIGN_IN_ERRORS[kind], { kind: 'error', next: isAdmin ? 'Go back to the console and try again.' : 'Return to SixStack and start again.' }));
+    };
+    if (!valid) return fail('expired');
+    const provider = providers.find((p) => p.id === st!.provider)!;
+    if (!code || c.url.searchParams.get('error')) return fail('cancelled');
     let ident;
     try { ident = await provider.exchange({ code, redirectUri: `${config.publicBaseUrl}/v1/auth/callback` }); }
-    catch { return fail('The sign-in provider rejected the request.'); }
-    if (config.allowList.length && !matches(config.allowList, provider.id, ident.subject, ident.email)) return fail('This account is not on the beta list.');
+    catch { return fail('provider'); }
+    if (!matches(config.allowList, provider.id, ident.subject, ident.email)) return fail('not_allowed');
     let acct = q.get('SELECT * FROM accounts WHERE provider=? AND subject=?', provider.id, ident.subject);
     const role = matches(config.admins, provider.id, ident.subject, ident.email) ? 'staff' : 'user';
+    if (isAdmin && role !== 'staff') return fail('not_allowed');
+    if (acct?.status === 'pending_deletion' && acct.delete_after <= now()) {
+      finalizeDeletions();
+      acct = undefined;
+    }
     if (!acct) {
+      // No public name or game username until the person chooses one and explicitly accepts the terms.
       const id = newId();
-      const name = uniqueDefaultName(ident.name);
-      q.run('INSERT INTO accounts (id, provider, subject, email, display_name, display_name_ci, created_at, role) VALUES (?,?,?,?,?,?,?,?)', id, provider.id, ident.subject, ident.email ?? null, name, name.toLowerCase(), now(), role);
+      q.run('INSERT INTO accounts (id, provider, subject, email, created_at, role) VALUES (?,?,?,?,?,?)', id, provider.id, ident.subject, ident.email ?? null, now(), role);
       acct = q.get('SELECT * FROM accounts WHERE id=?', id)!;
-    } else q.run('UPDATE accounts SET role=?, email=COALESCE(?, email) WHERE id=?', role, ident.email ?? null, acct.id);
-    if (acct.status !== 'active') return fail('This account is suspended.');
+    } else q.run('UPDATE accounts SET role=?, email=? WHERE id=?', role, ident.email ?? null, acct.id);
+    if (acct.status === 'suspended') return fail('suspended');
+    let restored = 0;
+    if (acct.status === 'pending_deletion') { // signing in again inside the grace period cancels the deletion
+      q.run(`UPDATE accounts SET status='active', delete_after=NULL WHERE id=?`, acct.id);
+      audit(acct.id, 'account', acct.id, 'deletion-cancelled');
+      restored = 1;
+    } else if (acct.status !== 'active') return fail('suspended');
+    if (isAdmin) {
+      const token = newId(32);
+      q.run('INSERT INTO sessions (token_hash, account_id, created_at, expires_at) VALUES (?,?,?,?)', sha(token), acct.id, now(), now() + 12 * 3_600_000);
+      return void c.res.writeHead(302, { location: '/admin', 'cache-control': 'no-store', 'set-cookie': `${ADMIN_COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${12 * 3600}${config.publicBaseUrl.startsWith('https:') ? '; Secure' : ''}` }).end();
+    }
     const ticket = newId(24);
-    q.run('INSERT INTO login_tickets (ticket_hash, account_id, challenge, expires_at) VALUES (?,?,?,?)', sha(ticket), acct.id, st.challenge, now() + 2 * 60_000);
-    const dest = new URL(st.client_redirect);
+    q.run('INSERT INTO login_tickets (ticket_hash, account_id, challenge, expires_at, restored) VALUES (?,?,?,?,?)', sha(ticket), acct.id, st!.challenge, now() + 2 * 60_000, restored);
+    const dest = new URL(st!.client_redirect);
     dest.searchParams.set('ticket', ticket);
     c.res.writeHead(302, { location: dest.toString(), 'cache-control': 'no-store' }).end();
   });
@@ -216,41 +294,96 @@ export function createApp(deps: Deps) {
     if (t) q.run('DELETE FROM login_tickets WHERE ticket_hash = ?', t.ticket_hash); // single use
     const verifierHash = crypto.createHash('sha256').update(str(b.verifier, 'verifier', 200)).digest('base64url');
     if (!t || t.expires_at <= now() || t.challenge !== verifierHash) throw new ApiError(401, 'bad_ticket', 'Sign-in could not be completed. Try again.');
+    const account = q.get('SELECT * FROM accounts WHERE id=?', t.account_id);
+    if (!account || account.status !== 'active' || !matches(config.allowList, account.provider, account.subject, account.email)) throw new ApiError(403, 'not_allowed', SIGN_IN_ERRORS.not_allowed);
     const token = newId(32);
     const expiresAt = now() + config.sessionTtlMs;
     q.run('INSERT INTO sessions (token_hash, account_id, created_at, expires_at) VALUES (?,?,?,?)', sha(token), t.account_id, now(), expiresAt);
-    return { token, expiresAt, account: accountView(q.get('SELECT * FROM accounts WHERE id=?', t.account_id)!) };
+    return { token, expiresAt, restored: !!t.restored, account: accountView(account) };
   });
 
   add('DELETE', '/v1/auth/session', 'user', (c) => { q.run('DELETE FROM sessions WHERE token_hash=?', sha(c.token!)); return { ok: true }; });
 
   // ---------- me ----------
   add('GET', '/v1/me', 'user', (c) => accountView(c.account!));
+
+  add('GET', '/v1/me/name-available', 'user', (c) => {
+    const name = c.url.searchParams.get('name') ?? '';
+    const problem = validateDisplayName(name);
+    if (problem) return { available: false, problem };
+    const taken = q.get('SELECT id FROM accounts WHERE display_name_ci = ? AND id != ?', name.trim().toLowerCase(), c.account!.id);
+    return taken ? { available: false, problem: 'That display name is taken.' } : { available: true };
+  });
+
+  /** First-time account creation: the step after OAuth. Nothing else works until it is done. */
+  add('POST', '/v1/me/setup', 'user', async (c) => {
+    if (c.account!.setup_done) throw new ApiError(409, 'already_setup', 'Your account is already set up.');
+    const b = await readJson(c.req);
+    exact(b, ['displayName', 'gameUsername', 'ageConfirmed', 'acceptTerms', 'acceptPrivacy', 'termsVersion'], ['displayName', 'ageConfirmed', 'acceptTerms', 'acceptPrivacy', 'termsVersion']);
+    const name = validName(b.displayName);
+    if (q.get('SELECT id FROM accounts WHERE display_name_ci = ? AND id != ?', name.toLowerCase(), c.account!.id)) throw new ApiError(409, 'name_taken', 'That display name is taken.');
+    const gp = validateGameUsername(b.gameUsername);
+    if (gp) throw new ApiError(400, 'bad_game_username', gp);
+    if (b.ageConfirmed !== true) throw new ApiError(400, 'age_required', `You must be ${MIN_AGE} or older to create an account.`);
+    if (b.acceptTerms !== true || b.acceptPrivacy !== true || b.termsVersion !== TERMS_VERSION) throw new ApiError(400, 'terms_required', 'Accept the Terms and Privacy summary to continue.');
+    const game = typeof b.gameUsername === 'string' && b.gameUsername.trim() ? b.gameUsername.trim() : null;
+    q.run('UPDATE accounts SET display_name=?, display_name_ci=?, game_username=?, setup_done=1, terms_version=?, age_confirmed_at=? WHERE id=?', name, name.toLowerCase(), game, TERMS_VERSION, now(), c.account!.id);
+    for (const kind of ['terms', 'privacy']) q.run('INSERT INTO consents (id, account_id, clip_id, kind, text_version, accepted_at) VALUES (?,?,?,?,?,?)', newId(), c.account!.id, null, kind, TERMS_VERSION, now());
+    c.res.statusCode = 201;
+    return accountView(q.get('SELECT * FROM accounts WHERE id=?', c.account!.id)!);
+  });
+
   add('PATCH', '/v1/me', 'user', async (c) => {
     const b = await readJson(c.req);
-    exact(b, ['displayName', 'bio']);
+    exact(b, ['displayName', 'bio', 'gameUsername']);
     if (b.displayName !== undefined) {
+      limit(`rename:${c.account!.id}`, 5, DAY);
       const name = validName(b.displayName);
       const taken = q.get('SELECT id FROM accounts WHERE display_name_ci = ? AND id != ?', name.toLowerCase(), c.account!.id);
       if (taken) throw new ApiError(409, 'name_taken', 'That display name is taken.');
       q.run('UPDATE accounts SET display_name=?, display_name_ci=? WHERE id=?', name, name.toLowerCase(), c.account!.id);
     }
-    if (b.bio !== undefined) q.run('UPDATE accounts SET bio=? WHERE id=?', str(b.bio, 'bio', 200).replace(/[\u0000-\u001f\u007f]/g, ' '), c.account!.id);
+    if (b.bio !== undefined) q.run('UPDATE accounts SET bio=? WHERE id=?', str(b.bio, 'bio', MAX_BIO_LENGTH).replace(/[\u0000-\u001f\u007f]/g, ' '), c.account!.id);
+    if (b.gameUsername !== undefined) {
+      const gp = validateGameUsername(b.gameUsername);
+      if (gp) throw new ApiError(400, 'bad_game_username', gp);
+      q.run('UPDATE accounts SET game_username=? WHERE id=?', typeof b.gameUsername === 'string' && b.gameUsername.trim() ? b.gameUsername.trim() : null, c.account!.id);
+    }
     return accountView(q.get('SELECT * FROM accounts WHERE id=?', c.account!.id)!);
   });
+
+  /** Schedules deletion: the account and its clips disappear at once; signing in within the grace period undoes it. */
   add('DELETE', '/v1/me', 'user', (c) => {
     const id = c.account!.id;
-    for (const clip of q.all('SELECT id FROM clips WHERE owner_id=?', id)) purgeClip(clip.id);
+    const deleteAfter = now() + config.deletionGraceDays * DAY;
+    q.run(`UPDATE accounts SET status='pending_deletion', delete_after=? WHERE id=?`, deleteAfter, id);
     q.run('DELETE FROM sessions WHERE account_id=?', id);
-    q.run('DELETE FROM login_tickets WHERE account_id=?', id);
-    q.run('DELETE FROM blocks WHERE blocker_id=? OR blocked_id=?', id, id);
-    q.run('DELETE FROM reports WHERE reporter_id=?', id);
-    q.run('DELETE FROM consents WHERE account_id=?', id);
-    q.run('DELETE FROM idempotency WHERE account_id=?', id);
-    q.run(`UPDATE accounts SET status='deleted', deleted_at=?, provider=NULL, subject=NULL, email=NULL, display_name=NULL, display_name_ci=NULL, bio='', role='user' WHERE id=?`, now(), id);
-    audit(null, 'account', id, 'self-delete');
-    return { ok: true };
+    audit(null, 'account', id, 'self-delete-scheduled');
+    return { ok: true, deleteAfter, graceDays: config.deletionGraceDays };
   });
+
+  /** Final deletion after the grace period: removes everything the account made and tombstones the row. */
+  function finalizeDeletions() {
+    let n = 0;
+    for (const a of q.all(`SELECT id FROM accounts WHERE status='pending_deletion' AND delete_after <= ?`, now())) {
+      const id = a.id;
+      for (const clip of q.all('SELECT id FROM clips WHERE owner_id=?', id)) purgeClip(clip.id);
+      q.run('DELETE FROM comments WHERE account_id=?', id);
+      q.run('DELETE FROM reactions WHERE account_id=?', id);
+      q.run('DELETE FROM votes WHERE voter_id=?', id);
+      q.run('DELETE FROM views WHERE viewer_key=?', id);
+      q.run('DELETE FROM sessions WHERE account_id=?', id);
+      q.run('DELETE FROM login_tickets WHERE account_id=?', id);
+      q.run('DELETE FROM blocks WHERE blocker_id=? OR blocked_id=?', id, id);
+      q.run('DELETE FROM reports WHERE reporter_id=?', id);
+      q.run('DELETE FROM consents WHERE account_id=?', id);
+      q.run('DELETE FROM idempotency WHERE account_id=?', id);
+      q.run(`UPDATE accounts SET status='deleted', deleted_at=?, delete_after=NULL, provider=NULL, subject=NULL, email=NULL, display_name=NULL, display_name_ci=NULL, bio='', game_username=NULL, role='user' WHERE id=?`, now(), id);
+      audit(null, 'account', id, 'self-delete');
+      n++;
+    }
+    return n;
+  }
 
   // ---------- clips ----------
   add('POST', '/v1/clips', 'user', async (c) => {
@@ -262,13 +395,14 @@ export function createApp(deps: Deps) {
       if (clip && clip.upload_state === 'pending') return { clip: clipView(clip, acct.id), upload: uploadInfo(clip) };
     }
     const b = await readJson(c.req);
-    exact(b, ['clipId', 'title', 'hero', 'visibility', 'consent', 'sizeBytes'], ['clipId', 'title', 'visibility', 'consent', 'sizeBytes']);
+    exact(b, ['clipId', 'title', 'hero', 'finals', 'visibility', 'consent', 'sizeBytes'], ['clipId', 'title', 'visibility', 'consent', 'sizeBytes']);
     const consent = b.consent;
     if (!consent || typeof consent !== 'object' || Array.isArray(consent)) throw new ApiError(400, 'consent_required', 'Consent is required.');
     exact(consent, ['textVersion', 'acceptedAt', 'ownsContent', 'understandsNamesVisible']);
     if (b.visibility !== 'public' && b.visibility !== 'unlisted') throw new ApiError(400, 'bad_visibility', 'Visibility must be public or unlisted.');
     if (typeof b.clipId !== 'string' || b.clipId.length > 100 || typeof b.title !== 'string') throw new ApiError(400, 'bad_field', 'Invalid clip fields.');
     if (b.hero !== undefined && (typeof b.hero !== 'string' || !/^[A-Za-z0-9 .'&-]{1,40}$/.test(b.hero))) throw new ApiError(400, 'bad_hero', 'Invalid hero.');
+    if (b.finals !== undefined && (!Number.isInteger(b.finals) || b.finals < 0 || b.finals > 99)) throw new ApiError(400, 'bad_finals', 'finals must be a whole number from 0 to 99.');
     const req: PublishClipRequest = { clipId: b.clipId, title: b.title, hero: b.hero, visibility: b.visibility, consent: consent as PublishClipRequest['consent'] };
     const problem = validatePublishRequest(req);
     if (problem) throw new ApiError(400, 'consent_required', problem);
@@ -277,11 +411,13 @@ export function createApp(deps: Deps) {
     if (size > config.maxClipBytes) throw new ApiError(413, 'clip_too_large', `Clips are limited to ${Math.round(config.maxClipBytes / 1048576)} MB.`);
     const u = usage(acct.id);
     if (u.n + 1 > config.quotaClips || u.bytes + size > config.quotaBytes) throw new ApiError(403, 'quota_exceeded', 'You have reached your hosting quota. Delete a shared clip to make room.');
-    if ((q.get(`SELECT COUNT(*) n FROM clips WHERE owner_id=? AND created_at > ?`, acct.id, now() - 86_400_000) as Row).n >= 20) throw new ApiError(429, 'upload_limit', 'Daily upload limit reached.');
+    const total = (q.get(`SELECT COALESCE(SUM(size_bytes),0) bytes FROM clips WHERE upload_state IN ('pending','ready')`) as Row).bytes;
+    if (total + size > config.totalQuotaBytes) throw new ApiError(507, 'server_full', 'The beta server has no room for more clips right now. Try again later.');
+    if ((q.get(`SELECT COUNT(*) n FROM clips WHERE owner_id=? AND created_at > ?`, acct.id, now() - DAY) as Row).n >= config.uploadsPerDay) throw new ApiError(429, 'upload_limit', 'Daily upload limit reached.');
     const id = newId(10);
     const storageKey = newId(16);
-    q.run(`INSERT INTO clips (id, owner_id, local_clip_id, title, hero, size_bytes, visibility, moderation, upload_state, storage_key, created_at) VALUES (?,?,?,?,?,?,?, 'pending','pending',?,?)`,
-      id, acct.id, b.clipId, b.title.trim(), b.hero ?? null, size, b.visibility, storageKey, now());
+    q.run(`INSERT INTO clips (id, owner_id, local_clip_id, title, hero, finals, size_bytes, visibility, moderation, upload_state, storage_key, created_at) VALUES (?,?,?,?,?,?,?,?, 'pending','pending',?,?)`,
+      id, acct.id, b.clipId, b.title.trim(), b.hero ?? null, b.finals ?? null, size, b.visibility, storageKey, now());
     q.run('INSERT INTO consents (id, account_id, clip_id, kind, text_version, accepted_at) VALUES (?,?,?,?,?,?)', newId(), acct.id, id, 'publish', CONSENT_TEXT_VERSION, now());
     if (typeof key === 'string') q.run('INSERT OR REPLACE INTO idempotency (account_id, key, clip_id) VALUES (?,?,?)', acct.id, key.slice(0, 100), id);
     c.res.statusCode = 201;
@@ -309,7 +445,18 @@ export function createApp(deps: Deps) {
     return undefined;
   });
 
-  add('POST', '/v1/clips/:id/complete', 'user', (c) => {
+  /** Best-effort server thumbnail; a clip is fully usable without one (a placeholder card is served). */
+  async function makeThumb(clipId: string): Promise<void> {
+    const clip = q.get('SELECT * FROM clips WHERE id=?', clipId);
+    if (!clip || clip.upload_state !== 'ready' || !clip.storage_key || clip.thumb_key) return;
+    const key = newId(16);
+    const ok = await thumbnailer(storage.path(clip.storage_key), storage.thumbPath(key), clip.duration_ms ?? 0).catch(() => false);
+    const still = q.get('SELECT upload_state FROM clips WHERE id=?', clipId);
+    if (ok && storage.hasThumb(key) && still?.upload_state === 'ready') q.run('UPDATE clips SET thumb_key=? WHERE id=?', key, clipId);
+    else storage.deleteThumb(key);
+  }
+
+  add('POST', '/v1/clips/:id/complete', 'user', async (c) => {
     const clip = q.get('SELECT * FROM clips WHERE id=? AND owner_id=?', c.params[0], c.account!.id);
     if (!clip || clip.upload_state !== 'pending') throw new ApiError(404, 'not_found', 'No pending upload with that id.');
     const reject = (code: string, msg: string, status = 422): never => { purgeClip(clip.id); throw new ApiError(status, code, msg); };
@@ -318,9 +465,10 @@ export function createApp(deps: Deps) {
     if (size > config.maxClipBytes) reject('clip_too_large', 'File is too large.', 413);
     const info = probeMp4(storage.path(clip.storage_key));
     if ('error' in info) return reject('bad_media', info.error);
-    if (info.durationMs > config.maxClipSeconds * 1000 + 500) return reject('clip_too_long', `Clips are limited to ${config.maxClipSeconds} seconds.`);
+    if (info.durationMs > config.maxClipSeconds * 1000) return reject('clip_too_long', `Shared clips are limited to ${config.maxClipSeconds} seconds.`);
     // The uploading user approves their own post: no staff pre-approval. Takedown/removal remain staff powers.
     q.run(`UPDATE clips SET upload_state='ready', moderation='approved', duration_ms=?, size_bytes=?, published_at=? WHERE id=?`, info.durationMs, size, now(), clip.id);
+    await makeThumb(clip.id);
     return { clip: clipView(q.get('SELECT * FROM clips WHERE id=?', clip.id)!, c.account!.id) };
   });
 
@@ -339,11 +487,15 @@ export function createApp(deps: Deps) {
     const clip = q.get('SELECT * FROM clips WHERE id=? AND owner_id=?', c.params[0], c.account!.id);
     if (!clip || clip.upload_state !== 'ready') throw new ApiError(404, 'not_found', 'Clip not found.');
     const b = await readJson(c.req);
-    exact(b, ['title', 'visibility']);
+    exact(b, ['title', 'visibility', 'commentsEnabled']);
     if (b.title !== undefined) {
       const t = str(b.title, 'title', MAX_TITLE_LENGTH, 1).trim();
       if (/[\u0000-\u001f\u007f]/.test(t)) throw new ApiError(400, 'bad_field', 'title is invalid.');
       q.run('UPDATE clips SET title=? WHERE id=?', t, clip.id);
+    }
+    if (b.commentsEnabled !== undefined) {
+      if (typeof b.commentsEnabled !== 'boolean') throw new ApiError(400, 'bad_field', 'commentsEnabled must be true or false.');
+      q.run('UPDATE clips SET comments_off=? WHERE id=?', b.commentsEnabled ? 0 : 1, clip.id);
     }
     if (b.visibility !== undefined) {
       if (!['private', 'unlisted', 'public'].includes(b.visibility)) throw new ApiError(400, 'bad_visibility', 'Invalid visibility.');
@@ -364,27 +516,21 @@ export function createApp(deps: Deps) {
     return { ok: true };
   });
 
-  add('GET', '/v1/feed', 'optional', (c) => {
-    const cursor = c.url.searchParams.get('cursor');
-    const [cAt, cId] = cursor ? cursor.split('.') : ['', ''];
-    const rows = q.all(`SELECT c.* FROM clips c JOIN accounts a ON a.id=c.owner_id
-      WHERE c.visibility='public' AND c.moderation='approved' AND c.upload_state='ready' AND a.status='active'
-      ${cursor ? 'AND (c.published_at < ? OR (c.published_at = ? AND c.id < ?))' : ''}
-      ORDER BY c.published_at DESC, c.id DESC LIMIT 100`, ...(cursor ? [Number(cAt), Number(cAt), cId] : []))
-      .filter((r) => !blockedEitherWay(c.account?.id, r.owner_id)).slice(0, 20);
-    const last = rows[rows.length - 1];
-    return { clips: rows.map((r) => clipView(r, c.account?.id)), nextCursor: rows.length === 20 ? `${last.published_at}.${last.id}` : undefined };
-  });
-
-  // ---------- media + public page ----------
-  add('GET', '/media/:id', 'none', (c) => {
+  // ---------- media + thumbnails ----------
+  /** Signed-URL access check shared by video and thumbnail. Unpublish revokes live links at once. */
+  function mediaClip(c: Ctx, sigScope: (s: string) => string) {
     const scope = c.url.searchParams.get('scope') ?? '';
     const exp = Number(c.url.searchParams.get('exp'));
     const clip = q.get('SELECT * FROM clips WHERE id=?', c.params[0]);
-    if (!clip || (scope !== 'pub' && scope !== 'own') || !storage.verify('GET', scope, clip.id, exp, c.url.searchParams.get('sig') ?? '', now())) throw new ApiError(404, 'not_found', 'Not found.');
+    if (!clip || (scope !== 'pub' && scope !== 'own') || !storage.verify('GET', sigScope(scope), clip.id, exp, c.url.searchParams.get('sig') ?? '', now())) throw new ApiError(404, 'not_found', 'Not found.');
     const live = clip.upload_state === 'ready' && clip.moderation !== 'removed' && clip.storage_key;
-    const publicOk = clip.moderation === 'approved' && clip.visibility !== 'private' && q.get('SELECT status FROM accounts WHERE id=?', clip.owner_id)?.status === 'active';
-    if (!live || (scope === 'pub' && !publicOk)) throw new ApiError(404, 'not_found', 'Not found.'); // unpublish revokes live links at once
+    const publicOk = clip.moderation === 'approved' && clip.visibility !== 'private';
+    if (!live || !q.get(`SELECT 1 FROM accounts WHERE id=? AND status='active' AND setup_done=1`, clip.owner_id) || (scope === 'pub' && !publicOk)) throw new ApiError(404, 'not_found', 'Not found.');
+    return clip;
+  }
+
+  add('GET', '/media/:id', 'none', (c) => {
+    const clip = mediaClip(c, (s) => s);
     const size = storage.size(clip.storage_key);
     if (size === undefined) throw new ApiError(404, 'not_found', 'Not found.');
     const m = /^bytes=(\d*)-(\d*)$/.exec(String(c.req.headers.range ?? ''));
@@ -398,19 +544,24 @@ export function createApp(deps: Deps) {
       'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'content-length': end - start + 1, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff',
       ...(status === 206 ? { 'content-range': `bytes ${start}-${end}/${size}` } : {}),
     });
-    storage.open(clip.storage_key, { start, end }).pipe(c.res);
+    storage.open(clip.storage_key, { start, end }).on('error', () => c.res.destroy()).pipe(c.res);
     return undefined;
   });
 
-  add('GET', '/c/:id', 'none', (c) => {
-    const clip = viewable(q.get('SELECT * FROM clips WHERE id=?', c.params[0]));
-    if (!clip) return htmlOut(c.res, 404, renderMessagePage('Clip not found', 'This clip does not exist or is no longer shared.'));
-    htmlOut(c.res, 200, renderClipPage({ title: clip.title, hero: clip.hero ?? undefined, owner: ownerName(clip.owner_id), mediaUrl: mediaUrl(clip, 'pub'), baseUrl: config.publicBaseUrl }));
+  add('GET', '/thumb/:id', 'none', (c) => {
+    const clip = mediaClip(c, (s) => s + 't');
+    const real = clip.thumb_key && storage.hasThumb(clip.thumb_key);
+    const body = real ? storage.readThumb(clip.thumb_key) : Buffer.from(placeholderSvg(clip.title, clip.hero ?? undefined));
+    c.res.writeHead(200, {
+      'content-type': real ? 'image/jpeg' : 'image/svg+xml', 'content-length': body.length, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff',
+      'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    }).end(body);
+    return undefined;
   });
 
   // ---------- blocks and reports ----------
   add('PUT', '/v1/blocks/:accountId', 'user', (c) => {
-    const target = q.get(`SELECT id FROM accounts WHERE id=? AND status!='deleted'`, c.params[0]);
+    const target = q.get(`SELECT id FROM accounts WHERE id=? AND status='active'`, c.params[0]);
     if (!target || target.id === c.account!.id) throw new ApiError(400, 'bad_target', 'You cannot block that account.');
     q.run('INSERT OR IGNORE INTO blocks (blocker_id, blocked_id, created_at) VALUES (?,?,?)', c.account!.id, target.id, now());
     return { ok: true };
@@ -422,7 +573,7 @@ export function createApp(deps: Deps) {
     limit(`report:${c.account!.id}`, 10, 3_600_000);
     const b = await readJson(c.req);
     exact(b, ['targetType', 'targetId', 'reason', 'note'], ['targetType', 'targetId', 'reason']);
-    if (b.targetType !== 'clip' && b.targetType !== 'account') throw new ApiError(400, 'bad_target', 'targetType must be clip or account.');
+    if (b.targetType !== 'clip' && b.targetType !== 'account' && b.targetType !== 'comment') throw new ApiError(400, 'bad_target', 'targetType must be clip, comment or account.');
     if (!REPORT_REASONS.includes(b.reason)) throw new ApiError(400, 'bad_reason', 'Unknown report reason.');
     const targetId = str(b.targetId, 'targetId', 100, 1);
     const note = b.note === undefined ? '' : str(b.note, 'note', 500);
@@ -431,6 +582,10 @@ export function createApp(deps: Deps) {
       const clip = viewable(q.get('SELECT * FROM clips WHERE id=?', targetId), c.account!.id);
       if (!clip) throw new ApiError(404, 'not_found', 'Clip not found.');
       owner = clip.owner_id;
+    } else if (b.targetType === 'comment') {
+      const cm = q.get('SELECT * FROM comments WHERE id=?', targetId);
+      if (!cm || !viewable(q.get('SELECT * FROM clips WHERE id=?', cm.clip_id), c.account!.id)) throw new ApiError(404, 'not_found', 'Comment not found.');
+      owner = cm.account_id;
     } else {
       if (!q.get(`SELECT 1 x FROM accounts WHERE id=? AND status='active'`, targetId)) throw new ApiError(404, 'not_found', 'Account not found.');
       owner = targetId;
@@ -448,47 +603,14 @@ export function createApp(deps: Deps) {
     return { ok: true };
   });
 
-  // ---------- staff / owner admin ----------
-  add('GET', '/v1/admin/reports', 'admin', (c) => ({ reports: q.all(`SELECT * FROM reports WHERE state=? ORDER BY created_at LIMIT 200`, c.url.searchParams.get('state') ?? 'open') }));
-  add('POST', '/v1/admin/reports/:id/resolve', 'admin', async (c) => {
-    const b = await readJson(c.req); exact(b, ['state'], ['state']);
-    if (b.state !== 'actioned' && b.state !== 'dismissed') throw new ApiError(400, 'bad_state', 'state must be actioned or dismissed.');
-    const r = q.run('UPDATE reports SET state=?, handled_by=?, handled_at=? WHERE id=?', b.state, c.account!.id, now(), c.params[0]);
-    if (!r.changes) throw new ApiError(404, 'not_found', 'Report not found.');
-    audit(c.account!.id, 'report', c.params[0], b.state);
-    return { ok: true };
-  });
-  add('POST', '/v1/admin/clips/:id/remove', 'admin', async (c) => {
-    const b = await readJson(c.req); exact(b, ['reason'], ['reason']);
-    const reason = str(b.reason, 'reason', 300, 1);
-    if (!q.get('SELECT 1 x FROM clips WHERE id=?', c.params[0])) throw new ApiError(404, 'not_found', 'Clip not found.');
-    purgeClip(c.params[0], { removed: reason }); // takedown purges the stored copy too
-    audit(c.account!.id, 'clip', c.params[0], 'remove', reason);
-    return { ok: true };
-  });
-  add('POST', '/v1/admin/clips/:id/approve', 'admin', (c) => {
-    const r = q.run(`UPDATE clips SET moderation='approved', moderation_reason=NULL WHERE id=? AND moderation='limited'`, c.params[0]);
-    if (!r.changes) throw new ApiError(404, 'not_found', 'No limited clip with that id.');
-    audit(c.account!.id, 'clip', c.params[0], 'approve');
-    return { ok: true };
-  });
-  add('POST', '/v1/admin/accounts/:id/suspend', 'admin', async (c) => {
-    const b = await readJson(c.req); exact(b, ['reason'], ['reason']);
-    const r = q.run(`UPDATE accounts SET status='suspended' WHERE id=? AND status='active' AND role!='staff'`, c.params[0]);
-    if (!r.changes) throw new ApiError(404, 'not_found', 'No active account with that id.');
-    q.run('DELETE FROM sessions WHERE account_id=?', c.params[0]);
-    audit(c.account!.id, 'account', c.params[0], 'suspend', str(b.reason, 'reason', 300, 1));
-    return { ok: true };
-  });
-  add('POST', '/v1/admin/accounts/:id/restore', 'admin', (c) => {
-    const r = q.run(`UPDATE accounts SET status='active' WHERE id=? AND status='suspended'`, c.params[0]);
-    if (!r.changes) throw new ApiError(404, 'not_found', 'No suspended account with that id.');
-    audit(c.account!.id, 'account', c.params[0], 'restore');
-    return { ok: true };
-  });
+  const social = registerSocial(ctx);
+  registerAdmin(ctx, { providers: providers.map((p) => p.id), social });
+  registerPages(ctx, social);
+  add('GET', '/terms', 'none', (c) => htmlOut(c.res, 200, renderPolicyPage('terms', config)));
+  add('GET', '/privacy', 'none', (c) => htmlOut(c.res, 200, renderPolicyPage('privacy', config)));
 
   // ---------- housekeeping ----------
-  /** Hourly: drop expired sessions/tickets, abandon uploads never completed within 24 h (purging their bytes). */
+  /** Hourly: drop expired sessions/tickets, abandon stale uploads, finish account deletions, freeze yesterday's Clip of the Day. */
   function sweep() {
     const t = now();
     q.run('DELETE FROM sessions WHERE expires_at <= ?', t);
@@ -496,49 +618,62 @@ export function createApp(deps: Deps) {
     q.run('DELETE FROM login_tickets WHERE expires_at <= ?', t);
     for (const [k, b] of buckets) if (b.reset <= t) buckets.delete(k);
     let purged = 0;
-    for (const c of q.all(`SELECT id FROM clips WHERE upload_state='pending' AND created_at < ?`, t - 86_400_000)) { purgeClip(c.id); purged++; }
-    storage.sweepPartials(t, 86_400_000);
-    return { purged };
+    for (const c of q.all(`SELECT id FROM clips WHERE upload_state='pending' AND created_at < ?`, t - DAY)) { purgeClip(c.id); purged++; }
+    storage.sweepPartials(t, DAY);
+    const deleted = finalizeDeletions();
+    q.run('DELETE FROM views WHERE at < ?', t - 400 * DAY);
+    social.freezeThrough(dayKey(t - DAY));
+    return { purged, deleted };
   }
 
-  function htmlOut(res: http.ServerResponse, status: number, body: string) {
-    res.writeHead(status, {
-      'content-type': 'text/html; charset=utf-8', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'cache-control': 'no-store',
-      'content-security-policy': "default-src 'none'; media-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-    }).end(body);
+  /** Make thumbnails for ready clips that have none (e.g. ffmpeg was missing at upload time). A few per call. */
+  async function backfillThumbs(max = 5) {
+    for (const r of q.all(`SELECT id FROM clips WHERE upload_state='ready' AND thumb_key IS NULL AND storage_key IS NOT NULL ORDER BY created_at DESC LIMIT ?`, max)) await makeThumb(r.id);
   }
 
   const handler: http.RequestListener = async (req, res) => {
-    const url = new URL(req.url ?? '/', 'http://x');
+    res.setHeader('x-robots-tag', 'noindex, nofollow, noarchive, nosnippet');
+    res.setHeader('referrer-policy', 'no-referrer');
     const send = (status: number, body: unknown) => {
       if (res.headersSent) return;
-      res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end(JSON.stringify(body));
+      res.writeHead(status, { 'content-type': 'application/json', ...SECURITY_HEADERS }).end(JSON.stringify(body));
     };
     try {
+      let url: URL;
+      try { url = new URL(req.url ?? '/', 'http://x'); }
+      catch { throw new ApiError(400, 'bad_url', 'Invalid request URL.'); }
       for (const r of routes) {
         const m = r.method === req.method ? r.re.exec(url.pathname) : null;
         if (!m) continue;
-        limit(`ip:${req.socket.remoteAddress}`, 600, 60_000);
+        limit(`ip:${clientIp(req)}`, 600, 60_000);
         const header = req.headers.authorization;
-        const token = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7) : undefined;
+        let token = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7) : undefined;
+        // The staff console uses an HttpOnly cookie; it must also send a custom header so cross-site forms cannot ride it.
+        if (!token && url.pathname.startsWith('/v1/admin') && req.headers['x-sixstack-admin'] === '1') {
+          token = /(?:^|;\s*)sixstack_admin=([\w-]+)/.exec(String(req.headers.cookie ?? ''))?.[1];
+        }
         const account = sessionAccount(token);
-        if (r.auth === 'user' || r.auth === 'admin') {
+        if (account) limit(`acct:${account.id}`, 120, 60_000);
+        if (r.auth === 'user' || r.auth === 'admin' || (r.auth === 'optional' && !config.publicDiscovery)) {
           if (!account) throw new ApiError(401, 'unauthorized', 'Sign in required.');
           if (r.auth === 'admin' && account.role !== 'staff') throw new ApiError(403, 'forbidden', 'Staff only.');
-          limit(`acct:${account.id}`, 60, 60_000);
+          if (!account.setup_done && r.auth !== 'admin' && !(SETUP_OK.test(url.pathname) && req.method !== 'PATCH')) throw new ApiError(403, 'setup_required', 'Finish creating your account first.');
         }
-        const ctx: Ctx = { req, res, url, params: m.slice(1).map(decodeURIComponent), account, token };
-        const out = await r.handler(ctx);
+        const ctx2: Ctx = { req, res, url, params: m.slice(1).map(decodeURIComponent), account, token };
+        const out = await r.handler(ctx2);
         if (!res.headersSent && !res.writableEnded) send(res.statusCode === 204 ? 204 : res.statusCode === 201 ? 201 : 200, out);
         return;
       }
       throw new ApiError(404, 'not_found', 'No such endpoint.');
     } catch (e) {
-      if (e instanceof ApiError) return send(e.status, { code: e.code, message: e.message });
+      if (e instanceof ApiError) {
+        if (!req.url?.startsWith('/v1') && !res.headersSent && req.method === 'GET' && !req.url?.startsWith('/media') && !req.url?.startsWith('/thumb')) return htmlOut(res, e.status, renderMessagePage(e.status === 429 ? 'Slow down' : 'Not found', e.message));
+        return send(e.status, { code: e.code, message: e.message });
+      }
       console.error('community server error', e);
       send(500, { code: 'internal', message: 'Something went wrong.' });
     }
   };
 
-  return { handler, sweep, now };
+  return { handler, sweep, now, backfillThumbs, finalizeDeletions };
 }

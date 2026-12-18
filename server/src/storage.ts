@@ -43,6 +43,22 @@ export class Storage {
     }
   }
 
+  private thumbFile(key: string): string {
+    if (!/^[A-Za-z0-9_-]{8,64}$/.test(key)) throw new Error('bad storage key');
+    return path.join(this.root, 'objects', `${key}.jpg`);
+  }
+  thumbPath(key: string): string { return this.thumbFile(key); }
+  hasThumb(key: string): boolean { return fs.existsSync(this.thumbFile(key)); }
+  readThumb(key: string): Buffer { return fs.readFileSync(this.thumbFile(key)); }
+  deleteThumb(key: string): void { fs.rmSync(this.thumbFile(key), { force: true }); }
+  /** Total bytes of all stored clip videos (thumbnails are small and not counted). */
+  totalBytes(): number {
+    let n = 0;
+    const dir = path.join(this.root, 'objects');
+    for (const f of fs.readdirSync(dir)) if (f.endsWith('.mp4')) n += fs.statSync(path.join(dir, f)).size;
+    return n;
+  }
+
   size(key: string): number | undefined {
     try { return fs.statSync(this.file(key)).size; } catch { return undefined; }
   }

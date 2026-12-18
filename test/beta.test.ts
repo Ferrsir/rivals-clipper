@@ -40,3 +40,17 @@ test('feedback requires bounded text and includes optional files only by consent
   const signature = Buffer.from([137,80,78,71,13,10,26,10]);
   assert.deepEqual(feedbackFiles({ text: 'bug', screenshot: 'data:image/png;base64,' + signature.toString('base64') }, {}, d)['screenshot.png'], signature);
 });
+
+test('legacy beta acceptance does not authorize saving names, explicit choice persists independently of diagnostics', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'beta-name-consent-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'consent.json'), JSON.stringify({ accepted: true, enabled: true }));
+    const read = () => new BetaDiagnostics(dir, '/home/tester');
+    assert.equal(read().evidenceConsent, false);
+    read().consent(false, true);
+    assert.equal(read().evidenceConsent, true);
+    assert.equal(read().enabled, false);
+    read().consent(true, false);
+    assert.equal(read().evidenceConsent, false);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

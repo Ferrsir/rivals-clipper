@@ -15,7 +15,7 @@ test('health and migrations apply on an empty database', async () => {
   try {
     const r = await h.call('GET', '/health');
     assert.equal(r.status, 200);
-    assert.deepEqual(r.json, { ok: true, schema: 1 });
+    assert.deepEqual(r.json, { ok: true, schema: 2 });
   } finally { await h.close(); }
 });
 
@@ -95,9 +95,10 @@ test('display names: unique case-insensitively, validated, profanity filtered', 
     assert.equal((await patch(b.token, 'sh1t_lord')).json.code, 'bad_name');
     assert.equal((await patch(b.token, 'Robert')).json.displayName, 'Robert');
     assert.equal((await h.call('PATCH', '/v1/me', { token: b.token, body: { role: 'staff' } })).json.code, 'unknown_field');
-    // A second user whose provider name collides gets a distinct default.
-    const c = await h.signIn('c', 'Robert');
-    assert.notEqual((await h.call('GET', '/v1/me', { token: c.token })).json.displayName.toLowerCase(), 'robert');
+    // Provider names are never taken as consent to use a real name.
+    const c = await h.signIn('c', 'Robert', undefined, { setup: false });
+    assert.equal((await h.call('GET', '/v1/me', { token: c.token })).json.displayName, null);
+    assert.equal((await h.setup(c.token, { displayName: 'robert' })).status, 409);
   } finally { await h.close(); }
 });
 
@@ -129,7 +130,7 @@ test('publish: private until complete; public page + feed; consent record stored
     assert.equal(ranged.status, 206);
     assert.equal((await h.call('GET', '/v1/feed')).json.clips[0].id, id);
     const consent = h.db.prepare('SELECT * FROM consents WHERE clip_id=?').get(id) as any;
-    assert.equal(consent.text_version, 'community-publish-1');
+    assert.equal(consent.text_version, 'community-publish-2');
     assert.equal(consent.account_id, owner);
   } finally { await h.close(); }
 });
@@ -265,7 +266,7 @@ test('uploads never completed within 24 h are swept and their bytes removed', as
   } finally { await h.close(); }
 });
 
-test('delete account removes all clips, files, sessions and personal data', async () => {
+test('delete account: hidden at once, recoverable for 30 days by signing in, then everything is erased', async () => {
   const h = await harness();
   try {
     const a = await h.signIn('a', 'Alice', 'a@example.com');
@@ -273,10 +274,26 @@ test('delete account removes all clips, files, sessions and personal data', asyn
     const keys = [one.id, two.id].map((i) => h.db.prepare('SELECT storage_key k FROM clips WHERE id=?').get(i)!.k as string);
     const pending = await h.call('POST', '/v1/clips', { token: a.token, body: { clipId: 'p', title: 'P', visibility: 'public', consent: h.consent(), sizeBytes: 10 } });
     assert.equal(pending.status, 201);
-    assert.equal((await h.call('DELETE', '/v1/me', { token: a.token })).status, 200);
-    for (const k of keys) assert.equal(h.storage.exists(k), false);
+    const del = await h.call('DELETE', '/v1/me', { token: a.token });
+    assert.equal(del.status, 200);
+    assert.equal(del.json.graceDays, 30);
+    assert.equal(del.json.deleteAfter, h.clock.t + 30 * 86_400_000);
+    // Gone from view immediately, session dead, but the data is still recoverable during the grace period.
     assert.equal((await h.call('GET', '/v1/me', { token: a.token })).status, 401);
     assert.equal((await h.call('GET', `/c/${one.id}`)).status, 404);
+    assert.equal((await h.call('GET', '/v1/feed')).json.clips.length, 0);
+    for (const k of keys) assert.equal(h.storage.exists(k), true);
+    h.clock.t += 10 * 86_400_000;
+    assert.equal(h.app.sweep().deleted, 0, 'not yet');
+    // Signing in again inside the grace period cancels the deletion.
+    const back = await h.signIn('a', 'Alice');
+    assert.equal((await h.call('GET', '/v1/me', { token: back.token })).json.deletionScheduledFor, undefined);
+    assert.equal((await h.call('GET', `/c/${one.id}`)).status, 200);
+    // Delete again and let the grace period pass.
+    await h.call('DELETE', '/v1/me', { token: back.token });
+    h.clock.t += 31 * 86_400_000;
+    assert.equal(h.app.sweep().deleted, 1);
+    for (const k of keys) assert.equal(h.storage.exists(k), false);
     const acct = h.db.prepare('SELECT * FROM accounts WHERE id=?').get(a.id) as any;
     assert.equal(acct.status, 'deleted');
     assert.equal(acct.email, null); assert.equal(acct.subject, null); assert.equal(acct.display_name, null);
@@ -389,8 +406,8 @@ test('object keys are validated and rate limits apply', async () => {
     assert.throws(() => h.storage.path('../etc/passwd'));
     const { token } = await h.signIn('a');
     let limited = 0;
-    for (let i = 0; i < 70; i++) if ((await h.call('GET', '/v1/me', { token })).status === 429) limited++;
-    assert.ok(limited >= 9, 'per-account limit of 60/min kicks in');
+    for (let i = 0; i < 130; i++) if ((await h.call('GET', '/v1/me', { token })).status === 429) limited++;
+    assert.ok(limited >= 9, 'per-account limit of 120/min kicks in');
     assert.equal((await h.call('GET', '/nope')).status, 404);
   } finally { await h.close(); }
 });

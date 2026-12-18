@@ -27,6 +27,7 @@ export async function runAutoShare(deps: {
   const handled: Record<string, unknown> = { ...shared, ...Object.fromEntries(withdrawn.map((id) => [id, true])) };
   const picks = pickAutoShare(deps.allClips(), a.topX, handled).filter((c) => !deps.failed?.has(c.id));
   for (const c of picks) {
+    if (!deps.settings && deps.store.get().autoShare.consent !== a.consent) break;
     try {
       const title = deps.titleFor?.(c) ?? c.userDetails?.title ?? `${c.hero ?? 'Clip'} highlight`;
       await deps.client.publish({ videoFile: c.videoFile, title: title.slice(0, 100), hero: c.hero, visibility: a.visibility, consent: a.consent }, { auto: true });
