@@ -29,7 +29,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --ignore-scripts
-      # The Studio render tests run real ffmpeg and ffprobe. apt on Linux, Chocolatey (preinstalled) on Windows.
+      # The Studio render tests run real ffmpeg and ffprobe. apt on Linux, the newly built binaries on Windows.
       - if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
       - uses: actions/download-artifact@v4

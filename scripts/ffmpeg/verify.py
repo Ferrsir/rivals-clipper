@@ -16,9 +16,14 @@ for e in ['h264_nvenc','h264_amf','h264_qsv','h264_mf','aac_mf','aac','pcm_s16le
 for e in ['libx264','libx265','libsvtav1','libfdk_aac']:
     assert e not in enc, e
 filters = run('-filters')
-for f in ['gfxcapture','drawtext','geq','zoompan','lut','gblur','hue','overlay','loudnorm','minterpolate','amix','scale','crop','fade','afade']:
+for f in ['gfxcapture','drawtext','geq','zoompan','lut','gblur','hue','overlay','loudnorm','minterpolate','amix','highpass','lowpass','scale','crop','fade','afade']:
     assert ' '+f+' ' in filters, f
 for f in ['perspective','eq','boxblur']:
     assert ' '+f+' ' not in filters, f
 subprocess.check_call([str(out/'ffprobe.exe'), '-version'])
+# The configure identifiers differ from CLI format names. Exercise real frame and PCM I/O.
+run('-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:d=0.1', '-f', 'null', '-')
+pcm = subprocess.check_output([ff, '-v', 'error', '-f', 'lavfi', '-i', 'sine=d=0.1', '-f', 'f32le', 'pipe:1'])
+assert pcm
+subprocess.run([ff, '-v', 'error', '-f', 'f32le', '-i', 'pipe:0', '-f', 'null', '-'], input=pcm, check=True)
 print('Minimal LGPL feature contract verified')
