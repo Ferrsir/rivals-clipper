@@ -803,7 +803,7 @@ function retryBuffer(reason: string) {
 }
 
 async function startBuffer() {
-  if (quitting) return;
+  if (quitting || (beta && !diagnostics.accepted)) return;
   stopCapture();
   hitGate.reset(Date.now());
   captureRecovery.clearPending();
@@ -826,7 +826,7 @@ async function startBuffer() {
     return;
   }
   // Local mode: kills come from the screen. Started after the recorder so it knows the capture works.
-  if (rec.kind === 'local' && engine === 'local') await detector.start(settings).catch((err) => status(`Kill detection failed to start: ${(err as Error).message}`));
+  if (rec.kind === 'local' && engine === 'local') await detector.start(beta && !diagnostics.evidenceConsent ? { ...settings, localScreenEvidence: false } : settings).catch((err) => status(`Kill detection failed to start: ${(err as Error).message}`));
 }
 
 function setupRecorder() {
@@ -946,8 +946,22 @@ function createWindow() {
 
 function setupIpc() {
   ipcMain.on('diagnostics:error', (_e, message: unknown) => { if (typeof message === 'string') diagnostics.capture(message.slice(0, 16000)); });
-  ipcMain.handle('beta:state', () => ({ beta, accepted: diagnostics.accepted, enabled: diagnostics.enabled }));
-  ipcMain.handle('beta:consent', (_e, enabled: unknown) => { const first = !diagnostics.accepted; diagnostics.consent(enabled === true); if (beta && first) { registerHotkey(); setupLocalMode(); applyEngine(); } return true; });
+  ipcMain.handle('beta:state', () => ({
+    beta, accepted: diagnostics.accepted, enabled: diagnostics.enabled,
+    evidence: beta && settings.localScreenEvidence === true && diagnostics.evidenceConsent,
+  }));
+  ipcMain.handle('beta:consent', async (_e, enabled: unknown, evidence: unknown) => {
+    const first = !diagnostics.accepted;
+    const changeEvidence = beta && typeof evidence === 'boolean' && (evidence !== diagnostics.evidenceConsent || evidence !== settings.localScreenEvidence);
+    if (changeEvidence) {
+      settings = { ...settings, localScreenEvidence: evidence };
+      saveSettings(settings);
+    }
+    diagnostics.consent(enabled === true, beta && evidence === true);
+    if (beta && first) { registerHotkey(); setupLocalMode(); applyEngine(); }
+    else if (changeEvidence && gameRunning && engine === 'local') await startBuffer();
+    return true;
+  });
   ipcMain.handle('feedback:save', async (_e, input: unknown) => {
     const files = feedbackFiles(input, { app: app.getName(), version: app.getVersion(), platform: process.platform, arch: process.arch, os: os.release(), electron: process.versions.electron }, diagnostics);
     const result = await dialog.showSaveDialog({ title: 'Save feedback locally', defaultPath: 'SixStack-feedback.zip', filters: [{ name: 'ZIP archive', extensions: ['zip'] }] });

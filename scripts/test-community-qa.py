@@ -6,6 +6,8 @@ handlers (scripts/qa-community-backend.cjs); Electron and the OAuth browser are 
 npm run server:build, Python Playwright with Chromium, ffmpeg.
 Run: python scripts/test-community-qa.py     Screenshots: SCREENSHOT_DIR=docs/ui/qa-2026-12/community-signin python ...
 """
+import base64
+import hashlib
 import json
 import os
 import re
@@ -28,7 +30,7 @@ WIDTHS = (400, 900, 1280)
 
 class CommunityBackend:
     def __init__(self, root: Path, allow=""):
-        env = dict(os.environ, QA_ALLOW=allow)
+        env = dict(os.environ, QA_ALLOW=allow, NODE_EXTRA_CA_CERTS=str(root / 'qa.crt'))
         self.proc = subprocess.Popen(["node", str(ROOT / "scripts/qa-community-backend.cjs"), str(root)], stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, text=True, bufsize=1, env=env)
         ready = json.loads(self.proc.stdout.readline())
@@ -55,15 +57,27 @@ class CommunityBackend:
 
 
 def run():
-    root = Path(tempfile.mkdtemp(prefix="sixstack-qa-community-"))
+    with tempfile.TemporaryDirectory(prefix='sixstack-qa-community-') as folder:
+        exercise(Path(folder))
+
+
+def exercise(root):
     make_clips(root)
+    # Chromium can decode VP9 in MP4 without platform H.264 support. Local publish still uses H.264 + game/mic.
+    subprocess.run(['ffmpeg', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=12:d=8',
+                    '-c:v', 'libvpx-vp9', '-speed', '6', '-threads', '2', str(root / 'feed.mp4')], check=True)
+    subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
+                    '-subj', '/CN=localhost', '-addext', 'subjectAltName=IP:127.0.0.1',
+                    '-keyout', str(root / 'qa.key'), '-out', str(root / 'qa.crt')], stderr=subprocess.PIPE, check=True)
+    key = subprocess.check_output(['openssl', 'pkey', '-in', str(root / 'qa.key'), '-pubout', '-outform', 'DER'])
+    pin = base64.b64encode(hashlib.sha256(key).digest()).decode()
     be = CommunityBackend(root)
     errors, external, dialogs = [], [], []
     try:
         seeded = be.call("qa:seed")
         assert seeded["clips"] == 30, seeded
         with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True, args=["--allow-file-access-from-files"])
+            browser = p.chromium.launch(headless=True, args=["--allow-file-access-from-files", "--ignore-certificate-errors-spki-list=" + pin])
             ctx = browser.new_context(viewport={"width": 1280, "height": 900}, reduced_motion="reduce", bypass_csp=True)  # Playwright evaluates strings; page CSP is covered by assertions on src hosts
             # Only the local community server may be reached; everything else is blocked and recorded.
             def gate(route):
@@ -115,17 +129,22 @@ def run():
             expect(view.get_by_text("Advanced AI editing")).to_be_visible()
             expect(view.get_by_text("Not built yet").first).to_be_visible()
             btn = view.locator(".community-provider")
-            expect(btn).to_have_text("Continue with Fake")
+            expect(btn).to_have_text("Continue with Discord")
+            expect(view.get_by_text("Continue with Google")).to_have_count(0)
             assert view.get_by_role("link", name="Terms").get_attribute("href").endswith("/terms")
             assert view.get_by_role("link", name="Privacy summary").get_attribute("href").endswith("/privacy")
             no_sideways_scroll("welcome")
-            shots("01-welcome")
             view.locator("summary").click()
+            shots("01-welcome")
+            be.call("qa:google", [True])
+            tab.click()
+            expect(btn).to_have_text(["Continue with Discord", "Continue with Google"])
+            shots("01-both-providers")
+            be.call("qa:google", [False])
 
             print('errors: server unreachable, allow-list rejection, cancelled', flush=True)
             # ---------- errors: server unreachable, allow-list rejection, cancelled ----------
-            be.call("qa:serverUrl", ["http://127.0.0.1:9"])
-            view.locator("summary").click()  # reopen/close does nothing harmful
+            be.call("qa:serverUrl", ["https://127.0.0.1:9"])
             tab.click()
             expect(view.get_by_text("community server is not reachable")).to_be_visible()
             shots("02-error-server-unreachable")
@@ -133,7 +152,7 @@ def run():
             view.get_by_role("button", name="Retry").click()
             expect(btn).to_be_visible()
 
-            be.call("qa:allow", [["fake:friend"]])
+            be.call("qa:allow", [["discord:friend"]])
             login("fake:stranger:Stranger:s@example.com")
             btn.click()
             expect(page.locator("#tab-community .community-alert")).to_contain_text("not on the private beta list")
@@ -152,6 +171,7 @@ def run():
             create = view.get_by_role("button", name="Create my account")
             expect(create).to_be_disabled()
             name = page.locator("#cNewName")
+            expect(name).to_have_value("")
             name.fill("ab")
             expect(page.locator("#cNameHelp")).to_contain_text("3-24 letters")
             name.fill("Aria")  # taken by a seeded user (case-insensitive)
@@ -211,8 +231,10 @@ def run():
             vote = view.get_by_role("button", name="Vote for Clip of the Day")
             vote.click()
             expect(page.locator("#tab-community .community-alert")).to_contain_text("Watch at least 5 seconds")
-            clip_id = page.evaluate("(async () => { const f = await window.communityBridge.invoke('community:feed', {sort: 'top_week'}); return f.clips[0].id; })()")
-            page.evaluate("id => window.communityBridge.invoke('community:view', id, 6)", clip_id)
+            video = view.locator('video')
+            video.evaluate('v => { v.muted = true; return v.play(); }')
+            page.wait_for_function("document.querySelector('#tab-community video').currentTime > 5.6")
+            video.evaluate('v => v.pause()')
             vote.click()
             expect(view.get_by_text("Your vote is saved. Accounts count toward Clip of the Day after a few days.")).to_be_visible()
             expect(view.get_by_role("button", name="Voted for Clip of the Day")).to_be_disabled()
@@ -260,6 +282,29 @@ def run():
             expect(view.get_by_text("off by default, shared as Unlisted")).to_be_visible()
             assert page.locator("#tab-community input[type=number]").input_value() == "5"
             shots("10-my-clips")
+            share = view.locator('.community-card').first
+            publish = share.get_by_role('button', name='Publish')
+            expect(share.get_by_label('Visibility')).to_have_value('unlisted')
+            share.get_by_label('Title').fill('Synthetic upload')
+            share.get_by_role('checkbox').first.check()
+            publish.click()
+            expect(view.get_by_role('alert')).to_contain_text('Confirm the publishing statements')
+            assert not be.call('community:mine')['clips']
+            share.get_by_role('checkbox').last.check()
+            publish.click()
+            expect(view.get_by_text('Synthetic upload · unlisted', exact=False)).to_be_visible()
+            shared = be.call('community:mine')['clips'][0]
+            assert shared['pageUrl'].startswith(be.base + '/c/')
+            copies = [p for p in (root / 'server' / 'objects').glob('*.mp4') if p.stat().st_size != (root / 'feed.mp4').stat().st_size]
+            assert len(copies) == 1
+            tracks = subprocess.check_output(['ffprobe', '-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index',
+                                              '-of', 'csv=p=0', str(copies[0])]).splitlines()
+            assert len(tracks) == 1, tracks
+            view.get_by_role('button', name='Unpublish').click()
+            expect(view.get_by_text('Synthetic upload · private', exact=False)).to_be_visible()
+            view.get_by_role('button', name='Delete from community').click()
+            expect(view.get_by_text('Nothing shared yet.')).to_be_visible()
+            assert not copies[0].exists()
 
             print('account: rename, sign out, returning user', flush=True)
             # ---------- account: rename, sign out, returning user ----------
@@ -303,6 +348,18 @@ def run():
                         assert pg.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"), f"{name_} scrolls sideways at {width}px"
                 w.close()
 
+            staff = ctx.new_page()
+            staff.goto(be.base + '/admin')
+            expect(staff.get_by_role('link', name='Continue with Discord')).to_be_visible()
+            # Perform the same synthetic OAuth round trip with a Secure, HttpOnly staff cookie.
+            start = ctx.request.get(be.base + '/admin/login?provider=discord', max_redirects=0, ignore_https_errors=True)
+            from urllib.parse import parse_qs, urlparse
+            state = parse_qs(urlparse(start.headers['location']).query)['state'][0]
+            staff.goto(be.base + '/v1/auth/callback?code=fake:boss:Admin&state=' + state)
+            staff.get_by_role('button', name='Reports').click()
+            expect(staff.get_by_text('Last-second hold', exact=False).first).to_be_visible()
+            expect(staff.get_by_role('button', name='Sign out')).to_be_visible()
+            staff.close()
             browser.close()
         assert not errors, errors
         assert not dialogs, dialogs

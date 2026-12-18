@@ -8,6 +8,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const http = require('node:http');
+const https = require('node:https');
 const crypto = require('node:crypto');
 const readline = require('node:readline');
 
@@ -55,28 +56,36 @@ const clipsDir = path.join(root, 'clips');
 const library = new Library(() => clipsDir);
 const dataDir = path.join(root, 'server');
 // Invitation-only server: everyone the QA flow signs in must be on the list (strangers are not).
-const ALLOWED = ['fake:me', 'fake:boss', ...['aria', 'bolt', 'cyra', 'dax', 'edda', 'fenn'].map((n) => `fake:${n}`)];
+const ALLOWED = ['discord:me', 'discord:boss', 'google:me', ...['aria', 'bolt', 'cyra', 'dax', 'edda', 'fenn'].map((n) => `discord:${n}`)];
 const config = loadConfig({
-  COMMUNITY_SIGNING_SECRET: 'q'.repeat(40), COMMUNITY_DATA_DIR: dataDir, COMMUNITY_ADMINS: 'fake:boss', COMMUNITY_ALLOW: process.env.QA_ALLOW || ALLOWED.join(','),
+  COMMUNITY_SIGNING_SECRET: 'q'.repeat(40), COMMUNITY_DATA_DIR: dataDir, COMMUNITY_ADMINS: 'discord:boss', COMMUNITY_ALLOW: process.env.QA_ALLOW || ALLOWED.join(','),
   COMMUNITY_UPLOADS_PER_DAY: '200', COMMUNITY_FFMPEG: process.env.FFMPEG_PATH || 'ffmpeg',
 });
-const fakeProvider = {
-  id: 'fake',
-  authorizeUrl: ({ state }) => `https://fake.invalid/authorize?state=${state}`,
-  async exchange({ code }) { const [tag, subject, name, email] = code.split(':'); if (tag !== 'fake' || !subject) throw new Error('bad code'); return { subject, name, email }; },
+// Use the production OAuth adapters. Only the providers' token and profile responses are synthetic.
+const { discordProvider, googleProvider } = require(path.join(distServer, 'oauth.js'));
+const { exportClip } = require(path.join(dist, 'ffmpeg.js'));
+const fakeOAuth = async (url, init) => {
+  if (init.body) {
+    if (init.body.get('redirect_uri') !== base + '/v1/auth/callback') throw Error('Wrong redirect');
+    return Response.json({ access_token: init.body.get('code') });
+  }
+  const [tag, subject, name, email] = init.headers.authorization.slice(7).split(':');
+  if (tag !== 'fake' || !subject) throw Error('Bad fixture');
+  return Response.json({ id: subject, sub: subject, username: name, name, email, verified: true, email_verified: true });
 };
+const providers = [discordProvider('fixture', 'fixture', fakeOAuth)];
 const db = openDb(path.join(dataDir, 'community.sqlite'));
 const storage = new Storage(dataDir, config.signingSecret);
-const app = createApp({ config, db, storage, providers: [fakeProvider], now: () => clock.t, thumbnailer: ffmpegThumbnailer(config.ffmpegPath) });
+const app = createApp({ config, db, storage, providers, now: () => clock.t, thumbnailer: ffmpegThumbnailer(config.ffmpegPath) });
 const server = http.createServer(app.handler);
 
 let token;
 const store = new CommunityStore(path.join(root, 'community.json'));
 const client = new CommunityClient({
-  store, tokens: { get: () => token, set: (t) => { token = t; }, clear: () => { token = undefined; } },
+  store, env: {}, beta: true, packaged: true, tokens: { get: () => token, set: (t) => { token = t; }, clear: () => { token = undefined; } },
   openExternal: fakeBrowser, stagingDir: path.join(root, 'staging'),
   readClip: (videoFile) => ({ videoFile, sidecar: JSON.parse(fs.readFileSync(sidecarPath(videoFile), 'utf8')) }),
-  makeShareCopy: async (video, dir) => { const out = path.join(dir, 'share.mp4'); fs.copyFileSync(video, out); return out; },
+  makeShareCopy: (video, dir) => exportClip(config.ffmpegPath, video, dir, { withMic: false, hasMicTrack: false }),
 });
 
 // ---------- helpers for seeding other people's data through the real HTTP API ----------
@@ -88,7 +97,7 @@ async function api(method, p, tok, body, headers = {}) {
 async function signIn(subject, name) {
   const verifier = crypto.randomBytes(32).toString('base64url');
   const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
-  const start = await api('POST', '/v1/auth/start', undefined, { provider: 'fake', challenge, clientRedirect: 'http://127.0.0.1:5555/cb' });
+  const start = await api('POST', '/v1/auth/start', undefined, { provider: 'discord', challenge, clientRedirect: 'http://127.0.0.1:5555/cb' });
   const cb = await fetch(`${base}/v1/auth/callback?code=${encodeURIComponent(`fake:${subject}:${name}`)}&state=${start.json.state}`, { redirect: 'manual' });
   const ticket = new URL(cb.headers.get('location')).searchParams.get('ticket');
   const tok = (await api('POST', '/v1/auth/token', undefined, { ticket, verifier })).json;
@@ -107,7 +116,7 @@ async function publish(u, video, title, hero, finals) {
 async function watchVote(u, clipId) { await api('POST', `/v1/clips/${clipId}/view`, u.token, { watchedSeconds: 8 }); return api('POST', `/v1/clips/${clipId}/vote`, u.token, {}); }
 
 async function seed() {
-  const video = fs.readFileSync(path.join(root, 'fixture.mp4'));
+  const video = fs.readFileSync(path.join(root, 'feed.mp4'));
   const day = 86_400_000;
   const today = Math.floor(Date.now() / day) * day;
   clock.t = today - day + 12 * 3_600_000; // yesterday noon (UTC): the day whose Clip of the Day gets frozen
@@ -136,6 +145,7 @@ async function seed() {
 
 const shell = {
   'clips:query': (q) => library.query(q ?? {}),
+  'qa:google': (on) => { providers.length = 1; if (on) providers.push(googleProvider('fixture', 'fixture', fakeOAuth)); return true; },
   'qa:login': (mode) => { nextLogin = mode; return true; },
   'qa:allow': (list) => { config.allowList = list.length ? list : ALLOWED; return true; },
   'qa:seed': () => seed(),
@@ -158,7 +168,7 @@ registerCommunityIpc({ ipc: electron.ipcMain, client, store, enabled: () => true
 
 const out = (msg) => process.stdout.write(JSON.stringify(msg) + '\n');
 const rl = readline.createInterface({ input: process.stdin });
-rl.on('close', () => { server.close(); try { db.close(); } catch { /* already closed */ } process.exit(0); });
+rl.on('close', () => { proxy.close(); server.close(); try { db.close(); } catch { /* already closed */ } process.exit(0); });
 rl.on('line', async (line) => {
   let msg; try { msg = JSON.parse(line); } catch { return; }
   try {
@@ -170,9 +180,20 @@ rl.on('line', async (line) => {
     out({ id: msg.id, ok: true, value: value === undefined ? null : value });
   } catch (err) { out({ id: msg.id, ok: false, error: String(err && err.message || err) }); }
 });
-server.listen(0, '127.0.0.1', () => {
-  base = `http://127.0.0.1:${server.address().port}`;
+// Local TLS termination + loopback forwarding, matching the production proxy boundary.
+const proxy = https.createServer({
+  key: fs.readFileSync(path.join(root, 'qa.key')), cert: fs.readFileSync(path.join(root, 'qa.crt')),
+}, (req, res) => {
+  const upstream = http.request({
+    host: '127.0.0.1', port: server.address().port, path: req.url, method: req.method,
+    headers: { ...req.headers, 'x-forwarded-for': '192.0.2.11', 'x-forwarded-proto': 'https' },
+  }, (response) => { res.writeHead(response.statusCode, response.headers); response.pipe(res); });
+  upstream.on('error', () => res.destroy());
+  req.pipe(upstream);
+});
+server.listen(0, '127.0.0.1', () => proxy.listen(0, '127.0.0.1', () => {
+  base = `https://127.0.0.1:${proxy.address().port}`;
   config.publicBaseUrl = base;
   store.update((s) => { s.serverUrl = base; });
   out({ ready: true, root, base });
-});
+}));
