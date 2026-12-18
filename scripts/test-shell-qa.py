@@ -1,0 +1,168 @@
+"""Design/QA regression suite for the production renderer (Dec 2026 design pass).
+Requires a built tree (npm run build), Python Playwright with Chromium, Node and FFmpeg.
+Run from the repo: python scripts/test-shell-qa.py
+Library, sidecar writes and Studio handlers are the production main-process modules
+(scripts/qa-backend.cjs) on synthetic clips in a temp folder; OS dialogs, capture and AI are inert.
+Optional SCREENSHOT_DIR saves the QA screenshots (welcome/clips/settings/studio at 400–1600 px).
+"""
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from qa_fixtures import CLIPPER_INIT, ROOT, UI, Backend, make_clips  # noqa: E402
+
+assert (ROOT / "dist/main/studio/register.js").exists(), "Run npm run build first"
+OUTPUT = os.environ.get("SCREENSHOT_DIR")
+WIDTHS = (400, 900, 1280, 1600)
+
+
+def run():
+    clips_root = Path(tempfile.mkdtemp(prefix="sixstack-qa-")); make_clips(clips_root)
+    empty_root = Path(tempfile.mkdtemp(prefix="sixstack-qa-empty-")); (empty_root / "clips").mkdir()
+    backends = {"clips": Backend(clips_root), "empty": Backend(empty_root)}
+    errors, external = [], []
+    try:
+        with sync_playwright() as p:
+            # Electron loads renderer/ from file:// and allows its ES module imports (the Studio).
+            browser = p.chromium.launch(headless=True, args=["--allow-file-access-from-files"])
+
+            def open_app(which, width=1280, onboarded=True):
+                ctx = browser.new_context(viewport={"width": width, "height": 800}, reduced_motion="reduce")
+                ctx.route(lambda url: url.startswith(("http:", "https:")), lambda route: (external.append(route.request.url), route.abort()))
+                page = ctx.new_page()
+                page.on("pageerror", lambda e: errors.append(str(e)))
+                page.expose_function("qaInvoke", lambda ch, a: backends[which].call(ch, a))
+                root = clips_root if which == "clips" else empty_root
+                page.add_init_script(f"window.qaRoot={json.dumps(str(root))};window.qaOnboarded={str(onboarded).lower()};" + CLIPPER_INIT)
+                page.goto(UI.as_uri())
+                return page
+
+            def shots(page, name):
+                if not OUTPUT:
+                    return
+                out = Path(OUTPUT); out.mkdir(parents=True, exist_ok=True)
+                for w in WIDTHS:
+                    page.set_viewport_size({"width": w, "height": 800}); page.wait_for_timeout(200)
+                    page.screenshot(path=str(out / f"{name}-{w}.png"))
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), f"{name} scrolls sideways at {w}px"
+                page.set_viewport_size({"width": 1280, "height": 800})
+
+            # ---------- first run: welcome, empty library ----------
+            page = open_app("empty", onboarded=False)
+            expect(page.locator("#welcomeTitle")).to_be_focused()
+            assert page.locator("#welcomeTitle").evaluate("e => getComputedStyle(e).outlineStyle") == "none"
+            expect(page.get_by_role("heading", name="Optional: connect an AI account")).to_be_visible()
+            shots(page, "01-welcome")
+            page.get_by_role("button", name="Continue locally without AI").click()
+            expect(page.locator("#emptyText")).to_contain_text("No clips yet")
+            expect(page.locator("#emptyText")).to_contain_text("F9")
+            expect(page.locator(".getting-started")).to_have_attribute("open", "")
+            expect(page.locator("#aiTagAll")).to_be_hidden()  # no AI action without an AI account
+            expect(page.locator("#accountBadge")).to_have_text("Local mode · AI off")
+            shots(page, "02-first-run-empty")
+            page.locator("#emptySetup").click()
+            expect(page.locator("#pageTitle")).to_have_text("Settings")
+            page.get_by_role("button", name="Clips", exact=True).click()
+            page.locator("#accountBadge").click()
+            expect(page.locator("#pageTitle")).to_have_text("Settings")
+            page.context.close()
+
+            # ---------- library with clips ----------
+            page = open_app("clips")
+            cards = page.locator(".clip-card")
+            expect(cards).to_have_count(9)
+            expect(page.locator(".getting-started")).not_to_have_attribute("open", "")
+            expect(page.locator("#fLocalMatch option").first).to_have_text("Any match reference")
+            star = cards.first.locator("[data-star='1']")
+            box = star.bounding_box(); assert box["width"] >= 24 and box["height"] >= 24, box
+            shots(page, "03-library")
+
+            # Card menu: Escape closes it and returns focus to its button.
+            more = cards.first.locator(".more")
+            more.locator("summary").click(); expect(more.locator(".menu")).to_be_visible()
+            page.keyboard.press("Escape")
+            expect(more.locator(".menu")).to_be_hidden(); expect(more.locator("summary")).to_be_focused()
+            # Export failure: in-app error with the handler's own words, never alert().
+            more.locator("summary").click(); more.locator(".exportGame").click()
+            toast = page.locator(".toast.error")
+            expect(toast).to_have_text("Export failed. No ffmpeg found to export with.✕")
+            toast.get_by_role("button", name="Dismiss").click(); expect(toast).to_have_count(0)
+            # Delete through the production sidecar backend, with visible confirmation.
+            page.evaluate("window.qaConfirm=true")
+            more.locator("summary").click(); more.locator(".delete").click()
+            expect(page.locator(".toast", has_text="Recycle Bin")).to_be_visible()
+            expect(cards).to_have_count(8)
+            assert not [d for d in page.evaluate("qa.dialogs") if d[0] == "alert"]
+            # Filtered empty state offers to clear the filters.
+            page.locator("#q").fill("no-such-clip")
+            expect(page.locator("#emptyText")).to_have_text("No clips match these filters.")
+            page.locator("#emptyClearFilters").click()
+            expect(cards).to_have_count(8); expect(page.locator("#q")).to_have_value("")
+            # Player: Show file is available where the playback error points to it.
+            cards.first.locator(".watch").click()
+            expect(page.locator("#clipPlaybackStatus")).to_contain_text("Recorded duration")
+            page.locator("#showClipFile").click()
+            assert page.evaluate("qa.calls.at(-1)[0]") == "clip:show"
+            page.keyboard.press("Escape"); expect(page.locator("#clipPlayer")).to_be_hidden()
+
+            # ---------- settings ----------
+            page.get_by_role("button", name="Settings", exact=True).click()
+            assert page.locator("#engine").get_attribute("type") == "hidden"  # no one-option dropdown
+            page.evaluate("window.qaPick='/tmp/new-library'")
+            page.locator("#pickFolder").click()
+            expect(page.locator("#settingsSaveStatus")).to_contain_text("Save settings to start using it")
+            page.locator("#save").click()
+            expect(page.locator("#settingsSaveStatus")).to_have_text("Settings saved.")
+            saved = page.evaluate("qa.calls.filter(c=>c[0]==='settings:set').at(-1)[1]")
+            assert saved["engine"] == "local" and saved["rootFolder"] == "/tmp/new-library", saved
+            page.evaluate("window.qaFailUpdate=true")
+            page.locator("#updateCheck").click()
+            expect(page.locator(".toast.error")).to_contain_text("Update problem: GitHub could not be reached.")
+            page.evaluate("qaPushUpdate({phase:'available',current:'0.5.1',latest:'0.5.2'})")
+            expect(page.get_by_role("button", name="Settings (update available)")).to_be_visible()
+            expect(page.locator("#updateInstall")).to_have_text("Update to 0.5.2")
+            shots(page, "04-settings")
+
+            # ---------- studio (production handlers) ----------
+            page.get_by_role("button", name="Studio", exact=True).click()
+            studio = page.locator("#studio-root")
+            expect(studio.get_by_role("button", name="Create reel")).to_be_visible(timeout=15000)
+            expect(studio.locator(".st-ai-needed")).to_be_visible()
+            make = studio.locator(".st-make-reel")
+            expect(make).to_be_disabled()
+            assert make.evaluate("e => getComputedStyle(e).opacity") == "1"  # opaque over the prompt
+            shots(page, "05-studio")
+            preview = studio.get_by_role("button", name="Preview", exact=True)
+            export = studio.get_by_role("button", name="Export", exact=True)
+            expect(preview).to_be_disabled(); expect(export).to_be_disabled()
+            studio.get_by_role("button", name="Clips (8)").click()
+            studio.locator(".st-left button", has_text="+").first.click()
+            expect(preview).to_be_enabled(); expect(export).to_be_enabled()
+            studio.get_by_role("button", name="Undo").click()
+            expect(preview).to_be_disabled(); expect(export).to_be_disabled()
+            # Narrow windows: icon-only navigation keeps accessible names.
+            page.set_viewport_size({"width": 1000, "height": 800})
+            assert page.locator(".tab[data-tab=clipper] span").evaluate("e => getComputedStyle(e).position") == "absolute"
+            expect(page.get_by_role("button", name="Clips", exact=True)).to_be_visible()
+            page.set_viewport_size({"width": 820, "height": 800})
+            page.get_by_role("button", name="Settings (update available)").click()
+            expect(page.locator("#pageTitle")).to_have_text("Settings")
+            page.context.close()
+            browser.close()
+    finally:
+        for be in backends.values():
+            be.close()
+    assert not errors, errors
+    assert not external, external
+    print("PASS: first-run empty library and setup routing, local-only AI controls hidden, card menu Escape, "
+          "in-app export/delete feedback, filtered empty recovery, player Show file, folder-change hint, engine saved local, "
+          "update error toast and badge name, Studio Preview/Export follow clip edits and undo, opaque disabled Make reel, "
+          "named icon navigation, no horizontal scroll at 400–1600 px, zero external requests.")
+
+
+run()

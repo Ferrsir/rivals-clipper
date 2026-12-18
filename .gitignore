@@ -5,3 +5,4 @@ dist-test/
 *.log
 .env
 native/bin/
+__pycache__/

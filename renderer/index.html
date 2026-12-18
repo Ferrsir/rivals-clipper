@@ -34,8 +34,9 @@
       <h1 id="welcomeTitle" tabindex="-1">Rivals <span>Clipper</span></h1>
       <p class="muted">Save clips and edit local reels without an account. Review your library folder, microphone and game-audio settings before playing. Capture starts when Marvel Rivals is detected.</p>
       <button id="skipSignin" class="primary">Continue locally without AI</button>
-      <p class="muted small">Optional AI uses your Claude Code or Codex login. Clip tagging asks before sending still images and game details; automatic tagging starts off. Studio AI actions send their requested inputs to the selected provider.</p>
       <p id="signinStatus" class="notice hidden" role="status"></p>
+      <h2 class="signin-optional">Optional: connect an AI account</h2>
+      <p class="muted small signin-fineprint">Uses your own Claude Code or Codex login on this PC. Clip tagging asks before sending still images and game details; automatic tagging starts off. Studio AI actions send their requested inputs to the selected provider. You can do this later in Settings.</p>
       <div class="providers">
         <div class="provider" data-provider="claude">
           <h2>Claude</h2>
@@ -56,11 +57,11 @@
   <div id="app" class="app hidden">
     <nav class="sidebar" aria-label="Main">
       <div class="brand"><svg class="brand-mark"><use href="#i-logo"/></svg><span>Rivals<b>Clipper</b></span></div>
-      <button class="tab active" data-tab="clipper" aria-current="page" aria-controls="tab-clipper"><svg><use href="#i-clips"/></svg><span>Clips</span></button>
-      <button class="tab" data-tab="studio" aria-controls="tab-studio"><svg><use href="#i-studio"/></svg><span>Studio</span></button>
-      <button class="tab" data-tab="settings" aria-controls="tab-settings"><svg><use href="#i-settings"/></svg><span>Settings</span></button>
+      <button class="tab active" data-tab="clipper" title="Clips" aria-current="page" aria-controls="tab-clipper"><svg><use href="#i-clips"/></svg><span>Clips</span></button>
+      <button class="tab" data-tab="studio" title="Studio" aria-controls="tab-studio"><svg><use href="#i-studio"/></svg><span>Studio</span></button>
+      <button class="tab" data-tab="settings" title="Settings" aria-controls="tab-settings"><svg><use href="#i-settings"/></svg><span>Settings</span></button>
       <div class="sidebar-foot">
-        <div class="account" id="accountBadge"></div>
+        <button type="button" class="account" id="accountBadge" title="AI account settings"></button>
       </div>
     </nav>
 
@@ -108,7 +109,7 @@
           <label class="search"><svg><use href="#i-search"/></svg><input id="q" type="search" placeholder="Search hero, map, tag, title…" aria-label="Search clips"></label>
           <select id="fHero" aria-label="Hero"><option value="">All heroes</option></select>
           <select id="fMap" aria-label="Map"><option value="">All maps</option></select>
-          <select id="fLocalMatch" aria-label="Local match reference"><option value="">All local match references</option></select>
+          <select id="fLocalMatch" aria-label="Local match reference"><option value="">Any match reference</option></select>
           <button id="fFavorites" type="button" class="fav-filter" aria-pressed="false" title="Show only favorite clips">♥ Favorites <span id="fFavoritesCount">0</span></button>
           <select id="fType" aria-label="Mode"><option value="">All modes</option></select>
           <select id="fKills" aria-label="Unverified hit detections">
@@ -130,7 +131,7 @@
               <option value="kills">Most logged hits</option><option value="rating">My rating</option><option value="favorites">Favorites first</option>
             </select>
           </label>
-          <button id="aiTagAll" class="ai-all"><svg><use href="#i-spark"/></svg><span>AI-tag untagged clips</span></button>
+          <button id="aiTagAll" class="ai-all hidden"><svg><use href="#i-spark"/></svg><span>AI-tag untagged clips</span></button>
         </div>
         <nav id="libraryPager" class="library-pager hidden" aria-label="Clip library pages">
           <span id="pageRange" class="page-range" role="status" aria-atomic="true"></span>
@@ -145,15 +146,16 @@
           <svg><use href="#i-clips"/></svg>
           <p id="emptyText"></p>
           <button id="retryLibrary" class="hidden" type="button">Try loading clips again</button>
+          <button id="emptyClearFilters" class="hidden" type="button">Clear filters</button>
+          <button id="emptySetup" class="hidden" type="button">Review recording settings</button>
         </div>
         <ul id="clipList" class="clip-grid"></ul>
       </section>
 
       <!-- The Studio module mounts here. See docs/studio-interface.md -->
       <section id="tab-studio" class="view hidden">
-        <div id="studio-root" class="panel">
-          <h2>Editing Studio</h2>
-          <p class="muted">The studio is being built. Your clips are already being saved and ranked, so they'll be ready when it lands.</p>
+        <div id="studio-root" class="panel" aria-live="polite">
+          <p class="muted">Opening the Studio…</p>
         </div>
       </section>
 
@@ -239,11 +241,7 @@
               <h2 class="card-title"><span class="ico pink"><svg><use href="#i-eye"/></svg></span>Kill detection</h2>
               <p class="muted">Built-in mode finds your kills by watching the screen (kill feed, KO list, streak banners) and records with your graphics card. It never touches the game, so it's safe with anti-cheat, and it doesn't need Overwolf.</p>
               <div id="detectionStatus" class="detect-live small"></div>
-              <label class="field">How kills are detected
-                <select id="engine">
-                  <option value="local">Built-in screen detection (no account or ads)</option>
-                </select>
-              </label>
+              <input type="hidden" id="engine" value="local">
               <label class="field">Your in-game name
                 <input id="playerName" placeholder="Leave empty to learn it from the kill feed" maxlength="40">
               </label>
@@ -312,12 +310,13 @@
   <dialog id="clipPlayer" aria-label="Watch clip">
     <div class="player-head">
       <strong id="clipTitle">Clip</strong>
-      <button id="closeClipPlayer" class="icon-btn" aria-label="Close">✕</button>
+      <span class="player-actions"><button id="showClipFile" type="button">Show file</button><button id="closeClipPlayer" class="icon-btn" aria-label="Close">✕</button></span>
     </div>
     <video id="clipVideo" controls preload="metadata"></video>
     <p id="clipPlaybackStatus" role="status"></p>
     <div id="clipMarkers" aria-label="Unverified hit markers"></div>
   </dialog>
+  <div id="toasts" class="toasts" role="status" aria-live="polite" aria-atomic="false"></div>
   <script src="renderer.js"></script>
 </body>
 </html>

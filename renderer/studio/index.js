@@ -156,6 +156,7 @@ function restore(snapshot) {
   planSoon.flush();
   renderAll();
   undoButtons();
+  renderButtons();
 }
 
 function undo() {
@@ -180,6 +181,7 @@ function change(fn, parts = []) {
   saveSoon(S.project);
   planSoon();
   for (const p of parts) p();
+  renderButtons();
 }
 
 async function openProject(id) {
@@ -378,7 +380,6 @@ function renderTop() {
       ),
     ),
   );
-  const rendering = S.job && !['done', 'error', 'cancelled'].includes(S.job.stage);
   clear(
     E.top,
     projSel,
@@ -402,9 +403,17 @@ function renderTop() {
       } }, 'Duplicate'),
       h('button', { title: 'Delete this reel (your clips and exports stay)', onclick: () => removeReels([p.id]) }, 'Delete'),
     ),
-    h('button', { class: 'st-btn', disabled: rendering || !p.clips.length || !S.init.ffmpeg.ok, onclick: () => startRender({ preview: true }) }, 'Preview'),
-    h('button', { class: 'st-btn primary', disabled: rendering || !p.clips.length || !S.init.ffmpeg.ok, onclick: openExport }, 'Export'),
+    (E.previewBtn = h('button', { class: 'st-btn', onclick: () => startRender({ preview: true }) }, 'Preview')),
+    (E.exportBtn = h('button', { class: 'st-btn primary', onclick: openExport }, 'Export')),
   );
+  renderButtons();
+}
+
+/** Preview/Export follow the reel's clip count after every edit, not only after a full top-bar render. */
+function renderButtons() {
+  const rendering = !!S.job && !['done', 'error', 'cancelled'].includes(S.job.stage);
+  const off = rendering || !S.project?.clips.length || !S.init.ffmpeg.ok;
+  for (const b of [E.previewBtn, E.exportBtn]) if (b) b.disabled = off;
 }
 
 /** A reel's name in the picker, with its date when another reel has the same name. */
@@ -566,7 +575,7 @@ function clipsPanel() {
     facet('hero', 'Any hero', S.facets?.heroes),
     facet('map', 'Any map', S.facets?.maps),
     facet('gameType', 'Any mode', S.facets?.gameTypes),
-    select({ value: f.minKills, options: [[0, 'Any kills'], [2, '2+ kills'], [3, '3+ kills'], [4, '4+ kills'], [6, 'Team wipe']], onChange: (v) => setFilter('minKills', Number(v)) }),
+    select({ value: f.minKills, options: [[0, 'Any kills'], [2, '2+ kills'], [3, '3+ kills'], [4, '4+ kills'], [6, '6+ kills']], onChange: (v) => setFilter('minKills', Number(v)) }),
     select({ value: f.minRating, options: [[0, 'Any rating'], [3, '3★ and up'], [4, '4★ and up'], [5, '5★ only']], onChange: (v) => setFilter('minRating', Number(v)) }),
     select({ value: f.sort, options: [['score', 'Best'], ['kills', 'Most kills'], ['rating', 'Top rated'], ['new', 'Newest']], onChange: (v) => setFilter('sort', v) }),
     active
@@ -771,11 +780,12 @@ function ideasPanel() {
   const busyRender = S.job && !['done','error','cancelled'].includes(S.job.stage);
   const head = [
     h('label', { class: 'st-label' }, 'Describe your reel'),
+    // Without AI the prompt cannot run: say so before people type, and point at the local tools.
+    !ai ? h('p', { class: 'st-note st-ai-needed' }, 'Making a reel from a description needs a Claude or ChatGPT account (Settings → Account). Without one, add clips from the Clips tab and edit by hand.') : null,
     req,
     h('div', { class: 'st-row st-prompt-meta' }, lengthHint, h('span', { class: 'st-note' }, `${S.library.length} clips · ${S.tracks.length} songs · Ctrl+Enter`)),
     assetsBox(working),
     h('button', { class: 'st-btn primary st-make-reel', disabled: !ai || working || !(S.library.length || loadAssets().some((a) => a.kind === 'video')) || busyRender, onclick: makeReel }, working ? 'Making your reel…' : 'Make reel'),
-    !ai ? h('p', { class: 'st-note' }, 'Sign in with Claude or ChatGPT under Settings to make reels from a prompt.') : null,
     S.creation ? stepsView(S.creation) : null,
     h('details', { class: 'st-more-ideas' }, h('summary', {}, 'Not sure what to make? Get ideas'),
       h('div', { class: 'st-row' },
