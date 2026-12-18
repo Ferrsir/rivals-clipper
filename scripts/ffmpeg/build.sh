@@ -62,11 +62,11 @@ cd "$work/src/ffmpeg"
  --disable-doc --disable-debug --disable-shared --enable-static --enable-small \
  --enable-ffmpeg --enable-ffprobe --enable-avdevice --enable-avfilter --enable-swscale --enable-swresample \
  --enable-protocol=file,pipe --enable-indev=lavfi \
- --enable-demuxer=mov,matroska,mpegts,concat,wav,mp3,aac,flac,ogg,image2,image2pipe,png_pipe,jpeg_pipe,webp_pipe,gif \
+ --enable-demuxer=avi,mov,matroska,mpegts,concat,wav,mp3,aac,flac,ogg,image2,image2pipe,png_pipe,jpeg_pipe,webp_pipe,bmp_pipe \
  --enable-muxer=mp4,mov,matroska,mpegts,wav,mp3,adts,flac,ogg,image2,image2pipe,rawvideo,f32le,s16le,null,ffmetadata \
- --enable-decoder=h264,hevc,av1,vp8,vp9,mpeg4,aac,mp3,flac,vorbis,opus,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_f64le,png,mjpeg,webp,bmp,gif,rawvideo \
+ --enable-decoder=h264,hevc,av1,vp8,vp9,mpeg4,aac,mp3,flac,vorbis,opus,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_f64le,png,mjpeg,webp,bmp,rawvideo \
  --enable-encoder=h264_nvenc,h264_amf,h264_qsv,h264_mf,aac_mf,aac,pcm_s16le,pcm_f32le,png,mjpeg,rawvideo,wrapped_avframe \
- --enable-parser=h264,hevc,av1,vp8,vp9,mpeg4video,aac,aac_latm,mpegaudio,flac,vorbis,opus,png,mjpeg,webp,gif \
+ --enable-parser=h264,hevc,av1,vp8,vp9,mpeg4video,aac,aac_latm,mpegaudio,flac,vorbis,opus,png,mjpeg,webp \
  --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,aac_adtstoasc,extract_extradata \
  --enable-filter=aevalsrc,anullsrc,nullsrc,color,testsrc2,sine,gfxcapture,hwdownload,hwupload,format,aformat,scale,crop,pad,setsar,setpts,asetpts,trim,atrim,split,asplit,concat,fps,framerate,tpad,apad,overlay,drawtext,drawbox,geq,zoompan,lut,gblur,hue,curves,tmix,chromashift,fade,afade,amix,volume,aresample,asetrate,atempo,loudnorm,sidechaincompress,alimiter,adelay,aeval,silenceremove,areverse,select,showinfo,tile,hstack,vstack,minterpolate,volumedetect,vignette,unsharp,anullsink,null,anull \
  --enable-d3d11va --enable-mediafoundation --enable-amf --enable-ffnvcodec --enable-nvenc --enable-libvpl \

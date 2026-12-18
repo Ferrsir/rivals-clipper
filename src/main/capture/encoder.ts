@@ -146,7 +146,7 @@ export function encoderArgs(enc: EncoderChoice, fps: number, kbps: number): stri
     case 'qsv':
       return ['-c:v', 'h264_qsv', '-preset', 'medium', ...rate, ...gop];
     case 'mf':
-      return ['-c:v', 'h264_mf', '-hw_encoding', '0', ...rate, ...gop, '-pix_fmt', 'nv12'];
+      return ['-c:v', 'h264_mf', '-hw_encoding', '0', ...rate, ...gop, '-pix_fmt', 'nv12', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv'];
   }
 }
 
@@ -166,7 +166,7 @@ export function videoFilter(o: RecordOptions): string | undefined {
       parts.push('format=nv12');
       break;
     case 'mf':
-      parts.push('scale=out_color_matrix=bt709:out_range=tv', 'format=yuv420p');
+      parts.push('scale=out_color_matrix=bt709:out_range=tv', 'format=nv12');
       break;
   }
   return parts.join(',');
