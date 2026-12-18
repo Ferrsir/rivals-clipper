@@ -1,6 +1,9 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 
 contextBridge.exposeInMainWorld('clipper', {
+  betaState: () => ipcRenderer.invoke('beta:state'),
+  betaConsent: (enabled: boolean) => ipcRenderer.invoke('beta:consent', enabled),
+  saveFeedback: (data: unknown) => ipcRenderer.invoke('feedback:save', data),
   status: () => ipcRenderer.invoke('status'),
   listClips: () => ipcRenderer.invoke('clips:list'),
   queryClips: (q: unknown) => ipcRenderer.invoke('clips:query', q),
@@ -59,3 +62,6 @@ contextBridge.exposeInMainWorld('studioBridge', {
     }
   },
 });
+
+window.addEventListener('error', event => ipcRenderer.send('diagnostics:error', event.error?.stack || event.message));
+window.addEventListener('unhandledrejection', event => ipcRenderer.send('diagnostics:error', String(event.reason?.stack || event.reason)));

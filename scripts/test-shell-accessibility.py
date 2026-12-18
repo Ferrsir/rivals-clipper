@@ -18,7 +18,7 @@ window.clipper={
  ai:{status:async()=>{throw Error('helper unavailable')},use:async p=>calls.push(['provider',p])},
  status:async()=>({msg:'Waiting for Marvel Rivals',engine:'local'}),onStatus:noop,onClip:noop,
  update:{onStatus:noop,status:async()=>null},
- getSettings:async()=>({rootFolder:'C:/synthetic',manualClipHotkey:'F9'}),listMics:async()=>[],
+ betaState:async()=>({beta:false,accepted:true,enabled:false}),betaConsent:async()=>true,saveFeedback:async()=>false,getSettings:async()=>({rootFolder:'C:/synthetic',manualClipHotkey:'F9'}),listMics:async()=>[],
  setSettings:async()=>{if(!window.retrySave)throw Error('read-only fixture');return{}},
  clipFacets:async()=>({heroes:[],maps:[],gameTypes:[],tags:[]}),
  queryClips:async()=>({items:[],total:0,libraryTotal:0})
