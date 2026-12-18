@@ -5,7 +5,8 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { ClipSidecar } from '../shared/types';
 import { scoreClip } from './scoring';
-import { cleanClipData, migrateSidecar } from './clip-clean';
+import { isVerifiedFinalHit } from './highlight-rule';
+import { cleanClipData, migrateSidecar, rescoreSidecar } from './clip-clean';
 import { writeFileAtomic } from './settings';
 
 export function sidecarPath(videoFile: string): string {
@@ -19,8 +20,14 @@ export function clipFileName(now: Date, kills: number, hero?: string): string {
   return `${stamp}-${String(now.getMilliseconds()).padStart(3, '0')}-${randomUUID().slice(0, 8)}_${kills}k_${safeHero}`;
 }
 
-export function writeSidecar(raw: Omit<ClipSidecar, 'score' | 'tags' | 'scoreBreakdown'>): ClipSidecar {
+type NewClip = Omit<ClipSidecar, 'score' | 'tags' | 'scoreBreakdown'>;
+
+export function writeSidecar(raw: NewClip): ClipSidecar;
+export function writeSidecar(raw: NewClip, minimum: number): ClipSidecar | undefined;
+export function writeSidecar(raw: NewClip, minimum = 0): ClipSidecar | undefined {
   const clip = cleanClipData(raw, true);
+  // Last admission check uses exactly the events that will be scored and written.
+  if (minimum && clip.events.filter(e => e.type === 'kill' && isVerifiedFinalHit(e.finalHit)).length < minimum) return undefined;
   const { score, tags, breakdown } = scoreClip(clip);
   const full: ClipSidecar = { ...clip, score, tags, scoreBreakdown: breakdown };
   writeFileAtomic(sidecarPath(clip.videoFile), JSON.stringify(full, null, 2));
@@ -31,11 +38,12 @@ export function updateSidecar(videoFile: string, patch: Partial<ClipSidecar>): C
   const p = sidecarPath(videoFile);
   if (!fs.existsSync(p)) return undefined;
   const current = JSON.parse(fs.readFileSync(p, 'utf8')) as ClipSidecar;
-  const merged = cleanClipData({ ...current, ...patch });
-  const { score, tags, breakdown } = scoreClip(merged);
-  const full = { ...merged, score, tags, scoreBreakdown: breakdown };
-  writeFileAtomic(p, JSON.stringify(full, null, 2));
-  return full;
+  const raw = { ...current, ...patch };
+  const view = rescoreSidecar(cleanClipData(raw), current);
+  const { score, tags, scoreBreakdown } = view;
+  // Migration is a projection. A rating, mic or outcome edit must not rewrite the recorded reads.
+  writeFileAtomic(p, JSON.stringify({ ...raw, score, tags, scoreBreakdown }, null, 2));
+  return view;
 }
 
 /** All clips under the clips folder, newest first. The Library (Phase 2) replaces this with SQLite. */

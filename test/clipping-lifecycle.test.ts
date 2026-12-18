@@ -7,6 +7,7 @@ import os from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { AiTagConsent } from '../src/main/ai-tag-consent';
 import ts from 'typescript';
+import { writeSidecar } from '../src/main/clip-store';
 import { StreakTracker } from '../src/main/streak';
 import { FinalHitGate, isVerifiedFinalHit, requiredReplaySeconds, DETECTION_SLACK_MS } from '../src/main/highlight-rule';
 import { DEFAULT_SETTINGS } from '../src/main/settings';
@@ -177,14 +178,13 @@ test('a misread hero is unknown rather than guessed, and junk keeps independentl
   assert.equal(s.myHero, 'Deadpool');
 });
 
-test('match_start keeps the hero, and a clip takes the hero recognised while it records', async () => {
+test('match_start clears the previous hero and a clip takes the hero recognised while it records', async () => {
   const h = harness();
   h.ctx.state.onInfoUpdate('game_info', 'local_hero', 'Deadpool', 0);
-  // 2026-11-10 04:34: match_start fired again mid-match and the clips came out "Unknown hero".
   h.ctx.onGameEvent('screen', 'match_start', undefined, 99000);
-  assert.equal(h.ctx.state.myHero, 'Deadpool');
+  assert.equal(h.ctx.state.myHero, undefined);
   h.ctx.handleKill(100000); await Promise.resolve();
-  assert.equal(h.ctx.pending.hero, 'Deadpool');
+  assert.equal(h.ctx.pending.hero, undefined);
   h.ctx.onInfoUpdate('game_info', 'local_hero', 'Magik');
   assert.equal(h.ctx.pending.hero, 'Magik');
 });
@@ -462,4 +462,50 @@ test('a provider repeating a final seen during a manual save cannot count it in 
   assert.equal(h.starts.length,1);
   h.advance(104000);h.ctx.handleKill(104000,4);
   assert.equal(h.starts.length,2);assert.deepEqual(Array.from(h.ctx.pending.events,(e:any)=>e.total),[3,4]);
+});
+
+test('hero backfill applies only within the captured life, including delayed and pending saves', async () => {
+  for (const barrier of ['none', 'death', 'round_start', 'match_start', 'match_end', 'hud']) {
+    const h = harness();
+    const edits: string[] = [];
+    h.ctx.updateSidecar = (_file: string, patch: { hero: string }) => { edits.push(patch.hero); };
+    h.ctx.handleKill(100000);
+    h.ctx.stopCapture();
+    h.complete(0);
+    h.advance(106000);
+    h.ctx.handleKill(106000);
+    h.ctx.stopCapture();
+    h.advance(112000);
+    h.ctx.handleKill(112000);
+    if (barrier === 'hud') {
+      h.ctx.onGameEvent('screen', 'hud', false, 112100);
+      h.ctx.onGameEvent('screen', 'hud', true, 117100);
+    } else if (barrier !== 'none') h.ctx.onGameEvent('screen', barrier, undefined, 112100);
+    h.ctx.onInfoUpdate('game_info', 'local_hero', 'Magik');
+    if (h.ctx.pending) assert.equal(h.ctx.pending.hero, barrier === 'none' ? 'Magik' : undefined, barrier);
+    h.advance(220000);
+    h.complete(1);
+    h.complete(2);
+    assert.deepEqual(edits, barrier === 'none' ? ['Magik'] : [], barrier);
+    for (const clip of h.saved.slice(1)) assert.equal(clip.hero, barrier === 'none' ? 'Magik' : undefined, barrier);
+  }
+});
+
+test('a repeated HUD row cannot satisfy the persisted minimum even if the candidate contained two reports', async t => {
+  const h = harness(); filtered(h, 2);
+  h.ctx.engine = 'overwolf';
+  h.ctx.isClipFile = () => true;
+  const recycled: string[] = [];
+  h.ctx.shell = { trashItem: async (file: string) => recycled.push(file) };
+  h.ctx.handleKill(100000, 1);
+  h.ctx.handleKill(101000, 2);
+  const clip = h.ctx.pending;
+  clip.events[1].finalHit = clip.events[0].finalHit;
+  clip.hitRule.clipsRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'repeat-row-'));
+  t.after(() => fs.rmSync(clip.hitRule.clipsRoot, { recursive: true, force: true }));
+  h.ctx.writeSidecar = writeSidecar;
+  h.starts[0].cb({ filePath: path.join(clip.hitRule.clipsRoot, clip.fileName + '.mp4'), startTimeEpoch: 99000, duration: 5000 });
+  await vm.runInContext('Promise.all([...clipChecks])', h.ctx);
+  assert.deepEqual(fs.readdirSync(clip.hitRule.clipsRoot), []);
+  assert.equal(recycled.length, 1);
 });

@@ -9,7 +9,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { cleanVictimName, dedupeKills, migrateSidecar, normalizeHero } from '../src/main/clip-clean';
-import { listClips, sidecarPath, writeSidecar } from '../src/main/clip-store';
+import { scoreClip } from '../src/main/scoring';
+import { listClips, sidecarPath, updateSidecar, writeSidecar } from '../src/main/clip-store';
 import { layoutFor, region } from '../src/main/vision/layout';
 import { LocalRecorder } from '../src/main/capture/local-recorder';
 import { DEFAULT_SETTINGS } from '../src/main/settings';
@@ -43,8 +44,9 @@ test('an old sidecar with raw hero text migrates on read, tags included', () => 
   assert.deepEqual(m.tags, ['hero:Deadpool', '2k', 'double']);
   assert.ok(m.events.every((e) => e.myHero === 'Deadpool'));
   const noisy = migrateSidecar(sidecar({ hero: 'A            DEADPOOL', tags: ['hero:A            DEADPOOL'] }));
-  assert.equal(noisy.hero, 'Deadpool');
-  assert.deepEqual(noisy.tags, ['hero:Deadpool']);
+  assert.equal(noisy.heroGuess, 'Deadpool');
+  assert.equal(noisy.hero, undefined);
+  assert.deepEqual(noisy.tags, []);
   // A hero-less clip takes the hero its events agree on; with none it stays unknown.
   assert.equal(migrateSidecar(sidecar({ events: [kill(2000, { myHero: 'MAGIK' })] })).hero, 'Magik');
   assert.equal(migrateSidecar(sidecar({ events: [kill(2000)] })).hero, undefined);
@@ -140,7 +142,7 @@ async function recorder(t: TestContext) {
     exitCode: null as number | null, kill() { this.exitCode = 0; setImmediate(() => events.emit('close', 0)); return true; } });
   const rec = new LocalRecorder(() => undefined, {
     ffmpeg: async () => ffmpeg,
-    probe: async () => ({ ok: true, width: 640, height: 360, encoder: { id: 'x264', gpuFrames: false }, adapters: [], tried: [] }),
+    probe: async () => ({ ok: true, width: 640, height: 360, encoder: { id: 'mf', gpuFrames: false }, adapters: [], tried: [] }),
     audioHelperPath: () => undefined,
     spawnVideo: () => { queueMicrotask(() => child.stdout.write(fixture)); return child as unknown as ChildProcessWithoutNullStreams; },
   });
@@ -162,4 +164,67 @@ test('a clip that starts right after another still gets its full pre-roll', { sk
   // and in real play a 2-4 s clip with its kill at the very start.
   assert.equal(saved.second.error, undefined);
   assert.ok(saved.second.duration >= 3000, `second clip is ${saved.second.duration} ms`);
+});
+
+test('independent counters survive cleanup and a verified report wins over its unverified duplicate', () => {
+  const anonymous = [kill(1000, { total: 1 }), kill(1000, { total: 2 })];
+  assert.deepEqual(dedupeKills(anonymous), anonymous);
+  const plain = kill(1000, { victim: 'Rival01' });
+  const proof = kill(1300, { victim: 'Rival01', finalHit: { source: 'local-hud-kill-feed', rowId: 17, victim: 'Rival01' } });
+  assert.deepEqual(dedupeKills([plain, proof, { ...proof, at: 1500 }]), [proof]);
+  const other = kill(1500, { victim: 'Rival02', finalHit: { source: 'local-hud-kill-feed', rowId: 18, victim: 'Rival02' } });
+  assert.deepEqual(dedupeKills([plain, proof, other]), [proof, other]);
+});
+
+test('edits score the clean view while retaining raw evidence and unknown fields on disk', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'raw-edits-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'edit.mp4');
+  const events = [kill(1000, { victim: 'Player01', myHero: 'Unlisted Hero' }), kill(1500, { victim: 'Player02' })];
+  const raw = { ...sidecar({ videoFile: file, hero: 'Unlisted Hero', events, tags: ['double', 'custom'] }), future: [1, 2] };
+  fs.writeFileSync(sidecarPath(file), JSON.stringify(raw));
+  const disk = () => JSON.parse(fs.readFileSync(sidecarPath(file), 'utf8'));
+  for (const patch of [{ rating: 5 }, { useMic: true }, { endedMatch: 'Victory' as const },
+    { ai: { tags: ['style'], summary: 'Synthetic', hype: 6, provider: 'codex' as const, at: 1 } }]) {
+    const view = updateSidecar(file, patch)!;
+    const saved = disk();
+    assert.deepEqual(saved.events, events);
+    assert.equal(saved.hero, raw.hero);
+    assert.deepEqual(saved.future, raw.future);
+    assert.equal(view.events.length, 1);
+    assert.equal(view.score, scoreClip(view).score);
+    assert.equal(saved.score, view.score);
+    assert.ok(view.tags.includes('custom'));
+    assert.ok(!view.tags.includes('double'));
+  }
+  updateSidecar(file, { hero: 'Magik' });
+  assert.equal(disk().hero, 'Magik');
+  assert.deepEqual(disk().events, events);
+  updateSidecar(file, { events: events.slice(0, 1) });
+  assert.deepEqual(disk().events, events.slice(0, 1));
+});
+
+test('migrating a duplicate clutch double recalculates all derived values without changing the original', () => {
+  const events = [1000, 1800].map(at => kill(at, { victim: 'SameFoe', teammatesAlive: 1 }));
+  const original = sidecar({ events });
+  const { score, tags, breakdown } = scoreClip(original);
+  const raw = { ...original, score, scoreBreakdown: breakdown, tags: [...tags, '3k', 'triple', 'custom'] };
+  const view = migrateSidecar(raw);
+  assert.equal(raw.score, 75);
+  assert.equal(raw.events.length, 2);
+  assert.equal(view.score, 15);
+  assert.deepEqual(view.scoreBreakdown, scoreClip(view).breakdown);
+  assert.deepEqual(view.tags.sort(), ['1k', 'custom']);
+});
+
+test('a stalled replay cannot save a GOP from before the requested window', async t => {
+  const now = t.mock.method(Date, 'now', () => 10_000);
+  const rec = await recorder(t);
+  now.mock.mockImplementation(() => 20_000);
+  let saved: SavedVideo | undefined;
+  await rec.startClip('stalled', 3000, v => { saved = v; });
+  rec.stopClip();
+  await rec.stop();
+  assert.match(String(saved?.error), /No video/);
+  assert.equal(saved?.filePath, undefined);
 });

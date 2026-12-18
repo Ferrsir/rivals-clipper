@@ -206,7 +206,7 @@ export class ScreenFusion {
   private outcomeUntil = -Infinity;
   private nextOutcomeAt = 0;
   private nextSubtitleAt = 0;
-  private subtitleHero?: string;
+  private subtitleHero?: { name: string; view: number };
   private mapRequests: number[] = [];
   private mapKnown = false;
   private hudVerified: boolean;
@@ -358,13 +358,14 @@ export class ScreenFusion {
         break;
       }
       case 'subtitle': {
-        if (!this.playerName || !r) break;
+        // Subtitle crop IDs are frame timestamps. Old OCR may finish after a life or match change.
+        if (!this.playerName || !r || this.hudGoneReported || id < Math.max(this.deadAt, this.matchStartAt, this.hudLostAt)) break;
         // Only a speaker explicitly associated with our exact player name can identify us.
         const escaped = this.playerName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const match = r.text.match(new RegExp('(?:^|\\n)\\s*([A-Z][A-Z &-]{2,35})\\s*\\(' + escaped + '\\)\\s*:', 'i'));
         const hero = match?.[1].trim().toUpperCase();
-        if (hero && hero !== this.subtitleHero) {
-          this.subtitleHero = hero;
+        if (hero && (hero !== this.subtitleHero?.name || this.subtitleHero.view !== this.strictView)) {
+          this.subtitleHero = { name: hero, view: this.strictView };
           this.sink.infoUpdate('game_info', 'local_hero', hero);
         }
         break;

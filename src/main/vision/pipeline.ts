@@ -156,7 +156,14 @@ export class DetectionPipeline {
     // The hero's name read from the screen: learn the portrait from a clean read, and let a known
     // portrait outrank the text (text reads come out as "CBSBEADPOOL" or "ELSA BLOODS ZED E").
     const textSink: EventSink = {
-      gameEvent: (key, value, at, finalHit) => sink.gameEvent(key, value, at, finalHit),
+      gameEvent: (key, value, at, finalHit) => {
+        // A fresh life needs a fresh observation even when the same hero returns.
+        if (key === 'death' || key === 'match_start' || (key === 'hud' && value === true)) {
+          this.portraitHero = undefined;
+          this.portraitVotes = 0;
+        }
+        sink.gameEvent(key, value, at, finalHit);
+      },
       infoUpdate: (feature, key, value) => {
         if (key !== 'local_hero') return sink.infoUpdate(feature, key, value);
         const hero = exactHero(value);

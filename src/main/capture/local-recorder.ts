@@ -226,7 +226,9 @@ export class LocalRecorder implements ClipRecorder {
     // Always keep the full pre-roll (plus detection lag) before this kill. A kill soon after the previous
     // clip used to be clamped to that clip's end, which cut its pre-roll to nothing (2-4 s clips with the
     // kill at the very start); overlapping footage with the previous clip is the lesser evil.
-    const handle = this.ts.beginCapture(pastDurationMs, Date.now());
+    // A stalled encoder can leave only old GOPs. Allow two seconds of keyframe slack.
+    const now = Date.now();
+    const handle = this.ts.beginCapture(pastDurationMs, now, now - pastDurationMs - 2000);
     // The audio rings only hold about the pre-roll. A clip can run for maxClipSeconds, so keep its audio
     // from the clip's first frame (less a second of slack) until it is saved.
     const from = (this.ts.captureStart(handle) ?? Date.now() - pastDurationMs) - 1000;
