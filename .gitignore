@@ -2,10 +2,10 @@ node_modules/
 dist/
 dist-test/
 /release/
+/impact-eval-out/
 *.log
 .env
 native/bin/
 __pycache__/
 dist-server/
 community-data/
-/impact-eval-out/

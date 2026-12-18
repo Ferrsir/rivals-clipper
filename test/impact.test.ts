@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -221,6 +222,77 @@ test('impact results are cached under a versioned field and unknown sidecar fiel
     assert.equal(disk.impact.report.band, record.report.band, 'AI never changes the rating');
     // An older or unknown schema is ignored, not shown.
     assert.equal(isCurrentImpact({ ...record, schema: 0 }), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('zero-time final hits and deaths get no opening claim, even beside other feed entries', () => {
+  for (const events of [{ finals: [0] }, { deaths: [0] }]) {
+    const report = buildReport(evidence({ ...events, feed: [ally(1), enemy(2)] }));
+    assert.equal(report.fights[0].opening, undefined);
+    assert.doesNotMatch(JSON.stringify(report.reasons), /first event|opening/i);
+    assert.equal(report.confidence, 'low');
+  }
+});
+
+test('unproven KOs do not become finals, assists or trades when the feed is missing', () => {
+  const events = mergedEvents({ startTimeEpoch: 0, events: [
+    { type: 'kill', at: 3000 }, { type: 'kill', at: 3700, finalHit: proof(-1) }, { type: 'death', at: 4000 },
+  ] }, 6);
+  const e = evidence(events);
+  const r = buildReport(e);
+  assert.deepEqual(overviewFacts(e).finalHits, []);
+  assert.match(r.headline, /0 final hits · 0 assists · 1 death · 2 unconfirmed KOs/);
+  assert.equal(r.points, -3);
+  assert.ok(!r.reasons.some((x) => x.rule === 'possible-trade'));
+});
+
+test('real local IPC analysis reads icon pixels, cancels without saving and preserves unrelated fields', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'impact-media-'));
+  const video = path.join(dir, 'fixture.mp4');
+  const metadata = path.join(dir, 'fixture.json');
+  const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
+  try {
+    // The sidecar has no information about this transition. Only the video changes at 1s.
+    execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=black:s=640x360:r=10:d=2',
+      '-vf', "drawbox=x=584:y=314:w=32:h=32:c=red:t=fill,drawbox=x=584:y=314:w=32:h=32:c=white:t=fill:enable='gte(t,1)'",
+      '-an', '-c:v', ...(process.platform === 'win32' ? ['h264_mf', '-hw_encoding', '0'] : ['libx264']), '-pix_fmt', 'yuv420p', video]);
+    const original = { version: 1, id: 'test', videoFile: video, startTimeEpoch: 1000,
+      events: [{ type: 'kill', at: 1800, victim: 'PrivateTestString' }], score: 49, unknown: { keep: true } };
+    fs.writeFileSync(metadata, JSON.stringify(original));
+    const handlers = new Map<string, (e: unknown, ...a: unknown[]) => unknown>();
+    const invoke = async (channel: string, ...args: unknown[]) => handlers.get('impact:' + channel)!(null, video, ...args);
+    let cancel = true, available = true;
+    const progress: number[] = [];
+    registerImpact({
+      ipc: { handle: (ch, fn) => handlers.set(ch, fn) }, clipsFolder: () => dir,
+      ffmpeg: async () => ffmpeg, canRun: () => available,
+      settings: () => ({ playerName: '', readScreenText: false, hudScale: 1, hudAspect: 0 }),
+      progress: ({ fraction }) => { progress.push(fraction); if (cancel) void invoke('cancel'); },
+      ai: { status: async () => ({ signedIn: false, provider: 'none' }), ask: async () => assert.fail('Unexpected provider call') },
+      confirmAi: async () => undefined,
+    });
+    assert.equal(await invoke('get'), null);
+    await assert.rejects(invoke('analyze', true), /player name/);
+    const pending = invoke('analyze');
+    await assert.rejects(invoke('analyze'), /already/);
+    assert.equal(await pending, null);
+    assert.deepEqual(JSON.parse(fs.readFileSync(metadata, 'utf8')), original);
+    cancel = false;
+    const record = await invoke('analyze') as ImpactRecord;
+    assert.equal(record.evidence.textReading, 'disabled');
+    assert.equal(record.evidence.ult.uses.length, 1);
+    assert.ok(Math.abs(record.evidence.ult.uses[0].end - 1) < 0.2);
+    assert.equal(record.report.band, 'not-enough-evidence');
+    assert.doesNotMatch(JSON.stringify(record), /PrivateTestString/);
+    assert.equal(progress.at(-1), 1);
+    assert.ok(progress.some((v) => v > 0 && v < 1));
+    assert.deepEqual(await invoke('get'), record);
+    assert.equal(await invoke('ai'), null);
+    available = false;
+    await assert.rejects(invoke('analyze'), /match/);
+    assert.deepEqual(JSON.parse(fs.readFileSync(metadata, 'utf8')), { ...original, impact: record });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

@@ -36,10 +36,10 @@ import type { TagConsentScope } from './ai-tag-consent';
 import { installGracefulShutdown, sendIfOpen } from './shutdown';
 import { deadSpans } from './vision/death-screen';
 import { judgeClip, killWhileDead, scanDeathScreen, trimClipFile } from './clip-check';
-import { Updater } from './updater';
-import { setupCommunity } from './community/electron';
 import { registerImpact } from './impact/register';
 import { IMPACT_AI_NOTICE } from './impact/ai-overview';
+import { Updater } from './updater';
+import { setupCommunity } from './community/electron';
 
 const MARVEL_RIVALS = 24890; // Overwolf game id
 const GEP_FEATURES = ['gep_internal', 'game_info', 'match_info'];

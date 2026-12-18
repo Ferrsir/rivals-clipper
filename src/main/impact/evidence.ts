@@ -118,7 +118,9 @@ export async function collectEvidence(o: EvidenceOptions): Promise<ImpactEvidenc
   const src = new FrameSource(o.ffmpeg, args, layout);
   let frames = 0;
   let chain = Promise.resolve();
-  const abort = () => src.stop();
+  // A paused reader can leave FFmpeg blocked writing a large raw frame even after SIGTERM.
+  // This process only decodes to a pipe, so there is no output file to finalise.
+  const abort = () => src.stop('SIGKILL');
   o.signal?.addEventListener('abort', abort, { once: true });
   try {
     o.signal?.throwIfAborted();
@@ -151,7 +153,7 @@ export async function collectEvidence(o: EvidenceOptions): Promise<ImpactEvidenc
     pipeline.finish(base + frames * frameMs);
   } finally {
     o.signal?.removeEventListener('abort', abort);
-    src.stop();
+    abort();
     await ocr?.terminate().catch(() => undefined);
   }
 
