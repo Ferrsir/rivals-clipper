@@ -9,7 +9,7 @@ import { heroOf } from './studio/clip-rules';
 import { readLocalMatch } from '../shared/local-match';
 import { readFavoritedAt, readUserDetails } from '../shared/clip-details';
 
-export type ClipSort = 'new' | 'score' | 'kills' | 'rating';
+export type ClipSort = 'new' | 'score' | 'kills' | 'rating' | 'favorites';
 
 export interface ClipQuery {
   /** Free text: matched against hero, map, mode, game type, tags, victim heroes and the AI summary. */
@@ -108,13 +108,17 @@ function filterClips(clips: ClipSidecar[], q: ClipQuery): ClipSidecar[] {
   });
 }
 
+const SORTS: Record<ClipSort, true> = { new: true, score: true, kills: true, rating: true, favorites: true };
+
 function pageClips(matches: ClipSidecar[], q: ClipQuery): ClipQueryResult {
-  const sort = q.sort ?? 'new';
+  const sort: ClipSort = q.sort !== undefined && Object.hasOwn(SORTS, q.sort) ? q.sort : 'new';
   const key: Record<ClipSort, (c: ClipSidecar) => number> = {
     new: (c) => c.createdAt,
     score: (c) => c.score,
     kills: (c) => killCount(c),
     rating: (c) => c.rating ?? 0,
+    // Favorites first (most recently favorited first), then everything else by the usual tie-breaks.
+    favorites: (c) => readFavoritedAt(c.favoritedAt) ?? 0,
   };
   // Ties fall back to score, then newest, so ordering is stable and sensible.
   matches.sort((a, b) => key[sort](b) - key[sort](a) || b.score - a.score || b.createdAt - a.createdAt);

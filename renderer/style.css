@@ -329,7 +329,12 @@ body[data-tab="studio"] .page-title p { display: none; }
 .list-head .spacer { display: none; }
 .list-head .sort, .list-head .ai-all { flex: none; }
 .clip-title strong { flex: none; max-width: 75%; }
-@media (max-width: 860px) { .list-head { flex-wrap: wrap; } }
+/* Tag chips take their own full row whenever the single-row header gets tight (observed overlap at 900 px). */
+@media (max-width: 1200px) {
+  .list-head { flex-wrap: wrap; align-items: center; }
+  .list-head .chips { order: 5; flex: 1 1 100%; padding-top: 0; }
+  .list-head .sort { margin-left: auto; }
+}
 
 .capture-rules label:has(input:disabled), .capture-rules label:has(select:disabled) { color: var(--muted); cursor: default; }
 .capture-rules input:disabled, .capture-rules select:disabled { opacity: .55; cursor: default; }

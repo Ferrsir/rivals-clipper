@@ -126,23 +126,38 @@ function focusClipControl(videoFile, selector, fallbackId) {
 
 let editingDetailsClip;
 let savingDetails = false;
-const DETAIL_CONTROLS = ['saveDetails', 'closeDetails', 'detailsTitle', 'detailsDescription'];
+const DETAIL_CONTROLS = ['restoreDetails', 'saveDetails', 'closeDetails', 'detailsTitle', 'detailsDescription'];
 function updateDetailsCounts() {
   $('detailsTitleCount').textContent = `${$('detailsTitle').value.length}/${$('detailsTitle').maxLength}`;
   $('detailsDescriptionCount').textContent = `${$('detailsDescription').value.length}/${$('detailsDescription').maxLength}`;
 }
+// In-dialog undo: nothing is written until Save, so "restore" only resets the fields to the saved text.
+let savedDetails = { title: '', description: '' };
+function updateRestore() {
+  const changed = $('detailsTitle').value !== savedDetails.title || $('detailsDescription').value !== savedDetails.description;
+  $('restoreDetails').hidden = !changed || !(savedDetails.title || savedDetails.description);
+}
 function editDetails(c) {
   editingDetailsClip = c;
+  savedDetails = { title: c.userDetails?.title ?? '', description: c.userDetails?.description ?? '' };
   $('detailsTitle').value = c.userDetails?.title ?? '';
   $('detailsDescription').value = c.userDetails?.description ?? '';
   $('detailsClipName').textContent = `${c.hero ?? 'Unknown hero'}${c.match.map ? ` · ${c.match.map}` : ''}`;
   $('detailsStatus').textContent = '';
   updateDetailsCounts();
+  updateRestore();
   $('detailsEditor').showModal();
   $('detailsTitle').focus();
 }
-$('detailsTitle').addEventListener('input', updateDetailsCounts);
-$('detailsDescription').addEventListener('input', updateDetailsCounts);
+$('detailsTitle').addEventListener('input', () => { updateDetailsCounts(); updateRestore(); });
+$('detailsDescription').addEventListener('input', () => { updateDetailsCounts(); updateRestore(); });
+$('restoreDetails').onclick = () => {
+  $('detailsTitle').value = savedDetails.title;
+  $('detailsDescription').value = savedDetails.description;
+  updateDetailsCounts(); updateRestore();
+  $('detailsStatus').textContent = 'Saved text restored. Nothing has been changed yet.';
+  $('detailsTitle').focus();
+};
 $('closeDetails').onclick = () => $('detailsEditor').close();
 $('detailsEditor').addEventListener('cancel', (e) => { if (savingDetails) e.preventDefault(); });
 $('detailsEditor').onclose = () => { editingDetailsClip = undefined; };

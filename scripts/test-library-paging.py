@@ -361,7 +361,15 @@ window.clipper = {
             q.fill("Arena 197"); shows(1,1,1); cards.first.locator(".fav").click()
             expect(page.locator("#fFavoritesCount")).to_have_text("2")
             page.locator("#clearFilters").click(); shows(1,24,189)
+            # LIBRARY-03: favorites-first sort uses the production query; newest-favorited first, rest keep tie-breaks.
+            page.locator("#sort").select_option("favorites"); shows(1,24,189)
+            expect(cards.nth(0)).to_contain_text("Arena 197"); expect(cards.nth(1)).to_contain_text("Arena 198")
+            assert captured[-1]["sort"]=="favorites"
+            page.locator("#pageNext").click() if page.locator("#pageNext").count() else None
+            page.locator("#sort").select_option("new"); shows(1,24,189)
             page.locator("#fFavorites").click(); expect(page.locator("#fFavorites")).to_have_attribute("aria-pressed","true")
+            page.locator("#sort").select_option("favorites"); shows(1,2,2); expect(cards.first).to_contain_text("Arena 197")
+            page.locator("#sort").select_option("rating"); shows(1,2,2); page.locator("#sort").select_option("new")
             shows(1,2,2); expect(page.locator("#statClipsDetail")).to_have_text("189 in library")
             expect(page.locator("#count")).to_have_text("2 of 189")
             q.fill("clutch"); shows(1,1,1)     # title search composes with favorites filter
@@ -381,11 +389,41 @@ window.clipper = {
             q.fill("Arena 198"); shows(1,1,1)
             if json.loads(sidecar198.read_text()).get("favoritedAt"): cards.first.locator(".fav").click(); expect(cards.first.locator(".fav")).to_have_attribute("aria-pressed","false")
             open_details(); expect(page.locator("#detailsTitle")).to_have_value(title)
+            # LIBRARY-03 undo: accidentally cleared text can be restored in-dialog; nothing is written until Save.
+            raw_saved=sidecar198.read_bytes()
+            expect(page.locator("#restoreDetails")).to_be_hidden()
+            page.locator("#detailsTitle").fill(""); page.locator("#detailsDescription").fill("")
+            expect(page.locator("#restoreDetails")).to_be_visible()
+            page.locator("#restoreDetails").click()
+            expect(page.locator("#detailsTitle")).to_have_value(title); expect(page.locator("#detailsDescription")).to_have_value(note.strip())
+            expect(page.locator("#restoreDetails")).to_be_hidden(); expect(page.locator("#detailsTitle")).to_be_focused()
+            assert sidecar198.read_bytes()==raw_saved
+            page.locator("#detailsTitle").fill(""); page.locator("#detailsDescription").fill("")
+            page.keyboard.press("Escape"); expect(page.locator("#detailsEditor")).to_be_hidden()
+            assert sidecar198.read_bytes()==raw_saved, "cancelling after clearing leaves the sidecar untouched"
+            open_details(); expect(page.locator("#detailsTitle")).to_have_value(title)
             page.locator("#detailsTitle").fill(""); page.locator("#detailsDescription").fill("")
             page.locator("#saveDetails").click(); expect(page.locator("#detailsEditor")).to_be_hidden()
             assert json.loads(sidecar198.read_text())==before
             expect(cards.first.locator(".user-title")).to_have_count(0)
             assert digest(media198)==media_hash and (root/"clip-150.json").read_bytes()==untouched
+            # LIBRARY-03: header controls never overlap (tag chips vs Sort / AI-tag) at 400, 900 and desktop widths.
+            page.locator("#sort").select_option("new")
+            # The fixture has one tag, so add production-styled chips (layout only) to mimic a real, tag-rich library.
+            page.evaluate("""()=>{const c=document.getElementById('tagChips');for(let i=0;i<14;i++){const b=document.createElement('button');b.className='chip';b.textContent='Long tag name '+i+' '+(i+3);c.append(b)}}""")
+            for w in (400,900,1280,1600):
+                page.set_viewport_size({"width":w,"height":800})
+                # Boxes: every chip individually (not just their container, which can collapse), Sort and AI-tag.
+                boxes=page.evaluate("""()=>{const r=e=>{const b=e.getBoundingClientRect();return [e.id||e.textContent.slice(0,12),b.left,b.top,b.right,b.bottom]};
+                  return [...document.querySelectorAll('#tagChips .chip'),document.getElementById('sort').closest('label'),document.getElementById('aiTagAll')].map(r)}""")
+                assert len(boxes)>=16
+                for i in range(len(boxes)):
+                    for j in range(i+1,len(boxes)):
+                        a,b=boxes[i],boxes[j]
+                        assert a[3]<=b[1]+0.5 or b[3]<=a[1]+0.5 or a[4]<=b[2]+0.5 or b[4]<=a[2]+0.5, (w,a,b)
+                assert page.evaluate("(()=>{const c=document.getElementById('tagChips');return c.scrollWidth<=c.clientWidth+1&&c.clientWidth>=200||c.children.length==0})()"), (w,"chip row collapsed")
+                assert page.evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth"), w
+                screenshot(page,f"library-header-{w}.png")
             assert not errors, errors
             assert not external, external
             print("PASS: manual title/description and favorites through production disk writes; validation/save-error retry/busy/Escape/Ctrl+Enter; escaped text; search+filter+reload persistence; unchanged evidence/media; compact layout; zero external requests.")
