@@ -39,6 +39,14 @@ const settings = { rootFolder: root, useMicInReelsByDefault: false };
 const library = new Library(() => clipsDir);
 registerStudio({ getSettings: () => settings, ffmpegPath: () => process.env.FFMPEG_PATH || 'ffmpeg', ai: undefined });
 
+// Exercise the real local pass on the synthetic clips. AI and name reading stay off.
+require(path.join(dist, 'impact', 'register.js')).registerImpact({
+  ipc: electron.ipcMain, clipsFolder: () => clipsDir,
+  ffmpeg: async () => process.env.FFMPEG_PATH || 'ffmpeg',
+  canRun: () => true, settings: () => ({ playerName: '', readScreenText: false, hudScale: 1, hudAspect: 0 }),
+  progress() {}, confirmAi: async () => undefined,
+});
+
 const inClips = (f) => path.resolve(String(f)).startsWith(clipsDir + path.sep);
 const shell = {
   'clips:query': (q) => library.query(q ?? {}),

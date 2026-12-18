@@ -2,6 +2,7 @@ node_modules/
 dist/
 dist-test/
 /release/
+/impact-eval-out/
 *.log
 .env
 native/bin/
