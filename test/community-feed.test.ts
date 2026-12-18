@@ -126,7 +126,11 @@ test('thumbnails: the real ffmpeg thumbnailer makes a JPEG from a real video (sk
   try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); } catch { return void t.skip('no ffmpeg'); }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'thumb-'));
   try {
-    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=blue:s=640x360:d=2:r=30', '-pix_fmt', 'yuv420p', path.join(dir, 'v.mp4')]);
+    // The minimal Windows build omits MP4's default MPEG-4 encoder. Use the same
+    // software H.264 path as Studio so this fixture also works without a GPU.
+    const encoder = process.platform === 'win32' ? ['h264_mf', '-hw_encoding', '0'] : ['libx264'];
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=blue:s=640x360:d=2:r=30',
+      '-c:v', ...encoder, '-pix_fmt', 'yuv420p', path.join(dir, 'v.mp4')]);
     assert.equal(await ffmpegThumbnailer('ffmpeg')(path.join(dir, 'v.mp4'), path.join(dir, 't.jpg'), 2000), true);
     const jpg = fs.readFileSync(path.join(dir, 't.jpg'));
     assert.equal(jpg[0], 0xff); assert.equal(jpg[1], 0xd8);
