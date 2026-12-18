@@ -14,7 +14,7 @@ export interface FfmpegInfo {
   problem?: string;
 }
 
-const REQUIRED_FILTERS = ['geq', 'gblur', 'hue', 'tmix', 'framerate', 'chromashift', 'sidechaincompress', 'loudnorm', 'atempo', 'concat'];
+const REQUIRED_FILTERS = ['geq', 'zoompan', 'lut', 'gblur', 'hue', 'tmix', 'framerate', 'chromashift', 'sidechaincompress', 'loudnorm', 'atempo', 'concat'];
 
 function run(bin: string, args: string[], timeoutMs = 15000): Promise<{ code: number; out: string; err: string }> {
   return new Promise((resolve) => {

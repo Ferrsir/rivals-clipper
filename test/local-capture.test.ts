@@ -333,3 +333,11 @@ test('later clips exclude all GOPs that belong to the preceding saved clip', () 
   const second = b.endCapture(b.beginCapture(60_000, now, first.endEpoch))!;
   assert.ok(second.startEpoch >= first.endEpoch);
 });
+
+
+test('software fallback uses Media Foundation without x264-only options', () => {
+  const args = recordArgs({ outputIdx: 0, fps: 60, bitrateKbps: 8000, encoder: { id: 'mf', gpuFrames: false } });
+  assert.equal(args[args.indexOf('-c:v') + 1], 'h264_mf');
+  assert.equal(args[args.indexOf('-hw_encoding') + 1], '0');
+  for (const flag of ['-crf', '-preset', '-tune']) assert.ok(!args.includes(flag));
+});

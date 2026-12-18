@@ -6,6 +6,16 @@ work=${FFMPEG_BUILD_DIR:-$repo/.ffmpeg-build}
 mkdir -p "$work/sources" "$work/src" "$work/prefix" "$repo/native/bin"
 export SOURCE_DATE_EPOCH=1785715200
 export LC_ALL=C
+# Static compiler runtime inputs must match the published MSYS2 source packages.
+for package in gcc libgcc libstdc++ headers crt winpthreads libwinpthread; do
+  case "$package" in
+    gcc|libgcc|libstdc++) expected=16.2.0-7 ;;
+    *) expected=14.0.0.r777.g38da246f8-2 ;;
+  esac
+  test "$(pacman -Q "mingw-w64-x86_64-$package" | cut -d' ' -f2)" = "$expected" || {
+    echo "Unpinned toolchain runtime: $package" >&2; exit 1;
+  }
+done
 prefix="$work/prefix"
 export PKG_CONFIG_PATH="$prefix/lib/pkgconfig"
 export PATH="$prefix/bin:$PATH"
@@ -28,6 +38,9 @@ cmake_build() {
   cmake --install "$work/build-$name"
 }
 cmake_build zlib -DZLIB_BUILD_EXAMPLES=OFF
+# zlib 1.3.1 builds both kinds: force FFmpeg to see only the static archive.
+cp "$prefix/lib/libzlibstatic.a" "$prefix/lib/libz.a"
+rm -f "$prefix/lib/"*.dll.a "$prefix/bin/"*.dll
 # Do not link optional system libraries: every linked third-party source is in sources.json.
 cmake_build freetype -DFT_DISABLE_ZLIB=ON -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON
 cmake -S "$work/src/harfbuzz" -B "$work/build-harfbuzz" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix" -DCMAKE_INSTALL_LIBDIR=lib -DBUILD_SHARED_LIBS=OFF -DHB_HAVE_FREETYPE=OFF -DHB_HAVE_GLIB=OFF -DHB_HAVE_ICU=OFF -DHB_HAVE_CAIRO=OFF -DHB_BUILD_UTILS=OFF -DHB_BUILD_TESTS=OFF -DHB_HAVE_DIRECTWRITE=OFF -DHB_HAVE_CORETEXT=OFF
@@ -36,7 +49,8 @@ cmake --install "$work/build-harfbuzz"
 make -C "$work/src/nv-codec-headers" PREFIX="$prefix" install
 mkdir -p "$prefix/include/AMF"
 cp -r "$work/src/amf/amf/public/include/"* "$prefix/include/AMF/"
-cmake_build libvpl -DBUILD_DISPATCHER=ON -DBUILD_DEV=ON -DBUILD_TOOLS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_TESTS=OFF -DINSTALL_EXAMPLE_CODE=OFF
+patch -d "$work/src/libvpl" -p1 < "$repo/scripts/ffmpeg/patches/libvpl-mingw.patch"
+cmake_build libvpl -DBUILD_DISPATCHER=ON -DBUILD_DEV=ON -DBUILD_TOOLS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_TESTS=OFF -DINSTALL_EXAMPLES=OFF
 cd "$work/src/ffmpeg"
 ./configure --prefix="$prefix" --target-os=mingw32 --arch=x86_64 \
  --disable-gpl --disable-nonfree --disable-autodetect --disable-everything \
@@ -49,7 +63,7 @@ cd "$work/src/ffmpeg"
  --enable-encoder=h264_nvenc,h264_amf,h264_qsv,h264_mf,aac_mf,aac,pcm_s16le,pcm_f32le,png,mjpeg,rawvideo,wrapped_avframe \
  --enable-parser=h264,hevc,av1,vp8,vp9,mpeg4video,aac,aac_latm,mpegaudio,flac,vorbis,opus,png,mjpeg,webp,gif \
  --enable-bsf=h264_mp4toannexb,hevc_mp4toannexb,aac_adtstoasc,extract_extradata \
- --enable-filter=aevalsrc,anullsrc,nullsrc,color,testsrc2,sine,gfxcapture,hwdownload,hwupload,format,aformat,scale,crop,pad,setsar,setpts,asetpts,trim,atrim,split,asplit,concat,fps,framerate,tpad,apad,overlay,drawtext,drawbox,geq,gblur,hue,curves,tmix,chromashift,fade,afade,amix,volume,aresample,asetrate,atempo,loudnorm,sidechaincompress,alimiter,adelay,aeval,silenceremove,areverse,select,showinfo,tile,hstack,vstack,minterpolate,volumedetect,vignette,unsharp,anullsink,null,anull \
+ --enable-filter=aevalsrc,anullsrc,nullsrc,color,testsrc2,sine,gfxcapture,hwdownload,hwupload,format,aformat,scale,crop,pad,setsar,setpts,asetpts,trim,atrim,split,asplit,concat,fps,framerate,tpad,apad,overlay,drawtext,drawbox,geq,zoompan,lut,gblur,hue,curves,tmix,chromashift,fade,afade,amix,volume,aresample,asetrate,atempo,loudnorm,sidechaincompress,alimiter,adelay,aeval,silenceremove,areverse,select,showinfo,tile,hstack,vstack,minterpolate,volumedetect,vignette,unsharp,anullsink,null,anull \
  --enable-d3d11va --enable-mediafoundation --enable-amf --enable-ffnvcodec --enable-nvenc --enable-libvpl \
  --enable-libfreetype --enable-libharfbuzz --enable-zlib \
  --extra-cflags="-I$prefix/include" --extra-ldflags="-L$prefix/lib -static -static-libgcc -static-libstdc++ -Wl,--no-insert-timestamp" \
@@ -61,12 +75,13 @@ cp ffmpeg.exe ffprobe.exe "$out/"
 cp COPYING.LGPLv2.1 "$out/ffmpeg-LICENSE.txt"
 "$out/ffmpeg.exe" -buildconf > "$out/ffmpeg-buildconf.txt" 2>&1
 "$out/ffmpeg.exe" -version > "$out/ffmpeg-version.txt" 2>&1
+cp "$repo/scripts/ffmpeg/runtime-sources.json" "$out/ffmpeg-runtime-sources.json"
 cp "$repo/scripts/ffmpeg/sources.json" "$out/ffmpeg-sources.json"
 cp "$repo/scripts/ffmpeg/README.md" "$out/ffmpeg-build-README.txt"
 mkdir -p "$out/ffmpeg-licenses"
 cp "$work/src/freetype/docs/FTL.TXT" "$out/ffmpeg-licenses/FreeType.txt"
 cp "$work/src/harfbuzz/COPYING" "$out/ffmpeg-licenses/HarfBuzz.txt"
-cp "$work/src/nv-codec-headers/README" "$out/ffmpeg-licenses/NVIDIA.txt"
+sed -n '1,/\*\//p' "$work/src/nv-codec-headers/include/ffnvcodec/nvEncodeAPI.h" > "$out/ffmpeg-licenses/NVIDIA.txt"
 cp "$work/src/amf/LICENSE.txt" "$out/ffmpeg-licenses/AMF.txt"
 cp "$work/src/libvpl/LICENSE" "$out/ffmpeg-licenses/oneVPL.txt"
 cp "$work/src/zlib/LICENSE" "$out/ffmpeg-licenses/zlib.txt"

@@ -180,7 +180,7 @@ test('cinematic dip transition with a single clip builds a valid eq expression',
   const tl = plan({ clips: [clip('a', [8], 50)], style, fps: 60, analysis: grid(120, 60, 4) });
   assert.equal(tl.cuts.length, 0);
   const chain = effectsChain({ timeline: tl, style, size: { width: 1080, height: 1920 }, fps: 60, preview: false });
-  const eq = chain.find((f) => f.startsWith('geq='));
+  const eq = chain.find((f) => f.startsWith('lut='));
   assert.ok(eq);
   assert.ok(!/\(\)|,\)/.test(eq), eq);
 });

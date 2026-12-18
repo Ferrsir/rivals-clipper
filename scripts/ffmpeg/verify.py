@@ -14,7 +14,7 @@ for e in ['h264_nvenc','h264_amf','h264_qsv','h264_mf','aac_mf','aac','pcm_s16le
 for e in ['libx264','libx265','libsvtav1','libfdk_aac']:
     assert e not in enc, e
 filters = run('-filters')
-for f in ['gfxcapture','drawtext','geq','gblur','hue','overlay','loudnorm','minterpolate','amix','scale','crop','fade','afade']:
+for f in ['gfxcapture','drawtext','geq','zoompan','lut','gblur','hue','overlay','loudnorm','minterpolate','amix','scale','crop','fade','afade']:
     assert ' '+f+' ' in filters, f
 for f in ['perspective','eq','boxblur']:
     assert ' '+f+' ' not in filters, f

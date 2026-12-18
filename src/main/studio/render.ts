@@ -263,7 +263,7 @@ interface ClipJobOpts {
 export function buildClipJob(o: ClipJobOpts): FfJob {
   const segs = mergeSegments(o.segments);
   const { clip, size, fps, style } = o;
-  const key = hashOf({ v: 24, fs: o.feedStyle, fb: !!o.feedBorder, hits: clip.hits, rows: clip.feedRows, ov: (o.overlays ?? []).filter((x) => x.clipUid === o.clip.uid).map((x) => [x, safeMtime(x.image)]), source: [clip.sourceFingerprint, safeMtime(clip.videoFile)], track: clip.cropTrack, feed: clip.preserveKillFeed !== false, audioCount: o.audioCount, f: clip.videoFile, segs: segs.map((s) => [s.src, s.out, s.speed]), size, fps, crop: [clip.cropX, clip.cropY, clip.cropZoom], mic: clip.useMic && clip.hasMic, mute: !!clip.muteGame, edits: [clip.gain, clip.normalize, clip.fadeIn, clip.fadeOut, clip.normalize ? o.gameMix : 0], preview: o.preview, sm: [style.slowmo.smooth, style.slowmo.gameVolume, style.motionBlur, style.slowmo.speed] });
+  const key = hashOf({ v: 25, fs: o.feedStyle, fb: !!o.feedBorder, hits: clip.hits, rows: clip.feedRows, ov: (o.overlays ?? []).filter((x) => x.clipUid === o.clip.uid).map((x) => [x, safeMtime(x.image)]), source: [clip.sourceFingerprint, safeMtime(clip.videoFile)], track: clip.cropTrack, feed: clip.preserveKillFeed !== false, audioCount: o.audioCount, f: clip.videoFile, segs: segs.map((s) => [s.src, s.out, s.speed]), size, fps, crop: [clip.cropX, clip.cropY, clip.cropZoom], mic: clip.useMic && clip.hasMic, mute: !!clip.muteGame, edits: [clip.gain, clip.normalize, clip.fadeIn, clip.fadeOut, clip.normalize ? o.gameMix : 0], preview: o.preview, sm: [style.slowmo.smooth, style.slowmo.gameVolume, style.motionBlur, style.slowmo.speed] });
   const output = path.join(o.workDir, `clip-${key}.mkv`);
   const s0 = Math.max(0, Math.min(...segs.map((s) => s.src[0])) - 0.05);
   const s1 = Math.max(...segs.map((s) => s.src[1]));
@@ -456,7 +456,7 @@ export function buildIntroJob(o: { image: string; blurred: boolean; seconds: num
   const frames = Math.max(1, Math.round(o.seconds * o.fps));
   const dur = frames / o.fps;
   const layout = o.layout ?? 'band';
-  const key = hashOf({ v: 2, img: o.image, mt: safeMtime(o.image), frames, size: o.size, fps: o.fps, blurred: o.blurred, preview: o.preview, layout });
+  const key = hashOf({ v: 3, img: o.image, mt: safeMtime(o.image), frames, size: o.size, fps: o.fps, blurred: o.blurred, preview: o.preview, layout });
   const output = path.join(o.workDir, `intro-${key}.mkv`);
   const { width: W, height: H } = o.size;
   const cover = `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1`;
@@ -610,7 +610,7 @@ export function effectsChain(o: Pick<AssembleOpts, 'timeline' | 'style' | 'size'
     }
   }
 
-  // Zoom punches and shake through LGPL geq affine sampling.
+  // Zoom punches and shake through LGPL zoompan.
   const zoomPulses: Pulse[] = [];
   if (st.zoom.on) {
     for (const k of tl.kills) zoomPulses.push({ t: k, amount: st.zoom.amount - 1, attack: st.zoom.attack, release: st.zoom.release });
@@ -634,13 +634,12 @@ export function effectsChain(o: Pick<AssembleOpts, 'timeline' | 'style' | 'size'
       `st(0,1+${envelopeExpr(zoomPulses, T)}+2.2*ld(3));` +
       `st(1,ld(3)*W*(sin(${r3(2 * Math.PI * f)}*${T})+0.6*sin(${r3(2 * Math.PI * f * 1.73)}*${T}+1.3))/1.6);` +
       `st(2,ld(3)*H*0.6*(sin(${r3(2 * Math.PI * f * 1.31)}*${T}+2.1)+0.6*sin(${r3(2 * Math.PI * f * 2.07)}*${T}+0.4))/1.6);`;
-    // geq is LGPL; apply the same affine sampling to all three YUV planes.
-    const x = `${pre}W/2+(X-W/2)/ld(0)+ld(1)`;
-    const y = `${pre}H/2+(Y-H/2)/ld(0)+ld(2)`;
-    chain.push(`geq=lum='lum(${x},${y})':cb='cb(${x},${y})':cr='cr(${x},${y})':interpolation=bilinear`);
+    // zoompan evaluates the transform once per frame, avoiding expensive per-pixel expressions.
+    const framePre = pre.replace(/\bT\b/g, 'in_time').replace(/\bW\b/g, 'iw').replace(/\bH\b/g, 'ih');
+    chain.push(`zoompan=z='${framePre}ld(0)':x='${framePre}iw/2-iw/(2*ld(0))+ld(1)':y='${framePre}ih/2-ih/(2*ld(0))+ld(2)':d=1:s=${size.width}x${size.height}:fps=${fps}`);
   }
 
-  // Colour grade, flashes and dips through LGPL geq and hue.
+  // Colour grade, flashes and dips through LGPL lut and hue.
   const flashTimes: number[] = [];
   if (st.flash.on) {
     if (st.flash.onKills) flashTimes.push(...tl.kills);
@@ -655,8 +654,8 @@ export function effectsChain(o: Pick<AssembleOpts, 'timeline' | 'style' | 'size'
   if (needEq) {
     const bright = `${r3(g.brightness)}+(${flash})-0.85*(${dips})`;
     const sat = `${r3(g.saturation)}*(1-0.5*min(1,${flash}))*(1-0.8*min(1,${dips}))`;
-    const luma = `clip(255*pow(clip((lum(X,Y)/255-0.5)*${r3(g.contrast)}+0.5+(${bright.replace(/\bt\b/g, 'T')}),0,1),${r6(1 / g.gamma)}),0,255)`;
-    chain.push(`geq=lum='${luma}':cb='cb(X,Y)':cr='cr(X,Y)',hue=s='${sat}'`);
+    const luma = `255*pow(clip((val/255-0.5)*${r3(g.contrast)}+0.5,0,1),${r6(1 / g.gamma)})`;
+    chain.push(`lut=y='${luma}',hue=b='10*(${bright})':s='${sat}'`);
   }
 
   // Colour split on kills (chroma shift works in YUV, so it's cheap).

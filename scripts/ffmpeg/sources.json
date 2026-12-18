@@ -25,10 +25,10 @@
   },
   {
     "name": "nv-codec-headers",
-    "version": "13.1.15.0",
-    "url": "https://codeload.github.com/FFmpeg/nv-codec-headers/tar.gz/refs/tags/n13.1.15.0",
-    "file": "nv-codec-headers-13.1.15.0.tar.gz",
-    "sha256": "2255bc74d038b95aa4be30f5f66322c2176acbdb90ada1851db6993536fbeaf7",
+    "version": "12.1.14.0",
+    "url": "https://codeload.github.com/FFmpeg/nv-codec-headers/tar.gz/refs/tags/n12.1.14.0",
+    "file": "nv-codec-headers-12.1.14.0.tar.gz",
+    "sha256": "2fefaa227d2a3b4170797796425a59d1dd2ed5fd231db9b4244468ba327acd0b",
     "license": "MIT"
   },
   {

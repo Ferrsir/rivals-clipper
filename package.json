@@ -67,7 +67,8 @@
           "ffprobe.exe",
           "ffmpeg-*.txt",
           "ffmpeg-sources.json",
-          "ffmpeg-licenses/**"
+          "ffmpeg-licenses/**",
+          "ffmpeg-runtime-sources.json"
         ]
       }
     ]
