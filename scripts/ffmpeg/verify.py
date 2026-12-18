@@ -23,6 +23,7 @@ for f in ['perspective','eq','boxblur']:
 subprocess.check_call([str(out/'ffprobe.exe'), '-version'])
 # The configure identifiers differ from CLI format names. Exercise real frame and PCM I/O.
 run('-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:d=0.1', '-f', 'null', '-')
+assert ' ipod ' in run('-muxers'), 'M4A audio output is required for no-music exports'
 pcm = subprocess.check_output([ff, '-v', 'error', '-f', 'lavfi', '-i', 'sine=d=0.1', '-f', 'f32le', 'pipe:1'])
 assert pcm
 subprocess.run([ff, '-v', 'error', '-f', 'f32le', '-i', 'pipe:0', '-f', 'null', '-'], input=pcm, check=True)
