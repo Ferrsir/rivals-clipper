@@ -4,7 +4,7 @@ Run from the repository root after the final build recipe has been committed.
 import gzip, hashlib, io, json, pathlib, subprocess, sys, tarfile
 root = pathlib.Path(__file__).resolve().parents[2]
 out = pathlib.Path(sys.argv[1]); out.mkdir(parents=True, exist_ok=True)
-files = sorted([p for p in (root/'scripts/ffmpeg').rglob('*') if p.is_file() and '__pycache__' not in p.parts] + [root/'.github/workflows/ffmpeg.yml'])
+files = sorted([p for p in (root/'scripts/ffmpeg').rglob('*') if p.is_file() and '__pycache__' not in p.parts] + [root/'.github/workflows/ffmpeg.yml', root/'LICENSE', root/'docs/release/ffmpeg-features.md'])
 buffer = io.BytesIO()
 with tarfile.open(fileobj=buffer, mode='w') as tar:
     for p in files:
