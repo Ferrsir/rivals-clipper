@@ -38,6 +38,8 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-sync-'));
 const FPS = 30;
 const SR = 48000;
 const PERIOD = 0.5;
+// The Windows build of ffmpeg used on CI has no libx264 (the app itself encodes with Media Foundation there).
+const ENCODER = process.platform === 'win32' ? 'h264_mf' : 'libx264';
 const SECONDS = 12;
 
 function ff(args: string[]) {
@@ -55,7 +57,7 @@ function makeSyncClip(videoDelay = 0): string {
     '-f', 'lavfi', '-i', beep,
     '-f', 'lavfi', '-i', beep,
     '-map', '0:v', '-map', '1:a', '-map', '2:a',
-    '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '15', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', f,
+    '-c:v', ENCODER, ...(ENCODER === 'libx264' ? ['-preset', 'ultrafast'] : []), '-g', '15', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', f,
   ]);
   return f;
 }
@@ -83,11 +85,18 @@ async function renderPieces(file: string, segs: TimelineSegment[], opts: { smoot
   return job.output;
 }
 
-/** Every beep lands within one frame of its flash. */
+/** The sync the source clip itself has (a hardware encoder may start the picture a frame late): sound-minus-picture, in seconds. */
+function sourceGap(): number {
+  const o = offsets(makeSyncClip(), FPS);
+  return o.reduce((sum, x) => sum + x.offset, 0) / o.length;
+}
+
+/** Every beep lands within one frame of where the source had it (a gap in the source stretches with slow-mo). */
 function assertInSync(file: string, label: string, track = 0) {
-  const o = offsets(file, FPS, track);
+  const gap = sourceGap();
+  const o = offsets(file, FPS, track).map((x) => ({ ...x, offset: x.offset - gap * Math.round(x.stretch * 4) / 4 }));
+  if (process.env.SYNC_VERBOSE) console.log(label, o.map((x) => `${x.t.toFixed(2)}:${(x.offset * 1000).toFixed(0)}`).join(' '));
   assert.ok(o.length >= 8, `${label}: found only ${o.length} beeps`);
-  if (process.env.SYNC_VERBOSE) console.log(label, o.map((x) => `${x.t.toFixed(2)}:${(x.offset * 1000).toFixed(0)}`).join(" "));
   const worst = o.reduce((m, x) => (Math.abs(x.offset) > Math.abs(m.offset) ? x : m), o[0]);
   assert.ok(Math.abs(worst.offset) < 1 / FPS, `${label}: worst A/V offset ${(worst.offset * 1000).toFixed(1)} ms at ${worst.t.toFixed(2)} s (limit ${(1000 / FPS).toFixed(1)} ms)\n${o.map((x) => `${x.t.toFixed(2)}:${(x.offset * 1000).toFixed(0)}ms`).join(' ')}`);
 }
