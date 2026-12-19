@@ -69,6 +69,14 @@ export function atempoChain(speed: number): string {
   return parts.join(',');
 }
 
+/** Sound fed to atempo ahead of a cut so its first window has settled (seconds of source). */
+export const ATEMPO_LEAD = 0.25;
+
+/** How far ahead of its true place atempo's output runs, in seconds of source (measured; a bit more when it chains 0.5 stages). */
+export function atempoBias(speed: number): number {
+  return speed < 0.5 ? 0.019 : 0.014;
+}
+
 /** Crop the source to the output's shape around the clip's crop centre. */
 export function cropFilter(clip: Pick<ReelClip, 'cropX' | 'cropY' | 'cropZoom' | 'cropTrack'>, out: Size, offset = 0, heroOffset = 0): string {
   const ar = out.width / out.height;
@@ -263,7 +271,7 @@ interface ClipJobOpts {
 export function buildClipJob(o: ClipJobOpts): FfJob {
   const segs = mergeSegments(o.segments);
   const { clip, size, fps, style } = o;
-  const key = hashOf({ v: 25, fs: o.feedStyle, fb: !!o.feedBorder, hits: clip.hits, rows: clip.feedRows, ov: (o.overlays ?? []).filter((x) => x.clipUid === o.clip.uid).map((x) => [x, safeMtime(x.image)]), source: [clip.sourceFingerprint, safeMtime(clip.videoFile)], track: clip.cropTrack, feed: clip.preserveKillFeed !== false, audioCount: o.audioCount, f: clip.videoFile, segs: segs.map((s) => [s.src, s.out, s.speed]), size, fps, crop: [clip.cropX, clip.cropY, clip.cropZoom], mic: clip.useMic && clip.hasMic, mute: !!clip.muteGame, edits: [clip.gain, clip.normalize, clip.fadeIn, clip.fadeOut, clip.normalize ? o.gameMix : 0], preview: o.preview, sm: [style.slowmo.smooth, style.slowmo.gameVolume, style.motionBlur, style.slowmo.speed] });
+  const key = hashOf({ v: 26, fs: o.feedStyle, fb: !!o.feedBorder, hits: clip.hits, rows: clip.feedRows, ov: (o.overlays ?? []).filter((x) => x.clipUid === o.clip.uid).map((x) => [x, safeMtime(x.image)]), source: [clip.sourceFingerprint, safeMtime(clip.videoFile)], track: clip.cropTrack, feed: clip.preserveKillFeed !== false, audioCount: o.audioCount, f: clip.videoFile, segs: segs.map((s) => [s.src, s.out, s.speed]), size, fps, crop: [clip.cropX, clip.cropY, clip.cropZoom], mic: clip.useMic && clip.hasMic, mute: !!clip.muteGame, edits: [clip.gain, clip.normalize, clip.fadeIn, clip.fadeOut, clip.normalize ? o.gameMix : 0], preview: o.preview, sm: [style.slowmo.smooth, style.slowmo.gameVolume, style.motionBlur, style.slowmo.speed] });
   const output = path.join(o.workDir, `clip-${key}.mkv`);
   const s0 = Math.max(0, Math.min(...segs.map((s) => s.src[0])) - 0.05);
   const s1 = Math.max(...segs.map((s) => s.src[1]));
@@ -280,10 +288,13 @@ export function buildClipJob(o: ClipJobOpts): FfJob {
   // Your pictures go onto the full source frame first, so their positions are the AI's face locations.
   const ov = overlayFilters({ overlays: o.overlays ?? [], clip, firstInput: 1, offset: s0, span: s1 - s0 + 0.3, fps, inLabel: 'srcRaw', outLabel: 'src' });
   if (ov.lines.length) {
-    lines.push('[0:v]setpts=PTS-STARTPTS[srcRaw]');
+    lines.push('[0:v]null[srcRaw]');
     lines.push(...ov.lines);
   }
-  const src = ov.lines.length ? '[src]' : '[0:v]setpts=PTS-STARTPTS,';
+  // No PTS-STARTPTS here or on the audio: with -ss, time 0 is the cut point on every stream. Re-zeroing each stream at its
+  // own first frame / sample throws away the real gap between them (a recording's video often starts a frame after its sound,
+  // and the first decoded frame after a seek is rarely exactly on the cut), and slow-mo doubles that gap.
+  const src = ov.lines.length ? '[src]' : '[0:v]';
   if (size.height >= size.width && clip.preserveKillFeed !== false) {
     // The whole source kill feed, cropped as one box (rows and the darkened scenery behind them),
     // pinned to the top-right corner for the entire clip, like the reference edits.
@@ -343,7 +354,7 @@ export function buildClipJob(o: ClipJobOpts): FfJob {
   } else lines.push(`${src}${gameplay},${split}`);
   const useMic = clip.useMic && clip.hasMic && (o.audioCount ?? 2) > 1;
   const audioIn = (idx: number, label: string) =>
-    `[0:a:${idx}]asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asplit=${n}${segs.map((_, i) => `[${label}${i}]`).join('')}`;
+    `[0:a:${idx}]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asplit=${n}${segs.map((_, i) => `[${label}${i}]`).join('')}`;
   lines.push(o.audioCount === 0
     ? `anullsrc=r=48000:cl=stereo,atrim=end=${r6(s1 - s0 + 0.3)},asplit=${n}${segs.map((_, i) => `[gi${i}]`).join('')}`
     : audioIn(0, 'gi'));
@@ -366,7 +377,9 @@ export function buildClipJob(o: ClipJobOpts): FfJob {
       lines.push(`anullsrc=r=48000:cl=stereo,atrim=end=${r6(dur)},aformat=sample_fmts=fltp:channel_layouts=stereo[m${i}]`);
       return;
     }
-    const v: string[] = [`trim=start=${r6(a)}:end=${r6(b)}`, 'setpts=PTS-STARTPTS'];
+    // Start the picture on the frame nearest the cut, not the first frame at or after it: a frame sitting exactly on the
+    // cut can land a rounding error before it and be dropped, which pulls the whole picture a frame early against the sound.
+    const v: string[] = [`trim=start=${r6(Math.max(0, a - 0.5 / Math.max(1, clip.fps || 30)))}:end=${r6(b)}`, 'setpts=PTS-STARTPTS'];
     if (style.motionBlur.on && speed >= style.motionBlur.minSpeed && !o.preview) {
       const k = Math.max(2, Math.min(5, Math.round(speed)));
       v.push(`tmix=frames=${k}`);
@@ -382,9 +395,16 @@ export function buildClipJob(o: ClipJobOpts): FfJob {
     const slow = speed < slowSpeedMax;
     const gGain = clip.muteGame ? 0 : (slow ? style.slowmo.gameVolume : 1) * (clip.gain ?? 1);
     const aChain = (src: string, gain: number) => {
-      const parts = [`atrim=start=${r6(a)}:end=${r6(b)}`, 'asetpts=PTS-STARTPTS'];
-      const t = atempoChain(speed);
-      if (t) parts.push(t);
+      const stretch = atempoChain(speed);
+      // atempo (WSOLA) runs a fixed ~15-20 ms of SOURCE time ahead of where it should be, so at half speed the sound lands a
+      // frame early and at 0.3x three. Feed it a little sound from before the cut to settle, then drop the lead-in less
+      // the measured bias; the picture is cut exactly, so this puts the sound back on it.
+      const lead = stretch ? Math.min(ATEMPO_LEAD, a) : 0;
+      const parts = [`atrim=start=${r6(a - lead)}:end=${r6(b)}`, 'asetpts=PTS-STARTPTS'];
+      if (stretch) {
+        if (lead < ATEMPO_LEAD) parts.push(`adelay=${r3((ATEMPO_LEAD - lead) * 1000)}:all=1`);
+        parts.push(stretch, `atrim=start=${r6((ATEMPO_LEAD - atempoBias(speed)) / speed)}`, 'asetpts=PTS-STARTPTS');
+      }
       if (Math.abs(gain - 1) > 1e-3) parts.push(`volume=${r3(gain)}`);
       parts.push(`apad=whole_dur=${r6(dur)}`, `atrim=end=${r6(dur)}`, 'asetpts=PTS-STARTPTS');
       return `[${src}${i}]${parts.join(',')}`;
