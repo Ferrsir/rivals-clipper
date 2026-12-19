@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
@@ -87,7 +88,7 @@ test('server: Top this week and leaderboards count HYPE/GG up and L down; self-r
 });
 
 test('migration 3: existing "clean" reactions become GG, likes and assists are added, data is kept', async () => {
-  const dir = fs.mkdtempSync(path.join(fs.realpathSync(process.env.TMPDIR ?? '/tmp'), 'mig3-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mig3-'));
   try {
     const file = path.join(dir, 'c.sqlite');
     let db = openDb(file);
