@@ -20,7 +20,7 @@ function arg(args: string[], name: string): string | undefined {
 
 async function main() {
   const args = process.argv.slice(2);
-  const flagsWithValue = new Set(['--labels', '--player', '--fps', '--from', '--for', '--json']);
+  const flagsWithValue = new Set(['--labels', '--player', '--fps', '--from', '--for', '--json', '--portraits']);
   const videos = args.filter((a, i) => !a.startsWith('--') && !flagsWithValue.has(args[i - 1]));
   if (args.includes('--synthetic')) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sixstack-eval-'));
@@ -41,6 +41,9 @@ async function main() {
   }
   const ffmpeg = process.env.FFMPEG_PATH ?? candidates()[0] ?? 'ffmpeg';
   const reports: HarnessReport[] = [];
+  // --portraits FILE: portraits learned from clear hero-name reads, kept between videos (and runs) like the app's memory.
+  const portraitFile = arg(args, '--portraits');
+  let portraits: Record<string, string[]> | undefined = portraitFile && fs.existsSync(portraitFile) ? JSON.parse(fs.readFileSync(portraitFile, 'utf8')) : undefined;
   for (const video of videos) {
     const auto = video.replace(/\.[^.]+$/, '') + '.labels.json';
     const labelsFile = arg(args, '--labels') ?? (fs.existsSync(auto) ? auto : undefined);
@@ -52,6 +55,9 @@ async function main() {
       fps: Number(arg(args, '--fps')) || 10,
       ocr: !args.includes('--no-ocr'),
       playerName: arg(args, '--player'),
+      portraits,
+      strictKills: !args.includes('--lenient'),
+      onPortraitsLearned: (p) => { portraits = p; if (portraitFile) fs.writeFileSync(portraitFile, JSON.stringify(p)); },
       startSec: Number(arg(args, '--from')) || undefined,
       durationSec: Number(arg(args, '--for')) || undefined,
       onProgress: (s) => process.stderr.write(`\r  ${path.basename(video)}: ${s.toFixed(0)} s`),
