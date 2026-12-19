@@ -711,9 +711,9 @@ function renderUpdate(u) {
   const text = $('updateText'), install = $('updateInstall'), check = $('updateCheck'), cancel = $('updateCancel'), bar = $('updateBar');
   const lines = {
     idle: `You have version ${u.current}.`,
-    checking: `You have version ${u.current}. Checking GitHub…`,
+    checking: `You have version ${u.current}. Checking ${u.channel === 'beta' ? 'for beta updates' : 'GitHub'}…`,
     'up-to-date': u.message ? `You have version ${u.current}. ${u.message}` : `You have the latest version (${u.current}).`,
-    available: `Version ${u.latest} is out (you have ${u.current}).`,
+    available: u.channel === 'beta' ? `Beta ${u.latest} is available (you have ${u.current}). It downloads from the private community server and installs only when you say so.` : `Version ${u.latest} is out (you have ${u.current}).`,
     downloading: `Downloading version ${u.latest}…${u.progress != null ? ` ${Math.round(u.progress * 100)}%` : ''}`,
     ready: `Version ${u.latest} is downloaded and ready to install.`,
     waiting: `Version ${u.latest} is ready. ${u.message ?? ''}`,
@@ -721,6 +721,18 @@ function renderUpdate(u) {
     error: u.message ?? 'Something went wrong.',
   };
   text.textContent = lines[u.phase] ?? '';
+  // Private beta: a banner on every tab, and the release notes beside the button.
+  const notes = $('updateNotes');
+  notes.textContent = u.channel === 'beta' && u.notes && ['available', 'ready', 'waiting'].includes(u.phase) ? `What's new: ${u.notes}` : '';
+  notes.classList.toggle('hidden', !notes.textContent);
+  const banner = $('updateBanner');
+  const bannerOn = u.channel === 'beta' && ['available', 'ready', 'waiting'].includes(u.phase);
+  banner.classList.toggle('hidden', !bannerOn);
+  if (bannerOn) {
+    $('updateBannerText').textContent = u.phase === 'waiting' ? `Update available: beta ${u.latest} is ready. ${u.message ?? ''}` : `Update available: beta ${u.latest} (you have ${u.current}).`;
+    $('updateBannerAction').textContent = u.phase === 'waiting' ? 'Install now anyway' : 'Update…';
+    $('updateBannerAction').dataset.force = u.phase === 'waiting' ? '1' : '';
+  }
   const busy = ['checking', 'downloading', 'installing'].includes(u.phase);
   check.disabled = busy;
   const canInstall = ['available', 'ready', 'waiting'].includes(u.phase) || (u.phase === 'error' && u.latest && u.latest !== u.current);
@@ -747,10 +759,12 @@ const updateAction = (fn) => async () => {
   catch (err) { toast(`Update problem: ${errorText(err)}`, 'error'); }
 };
 $('updateCheck').addEventListener('click', updateAction(() => clipper.update.check()));
-$('updateInstall').addEventListener('click', async () => {
+async function confirmAndInstall(force) {
   if (!await sixConfirm({ title: 'Install the update?', message: 'SixStack closes, installs the new version and opens again. Your clips stay where they are. A Studio export that is still running gets stopped.', confirmLabel: 'Install and restart' })) return;
-  await updateAction(() => clipper.update.install($('updateInstall').dataset.force === '1'))();
-});
+  await updateAction(() => clipper.update.install(force))();
+}
+$('updateInstall').addEventListener('click', () => confirmAndInstall($('updateInstall').dataset.force === '1'));
+$('updateBannerAction').addEventListener('click', () => confirmAndInstall($('updateBannerAction').dataset.force === '1'));
 $('updateCancel').addEventListener('click', updateAction(() => clipper.update.cancel()));
 clipper.update.onStatus(renderUpdate);
 clipper.update.status().then(renderUpdate).catch(() => {});

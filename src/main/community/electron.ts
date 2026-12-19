@@ -47,5 +47,5 @@ export function setupCommunity(o: {
   const enabled = () => communityEnabled({ beta: o.beta, serverUrl: client.serverUrl(), env: process.env });
   // Leftover staging copies from a crash are removed at start-up.
   fs.rmSync(path.join(dir, 'staging'), { recursive: true, force: true });
-  return registerCommunityIpc({ ipc: ipcMain, client, store, enabled, beta: o.beta, allClips: o.allClips, log: o.log });
+  return { ...registerCommunityIpc({ ipc: ipcMain, client, store, enabled, beta: o.beta, allClips: o.allClips, log: o.log }), betaUpdateSession: () => (enabled() ? client.betaUpdateSession() : undefined) };
 }

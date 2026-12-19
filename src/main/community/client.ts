@@ -75,6 +75,11 @@ export class CommunityClient {
 
   serverUrl(): string | undefined { return resolveServerUrl(this.d.store.get(), this.d.env, this.d.beta, this.d.packaged); }
   signedIn(): boolean { return !!this.d.tokens.get(); }
+  /** For the private-beta updater (main/beta-updater.ts): this server's origin and the signed-in token, or undefined when signed out. */
+  betaUpdateSession(): { origin: string; token: string } | undefined {
+    const origin = this.serverUrl(), token = this.d.tokens.get();
+    return origin && token ? { origin, token } : undefined;
+  }
 
   private async api<T = any>(method: string, p: string, body?: unknown, extra: { auth?: boolean; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<T> {
     const base = this.serverUrl();

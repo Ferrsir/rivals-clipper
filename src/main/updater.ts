@@ -108,10 +108,10 @@ function matchesRelease(r: InstallerReceipt, release?: Release, asset?: ReleaseA
  * a read handle denying writes/deletes through Start-Process on Windows. A checksum binds the file
  * to the release metadata; this is not Authenticode or proof of the publisher's identity.
  */
-export function installerCommand(pid: number, setupPath: string, sha256: string, size: number): string {
+export function installerCommand(pid: number, setupPath: string, sha256: string, size: number, installerName: RegExp = INSTALLER_NAME): string {
   if (!Number.isSafeInteger(pid) || pid <= 0 || !Number.isSafeInteger(size) || size <= 0 ||
       sha256.length !== 64 || !/^[0-9a-f]{64}$/.test(sha256) ||
-      !INSTALLER_NAME.test(path.win32.basename(setupPath))) throw new Error('Invalid installer receipt');
+      !installerName.test(path.win32.basename(setupPath))) throw new Error('Invalid installer receipt');
   // Data, not shell source: quoted/special characters in a Windows user profile are preserved.
   const encodedPath = Buffer.from(setupPath, 'utf8').toString('base64');
   return [
