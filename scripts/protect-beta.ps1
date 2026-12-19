@@ -29,7 +29,7 @@ if ($Prepare) {
 }
 
 $version = "0.5.2-beta.$env:GITHUB_RUN_NUMBER"
-$name = "RivalsClipperBeta-Setup-$version.exe"
+$name = "SixStack-Beta-Setup-$version.exe"
 $proof = Get-Content -Raw -LiteralPath release/beta-receipt.json | ConvertFrom-Json
 if ($proof.result -cne 'pass' -or $proof.source -cne $env:GITHUB_SHA -or $proof.installer -cne $name -or
     $proof.version -cne $version -or (Get-Content -Raw -LiteralPath release/SHA256SUMS.txt).TrimEnd() -cne "$($proof.sha256)  $name") {

@@ -1,5 +1,5 @@
 import os from 'node:os';
-import { BetaDiagnostics, isBetaVersion, feedbackFiles, zip } from './beta';
+import { BetaDiagnostics, isBetaVersion, feedbackFiles, readStableSettings, zip } from './beta';
 import { allowPermission, isAppPage, isExternalLink } from './window-guard';
 // SixStack main process (internal ids such as the appId and profile folder keep the old name so upgrades keep their data).
 // Listens to Overwolf GEP for Marvel Rivals (or, in local mode, watches the screen for kills),
@@ -70,7 +70,13 @@ let win: BrowserWindow | undefined;
 // Remembers where the library lives if you move it off F:.
 const rootPointer = path.join(app.getPath('userData'), 'library-root.txt');
 let settings: Settings = loadSettings(readRootPointer());
-if (beta && !fs.existsSync(paths(settings.rootFolder).settings)) settings = { ...settings, ...betaDefaultSettings(), recordMic: false, useMicInReelsByDefault: false };
+let importedFromStable: string[] = [];
+if (beta && !fs.existsSync(paths(settings.rootFolder).settings)) {
+  // A fresh beta profile starts from the stable install's player name, picture aspect, HUD scale and detection rate (read-only).
+  const stable = readStableSettings(path.join(app.getPath('appData'), 'Rivals Clipper'), DEFAULT_SETTINGS.rootFolder);
+  importedFromStable = Object.keys(stable ?? {});
+  settings = { ...settings, ...betaDefaultSettings(), ...stable, recordMic: false, useMicInReelsByDefault: false };
+}
 const tagConsent = new AiTagConsent(path.join(app.getPath('userData'), 'clip-tagging-consent.json'));
 let tagLifetime = new AbortController();
 
@@ -1203,7 +1209,8 @@ if (overwolf) {
     readyPackages.add(packageName);
     if (readyPackages.has('gep') && readyPackages.has('recorder') && packagesProblem) {
       packagesProblem = undefined;
-      status(lastStatus);
+      if (importedFromStable.length) status(`First run: copied your ${importedFromStable.map((k) => ({ playerName: 'player name', hudAspect: 'picture aspect', hudScale: 'HUD scale', detectionFps: 'detection rate' } as Record<string, string>)[k] ?? k).join(', ')} from the stable app (read-only)`);
+  else status(lastStatus);
     }
     if (packageName === 'gep') setupGep();
     if (packageName === 'recorder') setupRecorder();

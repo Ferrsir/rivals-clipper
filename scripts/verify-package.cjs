@@ -61,7 +61,7 @@ async function main() {
   const files = require('@electron/asar').listPackage(path.join(resources, 'app.asar'));
   assert.ok(!files.some(file => /ffmpeg-static/i.test(file)), 'ffmpeg-static must not ship');
   assert.ok(!files.some(file => /overwolf/i.test(file)), 'Standalone package must not contain Overwolf');
-  const result = spawnSync(path.join(unpacked, process.env.BETA_PACKAGE === '1' ? 'Rivals Clipper Beta.exe' : 'Rivals Clipper.exe'), [__filename, '--ocr-worker', resources], {
+  const result = spawnSync(path.join(unpacked, process.env.BETA_PACKAGE === '1' ? 'SixStack Beta.exe' : 'Rivals Clipper.exe'), [__filename, '--ocr-worker', resources], {
     env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, encoding: 'utf8', timeout: 60_000, windowsHide: true,
   });
   assert.equal(result.status, 0, result.error?.message || result.stderr);

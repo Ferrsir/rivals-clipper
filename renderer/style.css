@@ -67,6 +67,9 @@ button:disabled { opacity: .5; cursor: default; }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 button.primary { background: var(--grad); color: #1a1200; border: 0; font-weight: 700; width: 100%; padding: 10px 14px; box-shadow: 0 6px 18px rgba(255, 170, 50, 0.22); }
 button.primary:hover:not(:disabled) { background: var(--grad); filter: brightness(1.07); }
+/* A standalone action inside a settings card: full width like the account buttons, with air before the status line under it. */
+button.settings-action { display: block; width: 100%; font-weight: 700; padding: 9px 14px; margin: 10px 0 8px; }
+button.settings-action + .small { margin-top: 0; }
 button.link { background: none; border: none; color: var(--muted); text-decoration: underline; padding: 4px 6px; }
 button.link:hover:not(:disabled) { background: none; color: var(--text); }
 select { appearance: none; padding-right: 30px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
@@ -282,6 +285,8 @@ label.check small { display: block; }
 .group { display: flex; align-items: center; gap: 8px; margin: 22px 0 12px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
 .group svg { width: 15px; height: 15px; color: var(--accent); }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.pair > .field { min-width: 0; }
+.pair select { width: 100%; min-width: 0; text-overflow: ellipsis; }
 label.inline { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; margin: 0; color: var(--text); border-bottom: 1px dashed var(--line); font-size: 14px; }
 label.inline:last-of-type { border-bottom: 0; margin-bottom: 14px; }
 label.inline > input { width: 84px; margin: 0; flex: none; }

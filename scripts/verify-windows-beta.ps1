@@ -8,10 +8,10 @@ if (!$IsWindows -or $env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_OS -ne 'Windo
   throw 'Only run on the disposable hosted Windows private beta runner.'
 }
 $version = "0.5.2-beta.$env:GITHUB_RUN_NUMBER"
-$name = "RivalsClipperBeta-Setup-$version.exe"
+$name = "SixStack-Beta-Setup-$version.exe"
 $setup = (Resolve-Path -LiteralPath "release/$name").Path
-$install = Join-Path $env:LOCALAPPDATA 'Programs\Rivals Clipper Beta'
-$exe = Join-Path $install 'Rivals Clipper Beta.exe'
+$install = Join-Path $env:LOCALAPPDATA 'Programs\SixStack Beta'
+$exe = Join-Path $install 'SixStack Beta.exe'
 $videos = [Environment]::GetFolderPath('MyVideos', 'Create')
 $betaProfile = Join-Path $env:APPDATA 'RivalsClipperBeta'
 $betaLibrary = Join-Path $videos 'RivalsClipperBeta'
@@ -86,7 +86,7 @@ if (!$p.WaitForExit(180000)) { $p.Kill($true); throw 'NSIS install timed out.' }
 if ($p.ExitCode -ne 0) { throw "NSIS failed: $($p.ExitCode)" }
 $entry = Get-ItemProperty -LiteralPath $registration
 if ($entry.DisplayName -cne 'SixStack Beta' -or $entry.DisplayVersion -cne $version -or
-    (Get-Item -LiteralPath $exe).VersionInfo.ProductName -cne 'Rivals Clipper Beta') {
+    (Get-Item -LiteralPath $exe).VersionInfo.ProductName -cne 'SixStack Beta') {
   throw 'Incorrect beta registration or product identity.'
 }
 $shell = New-Object -ComObject WScript.Shell
@@ -94,7 +94,7 @@ foreach ($dir in $shortcuts) {
   $link = $shell.CreateShortcut((Join-Path $dir 'SixStack Beta.lnk'))
   if ($link.TargetPath -ne $exe) { throw 'Beta shortcut missing or targeting the wrong executable.' }
 }
-foreach ($file in @('Rivals Clipper Beta.exe', 'resources/app.asar', 'resources/native/ffmpeg.exe', 'resources/native/ffprobe.exe')) {
+foreach ($file in @('SixStack Beta.exe', 'resources/app.asar', 'resources/native/ffmpeg.exe', 'resources/native/ffprobe.exe')) {
   if ((Get-Sha256 (Join-Path $install $file)) -ne (Get-Sha256 (Join-Path 'release/win-unpacked' $file))) {
     throw "Installed $file differs from the verified package."
   }
