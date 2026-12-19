@@ -335,9 +335,9 @@ test('five KO pop-ups and one row of yours: one Final and four assists, banners 
 test('a faint victim name or a name merged with its icon still reads as your Final by where it sits in the row', () => {
   const at = (text: string, x0: number, conf: number) => ({ text, x0, x1: x0 + 70, conf });
   const rows: OcrResult[] = [
-    { text: '', words: [at('L', 12, 14), at('Leithl', 33, 14), at('DQ', 154, 40), at('Weonlicros', 221, 0)] },
-    { text: '', words: [at('FLeithl', 12, 0), at('dimmer', 148, 0), at('>', 294, 34), at('OlivGilass', 322, 49)] },
-    { text: '', words: [at('Leithi_3,)', 36, 28), at('Ulivi', 154, 0), at('2c', 322, 54)] },
+    { text: '', words: [at('L', 12, 14), at('Leithl', 33, 14), at('DQ', 154, 40), at('Zorbinax', 221, 0)] },
+    { text: '', words: [at('FLeithl', 12, 0), at('dimmer', 148, 0), at('>', 294, 34), at('Mokkaxx', 322, 49)] },
+    { text: '', words: [at('Leithi_3,)', 36, 28), at('Mokka', 154, 0), at('2c', 322, 54)] },
   ];
   rows.forEach((row, i) => {
     const h = harness({ name: 'Leithl' });

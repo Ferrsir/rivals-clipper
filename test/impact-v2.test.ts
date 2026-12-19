@@ -94,10 +94,10 @@ test('a replayed KO-list pop-up beside a Final is that Final, not an extra assis
 
 test('who you fought: Finals, assists and deaths per opponent, near-identical misreads merged', () => {
   const t = new FoughtTally();
-  t.see('kill_feed', { attacker: 'Me', victim: 'WeonBezos' }, 'Me');
-  t.see('kill_feed', { attacker: 'Me', victim: 'WeonBezoz' }, 'Me');
-  t.see('kill_feed', { attacker: 'OlivGlass', victim: 'Me' }, 'Me');
-  t.see('assist', { victim: 'OlivGlass' }, 'Me');
+  t.see('kill_feed', { attacker: 'Me', victim: 'Valka' }, 'Me');
+  t.see('kill_feed', { attacker: 'Me', victim: 'Valkq' }, 'Me');
+  t.see('kill_feed', { attacker: 'Mokka', victim: 'Me' }, 'Me');
+  t.see('assist', { victim: 'Mokka' }, 'Me');
   t.see('kill_feed', { attacker: 'Me', victim: 'x' }, 'Me');
   const r = t.result();
   assert.equal(r.length, 2);
