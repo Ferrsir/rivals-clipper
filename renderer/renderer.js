@@ -559,11 +559,18 @@ async function loadSettingsForm() {
   const s = await clipper.getSettings();
   $('rootFolder').value = s.rootFolder;
   saveUi.savedRoot = s.rootFolder;
-  const mics = await clipper.listMics();
+  const mics = await clipper.listMics().catch(() => []);
   for (const m of mics) {
     const o = document.createElement('option');
     o.value = m.id;
     o.textContent = m.name + (m.isDefault ? ' (default)' : '');
+    $('micDeviceId').appendChild(o);
+  }
+  // A saved choice that is not plugged in stays selectable, so merely opening Settings never changes it.
+  if (s.micDeviceId && s.micDeviceId !== 'default' && !mics.some((m) => m.id === s.micDeviceId)) {
+    const o = document.createElement('option');
+    o.value = s.micDeviceId;
+    o.textContent = 'Saved microphone (not connected)';
     $('micDeviceId').appendChild(o);
   }
   for (const f of fields) {
@@ -571,8 +578,22 @@ async function loadSettingsForm() {
     if (el.type === 'checkbox') el.checked = !!s[f];
     else el.value = s[f];
   }
+  syncMic(mics.length);
   syncHitRule();
 }
+
+/** The microphone choices only matter while the mic is on. */
+function syncMic(count) {
+  const on = $('recordMic').checked;
+  $('micDeviceId').disabled = !on;
+  $('useMicInReelsByDefault').disabled = !on;
+  if (typeof count === 'number') $('micDeviceId').dataset.devices = String(count);
+  const none = $('micDeviceId').dataset.devices === '0';
+  $('micHint').textContent = on
+    ? (none ? 'No microphone was found. Plug one in or choose it in Windows sound settings; until then clips have no mic track.' : 'Your microphone is recorded on its own track, separate from the game sound. Each clip has its own switch for using it in a reel.')
+    : 'Microphone recording is off, so clips have no mic track. Turn it on to record your voice on its own track, separate from the game sound.';
+}
+$('recordMic').addEventListener('change', () => syncMic());
 
 function syncHitRule() {
   const enabled = $('limitAutoClips').checked;
@@ -690,9 +711,9 @@ function renderUpdate(u) {
   const text = $('updateText'), install = $('updateInstall'), check = $('updateCheck'), cancel = $('updateCancel'), bar = $('updateBar');
   const lines = {
     idle: `You have version ${u.current}.`,
-    checking: `You have version ${u.current}. Checking GitHub…`,
+    checking: `You have version ${u.current}. Checking ${u.channel === 'beta' ? 'for beta updates' : 'GitHub'}…`,
     'up-to-date': u.message ? `You have version ${u.current}. ${u.message}` : `You have the latest version (${u.current}).`,
-    available: `Version ${u.latest} is out (you have ${u.current}).`,
+    available: u.channel === 'beta' ? `Beta ${u.latest} is available (you have ${u.current}). It downloads from the private community server and installs only when you say so.` : `Version ${u.latest} is out (you have ${u.current}).`,
     downloading: `Downloading version ${u.latest}…${u.progress != null ? ` ${Math.round(u.progress * 100)}%` : ''}`,
     ready: `Version ${u.latest} is downloaded and ready to install.`,
     waiting: `Version ${u.latest} is ready. ${u.message ?? ''}`,
@@ -700,6 +721,18 @@ function renderUpdate(u) {
     error: u.message ?? 'Something went wrong.',
   };
   text.textContent = lines[u.phase] ?? '';
+  // Private beta: a banner on every tab, and the release notes beside the button.
+  const notes = $('updateNotes');
+  notes.textContent = u.channel === 'beta' && u.notes && ['available', 'ready', 'waiting'].includes(u.phase) ? `What's new: ${u.notes}` : '';
+  notes.classList.toggle('hidden', !notes.textContent);
+  const banner = $('updateBanner');
+  const bannerOn = u.channel === 'beta' && ['available', 'ready', 'waiting'].includes(u.phase);
+  banner.classList.toggle('hidden', !bannerOn);
+  if (bannerOn) {
+    $('updateBannerText').textContent = u.phase === 'waiting' ? `Update available: beta ${u.latest} is ready. ${u.message ?? ''}` : `Update available: beta ${u.latest} (you have ${u.current}).`;
+    $('updateBannerAction').textContent = u.phase === 'waiting' ? 'Install now anyway' : 'Update…';
+    $('updateBannerAction').dataset.force = u.phase === 'waiting' ? '1' : '';
+  }
   const busy = ['checking', 'downloading', 'installing'].includes(u.phase);
   check.disabled = busy;
   const canInstall = ['available', 'ready', 'waiting'].includes(u.phase) || (u.phase === 'error' && u.latest && u.latest !== u.current);
@@ -726,10 +759,12 @@ const updateAction = (fn) => async () => {
   catch (err) { toast(`Update problem: ${errorText(err)}`, 'error'); }
 };
 $('updateCheck').addEventListener('click', updateAction(() => clipper.update.check()));
-$('updateInstall').addEventListener('click', async () => {
+async function confirmAndInstall(force) {
   if (!await sixConfirm({ title: 'Install the update?', message: 'SixStack closes, installs the new version and opens again. Your clips stay where they are. A Studio export that is still running gets stopped.', confirmLabel: 'Install and restart' })) return;
-  await updateAction(() => clipper.update.install($('updateInstall').dataset.force === '1'))();
-});
+  await updateAction(() => clipper.update.install(force))();
+}
+$('updateInstall').addEventListener('click', () => confirmAndInstall($('updateInstall').dataset.force === '1'));
+$('updateBannerAction').addEventListener('click', () => confirmAndInstall($('updateBannerAction').dataset.force === '1'));
 $('updateCancel').addEventListener('click', updateAction(() => clipper.update.cancel()));
 clipper.update.onStatus(renderUpdate);
 clipper.update.status().then(renderUpdate).catch(() => {});

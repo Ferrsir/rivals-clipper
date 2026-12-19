@@ -78,6 +78,10 @@
           <p id="pageSub" class="muted">Review and rank your saved clips.</p>
         </div>
       </header>
+      <div id="updateBanner" class="update-banner hidden" role="status">
+        <span id="updateBannerText"></span>
+        <button id="updateBannerAction" type="button" class="primary">Update</button>
+      </div>
       <div id="packagesWarning" class="notice error hidden" role="alert"></div>
 
       <section id="tab-clipper" class="view">
@@ -196,9 +200,10 @@
                   <option value="desktop">Everything I hear</option>
                 </select>
               </label>
-              <label class="check"><input type="checkbox" id="recordMic"><span>Record my mic on its own track</span></label>
-              <label class="field">Mic
-                <select id="micDeviceId"><option value="default">Windows default</option></select>
+              <label class="check"><input type="checkbox" id="recordMic" aria-describedby="micHint"><span>Record my microphone (off by default)</span></label>
+              <p class="muted" id="micHint">Nothing is recorded from your microphone unless this is on. When it is, your voice goes on its own track, separate from the game sound, and each clip has its own switch for using it in a reel.</p>
+              <label class="field">Microphone
+                <select id="micDeviceId" aria-describedby="micHint"><option value="default">Windows default</option></select>
               </label>
               <label class="check"><input type="checkbox" id="useMicInReelsByDefault"><span>Use mic in reels by default</span></label>
 
@@ -228,6 +233,7 @@
             <div class="panel card">
               <h2 class="card-title"><span class="ico green"><svg><use href="#i-update"/></svg></span>Updates</h2>
               <p id="updateText" class="muted">Checking the installed version…</p>
+              <p id="updateNotes" class="muted small hidden"></p>
               <div id="updateBar" class="update-bar hidden"><span></span></div>
               <span class="row">
                 <button id="updateCheck">Check for updates</button>

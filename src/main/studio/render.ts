@@ -69,6 +69,14 @@ export function atempoChain(speed: number): string {
   return parts.join(',');
 }
 
+/** Sound fed to atempo ahead of a cut so its first window has settled (seconds of source). */
+export const ATEMPO_LEAD = 0.25;
+
+/** How far ahead of its true place atempo's output runs, in seconds of source (measured; a bit more when it chains 0.5 stages). */
+export function atempoBias(speed: number): number {
+  return speed < 0.5 ? 0.019 : 0.014;
+}
+
 /** Crop the source to the output's shape around the clip's crop centre. */
 export function cropFilter(clip: Pick<ReelClip, 'cropX' | 'cropY' | 'cropZoom' | 'cropTrack'>, out: Size, offset = 0, heroOffset = 0): string {
   const ar = out.width / out.height;
@@ -263,7 +271,7 @@ interface ClipJobOpts {
 export function buildClipJob(o: ClipJobOpts): FfJob {
   const segs = mergeSegments(o.segments);
   const { clip, size, fps, style } = o;
-  const key = hashOf({ v: 25, fs: o.feedStyle, fb: !!o.feedBorder, hits: clip.hits, rows: clip.feedRows, ov: (o.overlays ?? []).filter((x) => x.clipUid === o.clip.uid).map((x) => [x, safeMtime(x.image)]), source: [clip.sourceFingerprint, safeMtime(clip.videoFile)], track: clip.cropTrack, feed: clip.preserveKillFeed !== false, audioCount: o.audioCount, f: clip.videoFile, segs: segs.map((s) => [s.src, s.out, s.speed]), size, fps, crop: [clip.cropX, clip.cropY, clip.cropZoom], mic: clip.useMic && clip.hasMic, mute: !!clip.muteGame, edits: [clip.gain, clip.normalize, clip.fadeIn, clip.fadeOut, clip.normalize ? o.gameMix : 0], preview: o.preview, sm: [style.slowmo.smooth, style.slowmo.gameVolume, style.motionBlur, style.slowmo.speed] });
+  const key = hashOf({ v: 26, fs: o.feedStyle, fb: !!o.feedBorder, hits: clip.hits, rows: clip.feedRows, ov: (o.overlays ?? []).filter((x) => x.clipUid === o.clip.uid).map((x) => [x, safeMtime(x.image)]), source: [clip.sourceFingerprint, safeMtime(clip.videoFile)], track: clip.cropTrack, feed: clip.preserveKillFeed !== false, audioCount: o.audioCount, f: clip.videoFile, segs: segs.map((s) => [s.src, s.out, s.speed]), size, fps, crop: [clip.cropX, clip.cropY, clip.cropZoom], mic: clip.useMic && clip.hasMic, mute: !!clip.muteGame, edits: [clip.gain, clip.normalize, clip.fadeIn, clip.fadeOut, clip.normalize ? o.gameMix : 0], preview: o.preview, sm: [style.slowmo.smooth, style.slowmo.gameVolume, style.motionBlur, style.slowmo.speed] });
   const output = path.join(o.workDir, `clip-${key}.mkv`);
   const s0 = Math.max(0, Math.min(...segs.map((s) => s.src[0])) - 0.05);
   const s1 = Math.max(...segs.map((s) => s.src[1]));
@@ -280,10 +288,13 @@ export function buildClipJob(o: ClipJobOpts): FfJob {
   // Your pictures go onto the full source frame first, so their positions are the AI's face locations.
   const ov = overlayFilters({ overlays: o.overlays ?? [], clip, firstInput: 1, offset: s0, span: s1 - s0 + 0.3, fps, inLabel: 'srcRaw', outLabel: 'src' });
   if (ov.lines.length) {
-    lines.push('[0:v]setpts=PTS-STARTPTS[srcRaw]');
+    lines.push('[0:v]null[srcRaw]');
     lines.push(...ov.lines);
   }
-  const src = ov.lines.length ? '[src]' : '[0:v]setpts=PTS-STARTPTS,';
+  // No PTS-STARTPTS here or on the audio: with -ss, time 0 is the cut point on every stream. Re-zeroing each stream at its
+  // own first frame / sample throws away the real gap between them (a recording's video often starts a frame after its sound,
+  // and the first decoded frame after a seek is rarely exactly on the cut), and slow-mo doubles that gap.
+  const src = ov.lines.length ? '[src]' : '[0:v]';
   if (size.height >= size.width && clip.preserveKillFeed !== false) {
     // The whole source kill feed, cropped as one box (rows and the darkened scenery behind them),
     // pinned to the top-right corner for the entire clip, like the reference edits.
@@ -343,7 +354,7 @@ export function buildClipJob(o: ClipJobOpts): FfJob {
   } else lines.push(`${src}${gameplay},${split}`);
   const useMic = clip.useMic && clip.hasMic && (o.audioCount ?? 2) > 1;
   const audioIn = (idx: number, label: string) =>
-    `[0:a:${idx}]asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asplit=${n}${segs.map((_, i) => `[${label}${i}]`).join('')}`;
+    `[0:a:${idx}]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asplit=${n}${segs.map((_, i) => `[${label}${i}]`).join('')}`;
   lines.push(o.audioCount === 0
     ? `anullsrc=r=48000:cl=stereo,atrim=end=${r6(s1 - s0 + 0.3)},asplit=${n}${segs.map((_, i) => `[gi${i}]`).join('')}`
     : audioIn(0, 'gi'));
@@ -366,7 +377,9 @@ export function buildClipJob(o: ClipJobOpts): FfJob {
       lines.push(`anullsrc=r=48000:cl=stereo,atrim=end=${r6(dur)},aformat=sample_fmts=fltp:channel_layouts=stereo[m${i}]`);
       return;
     }
-    const v: string[] = [`trim=start=${r6(a)}:end=${r6(b)}`, 'setpts=PTS-STARTPTS'];
+    // Start the picture on the frame nearest the cut, not the first frame at or after it: a frame sitting exactly on the
+    // cut can land a rounding error before it and be dropped, which pulls the whole picture a frame early against the sound.
+    const v: string[] = [`trim=start=${r6(Math.max(0, a - 0.5 / Math.max(1, clip.fps || 30)))}:end=${r6(b)}`, 'setpts=PTS-STARTPTS'];
     if (style.motionBlur.on && speed >= style.motionBlur.minSpeed && !o.preview) {
       const k = Math.max(2, Math.min(5, Math.round(speed)));
       v.push(`tmix=frames=${k}`);
@@ -382,9 +395,16 @@ export function buildClipJob(o: ClipJobOpts): FfJob {
     const slow = speed < slowSpeedMax;
     const gGain = clip.muteGame ? 0 : (slow ? style.slowmo.gameVolume : 1) * (clip.gain ?? 1);
     const aChain = (src: string, gain: number) => {
-      const parts = [`atrim=start=${r6(a)}:end=${r6(b)}`, 'asetpts=PTS-STARTPTS'];
-      const t = atempoChain(speed);
-      if (t) parts.push(t);
+      const stretch = atempoChain(speed);
+      // atempo (WSOLA) runs a fixed ~15-20 ms of SOURCE time ahead of where it should be, so at half speed the sound lands a
+      // frame early and at 0.3x three. Feed it a little sound from before the cut to settle, then drop the lead-in less
+      // the measured bias; the picture is cut exactly, so this puts the sound back on it.
+      const lead = stretch ? Math.min(ATEMPO_LEAD, a) : 0;
+      const parts = [`atrim=start=${r6(a - lead)}:end=${r6(b)}`, 'asetpts=PTS-STARTPTS'];
+      if (stretch) {
+        if (lead < ATEMPO_LEAD) parts.push(`adelay=${r3((ATEMPO_LEAD - lead) * 1000)}:all=1`);
+        parts.push(stretch, `atrim=start=${r6((ATEMPO_LEAD - atempoBias(speed)) / speed)}`, 'asetpts=PTS-STARTPTS');
+      }
       if (Math.abs(gain - 1) > 1e-3) parts.push(`volume=${r3(gain)}`);
       parts.push(`apad=whole_dur=${r6(dur)}`, `atrim=end=${r6(dur)}`, 'asetpts=PTS-STARTPTS');
       return `[${src}${i}]${parts.join(',')}`;
@@ -668,22 +688,64 @@ export function effectsChain(o: Pick<AssembleOpts, 'timeline' | 'style' | 'size'
   return chain;
 }
 
-/** Wrap a caption into lines that fit the safe width. */
-export function wrapText(text: string, maxChars: number): string[] {
-  const words = text.replace(/\s+/g, ' ').trim().split(' ');
+/** What caption fonts here cannot draw (colour emoji, joiners, invisible controls) would print as empty boxes; drop it. */
+export function cleanCaption(text: string): string {
+  return text
+    .normalize('NFC')
+    .replace(/[\p{Extended_Pictographic}\p{Emoji_Presentation}\p{Regional_Indicator}\u{FE0E}\u{FE0F}\u{20E3}\u{1F3FB}-\u{1F3FF}\u{E0020}-\u{E007F}]/gu, (m) => (/^[\u00A9\u00AE\u2122]$/.test(m) ? m : ''))
+    .replace(/[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u2064\uFEFF]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Width of one character in em, for a bold sans (DejaVu Bold, the widest of the fonts used); deliberately on the wide side. */
+export function glyphEm(ch: string): number {
+  if (ch === ' ') return 0.36;
+  if (/[iIjl.,:;!'|]/.test(ch)) return 0.4;
+  if (/[fr\-()\[\]"`]/.test(ch)) return 0.5;
+  if (/[mM%@]/.test(ch)) return 1.1;
+  if (/[wW]/.test(ch)) return 1.1;
+  if (/[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6]/.test(ch)) return 1.1;
+  if (/[A-Z]/.test(ch)) return 0.82;
+  return 0.72;
+}
+
+export const textEm = (s: string): number => [...s].reduce((w, ch) => w + glyphEm(ch), 0);
+
+/**
+ * Wrap a caption into lines no wider than `max` (measured by `measure`, default one unit per character).
+ * A word wider than a whole line is broken, and no words are dropped: callers shrink the text if there are too many lines.
+ */
+export function wrapText(text: string, max: number, measure: (s: string) => number = (s) => [...s].length): string[] {
+  const words = text.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
   const lines: string[] = [];
   let cur = '';
+  const push = (word: string) => {
+    // Break a too-long word into pieces that each fit a line.
+    let rest = [...word];
+    while (rest.length && measure(rest.join('')) > max) {
+      let n = rest.length - 1;
+      while (n > 1 && measure(rest.slice(0, n).join('')) > max) n--;
+      lines.push(rest.slice(0, n).join(''));
+      rest = rest.slice(n);
+    }
+    cur = rest.join('');
+  };
   for (const w of words) {
-    if (!cur) cur = w;
-    else if ((cur + ' ' + w).length <= maxChars) cur += ' ' + w;
+    if (!cur) push(w);
+    else if (measure(cur + ' ' + w) <= max) cur += ' ' + w;
     else {
       lines.push(cur);
-      cur = w;
+      cur = '';
+      push(w);
     }
   }
   if (cur) lines.push(cur);
-  return lines.slice(0, 3);
+  return lines;
 }
+
+/** Height of one drawn line as a multiple of the font size: the font's line height plus the line spacing. */
+const LINE_BOX = 1.3;
 
 /** When each hook line shows: the intro split evenly, each line on until the next starts. */
 export function hookTimes(lines: number, introEnd: number): Array<[number, number]> {
@@ -693,7 +755,7 @@ export function hookTimes(lines: number, introEnd: number): Array<[number, numbe
   return Array.from({ length: lines }, (_, i) => [r(i * step), r(i === lines - 1 ? introEnd : (i + 1) * step)] as [number, number]);
 }
 
-/** drawtext filters for captions, the hook lines and the end text. Text goes through files, so nothing needs escaping. */
+/** drawtext filters for captions, the hook lines and the end text. Text goes through files (expansion off), so nothing needs escaping. */
 export function textFilters(o: Pick<AssembleOpts, 'timeline' | 'style' | 'format' | 'size' | 'workDir' | 'fontFile' | 'intro' | 'outro'>): string[] {
   if (!o.fontFile) return [];
   const { size, format, style } = o;
@@ -702,9 +764,10 @@ export function textFilters(o: Pick<AssembleOpts, 'timeline' | 'style' | 'format
   const safeW = size.width * (1 - format.safe.left - format.safe.right);
   // Sized from the short side, so 16:9 exports get the same text size as 9:16 ones instead of nearly double.
   const fontSize = Math.round(style.captions.size * Math.min(size.width, size.height));
-  const maxChars = Math.max(8, Math.floor((safeW * 0.94) / (fontSize * 0.56)));
+  const safeLeft = Math.round(size.width * format.safe.left);
+  const safeRight = Math.round(size.width * (1 - format.safe.right));
   const yFor = (pos: 'top' | 'middle' | 'bottom' | number, lines: number, fs2: number) => {
-    const block = lines * fs2 * 1.18;
+    const block = lines * fs2 * LINE_BOX;
     if (typeof pos === 'number') return Math.round(pos);
     if (pos === 'top') return Math.round(size.height * (format.safe.top + 0.06));
     if (pos === 'middle') return Math.round((size.height - block) / 2);
@@ -715,22 +778,23 @@ export function textFilters(o: Pick<AssembleOpts, 'timeline' | 'style' | 'format
   const add = (text: string, start: number, end: number, pos: 'top' | 'middle' | 'bottom' | number, opts: { scale?: number; upper?: boolean; fade?: number; maxHeight?: number } = {}) => {
     let scale = opts.scale ?? 1;
     const upper = opts.upper ?? style.captions.uppercase;
-    const t = upper ? text.toUpperCase() : text;
-    // Capitals are wider than the average letter, so they wrap sooner.
-    const wrap = (sc: number) => wrapText(t, Math.max(6, Math.floor((maxChars / sc) * (upper ? 0.8 : 1))));
+    const t = cleanCaption(upper ? text.toUpperCase() : text);
+    if (!t) return;
+    const wrap = (sc: number) => wrapText(t, (safeW * 0.96) / (fontSize * sc), textEm);
     let lines = wrap(scale);
-    // Shrink until the block fits the space it has (e.g. under the hook picture on a landscape export).
-    for (let i = 0; i < 8 && opts.maxHeight && lines.length * fontSize * scale * 1.18 > opts.maxHeight; i++) {
+    // Shrink until it is at most three lines and fits the space it has (e.g. under the hook picture on a landscape export).
+    for (let i = 0; i < 14 && (lines.length > 3 || (opts.maxHeight && lines.length * fontSize * scale * LINE_BOX > opts.maxHeight)); i++) {
       scale *= 0.88;
       lines = wrap(scale);
     }
+    if (lines.length > 3) lines = [...lines.slice(0, 2), lines.slice(2).join(' ').replace(/.{0,2}$/, '…')];
     const fs2 = Math.round(fontSize * scale);
     const file = `cap${n++}.txt`;
     fs.writeFileSync(path.join(o.workDir, file), lines.join('\n'), 'utf8');
     const y = yFor(pos, lines.length, fs2);
     const fade = opts.fade ?? 0.08;
     out.push(
-      `drawtext=fontfile=${font}:textfile=${file}:expansion=none:text_align=C:fontsize=${fs2}:line_spacing=${Math.round(fs2 * 0.15)}:fontcolor=white:borderw=${Math.max(2, Math.round(fs2 * 0.09))}:bordercolor=black@0.9:shadowx=0:shadowy=${Math.round(fs2 * 0.06)}:shadowcolor=black@0.5:x=${xCenter}-text_w/2:y=${y}:alpha='min(1,(t-${r3(start)})/${fade})':enable='between(t,${r3(start)},${r3(end)})'`,
+      `drawtext=fontfile=${font}:textfile=${file}:expansion=none:text_align=C:fontsize=${fs2}:line_spacing=${Math.round(fs2 * 0.15)}:fontcolor=white:borderw=${Math.max(2, Math.round(fs2 * 0.09))}:bordercolor=black@0.9:shadowx=0:shadowy=${Math.round(fs2 * 0.06)}:shadowcolor=black@0.5:x=max(${safeLeft}\\,min(${safeRight}-text_w\\,${xCenter}-text_w/2)):y=${y}:alpha='min(1,(t-${r3(start)})/${fade})':enable='between(t,${r3(start)},${r3(end)})'`,
     );
   };
   if (o.intro?.text && o.timeline.introEnd > 0) {

@@ -35,6 +35,8 @@ export class StartCancelled extends Error {
 }
 
 export interface LocalRecorderOptions {
+  /** Starts the audio helper process (tests pass a fake to see which sources it is asked to capture). */
+  spawnAudio?: ConstructorParameters<typeof AudioCapture>[2];
   /** Resolves the ffmpeg binary (the bundled one). */
   ffmpeg: () => Promise<string>;
   /** Main process owns recovery, including restarting detection for a changed resolution. */
@@ -140,7 +142,7 @@ export class LocalRecorder implements ClipRecorder {
     let micRecorded = false;
     const bin = (this.opts.audioHelperPath ?? helperPath)();
     if (bin) {
-      const audio = new AudioCapture(bin, audioMs);
+      const audio = new AudioCapture(bin, audioMs, this.opts.spawnAudio);
       audio.on('status', (m: string) => this.log(m));
       audio.on('track', (name: string, st: { mode: string; device: string }) =>
         this.log(`${name === 'mic' ? 'Mic' : 'Game audio'} recording from ${st.mode === 'process' ? 'Marvel Rivals only' : st.device || st.mode}`),
