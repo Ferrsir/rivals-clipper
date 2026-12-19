@@ -139,7 +139,7 @@ function bestLag(want: number[], got: number[]): number {
   return best / 100;
 }
 
-// A real clip (never committed; point SIXSTACK_SYNC_CLIP at one, e.g. in ~/sixstack-eval) cut into normal / half speed / normal:
+// A real clip (never committed; point SIXSTACK_SYNC_CLIP at a local file) cut into normal / half speed / normal:
 // the retimed sound's loudness shape must line up with the source's, stretched the same way, within one frame.
 // Recorders often start the picture a frame or two after the sound; the retimed export keeps that gap instead of re-zeroing each stream.
 test('a source whose picture starts after its sound keeps its own gap through slow-mo', { skip, timeout: 120_000 }, async () => {
