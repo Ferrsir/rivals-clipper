@@ -270,10 +270,10 @@
               <p class="muted small">HUD scale 1 means 100%. Change it only if you changed the HUD size in the game's settings.</p>
               <label class="check"><input type="checkbox" id="readScreenText"><span>Read names, streaks, map and match result from the screen</span></label>
               <p class="muted small">Video capture follows the Marvel Rivals game window. Recording waits while the window is unavailable.</p>
-              <label class="field">Game picture aspect ratio
-                <input type="number" id="hudAspect" min="0" max="5" step="0.01" data-number>
+              <label class="field">Game picture aspect ratio (override)
+                <input type="number" id="hudAspect" min="0" max="5" step="0.01" data-number aria-describedby="hudAspectHint">
               </label>
-              <p class="muted small">Use 0 for the whole game window. For black bars on both sides, enter the width of the picture divided by its height.</p>
+              <p class="muted small" id="hudAspectHint">0 = automatic (recommended). SixStack looks for black bars around the game picture when recording starts and whenever the window size changes, and crops them from clips. Enter the picture's width divided by its height (for example 2.39) only if automatic detection gets it wrong.</p>
               <label class="field">Video encoder
                 <select id="localEncoder">
                   <option value="auto">Automatic (picks the best one)</option>

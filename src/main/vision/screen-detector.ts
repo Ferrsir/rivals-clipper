@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { probeScreenSize } from '../capture/encoder';
+import { pictureArea } from '../capture/picture-area';
 import { localOptions, type Settings } from '../settings';
 import type { EventSink } from './fusion';
 import { DEFAULT_REGIONS, layoutFor, type HudLayout } from './layout';
@@ -103,7 +104,9 @@ export class ScreenDetector {
       return;
     }
     this.memory = this.loadMemory();
-    const screenKey = `${size.width}x${size.height}@${opts.hudScale}/${opts.hudAspect}`;
+    // 0 = automatic: the recorder measured the black bars around the picture when it started.
+    const aspect = pictureArea.effective(opts.hudAspect);
+    const screenKey = `${size.width}x${size.height}@${opts.hudScale}/${aspect}`;
     const verified = new Set(this.memory.verifiedScreens ?? []);
     if (this.memory.hudVerified && this.memory.screen) verified.add(this.memory.screen);
     this.memory.verifiedScreens = [...verified];
@@ -111,7 +114,7 @@ export class ScreenDetector {
     this.memory.screen = screenKey;
     this.saveMemory();
 
-    this.layout = layoutFor(size.width, size.height, opts.hudScale, DEFAULT_REGIONS, opts.hudAspect);
+    this.layout = layoutFor(size.width, size.height, opts.hudScale, DEFAULT_REGIONS, aspect);
     if (opts.readScreenText) {
       this.ocr ??= new ScreenOcr();
       const ok = await this.ocr.init();
