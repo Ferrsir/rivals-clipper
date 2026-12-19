@@ -5,6 +5,7 @@ Library, sidecar writes and Studio handlers are the production main-process modu
 (scripts/qa-backend.cjs) on synthetic clips in a temp folder; OS dialogs, capture and AI are inert.
 Optional SCREENSHOT_DIR saves the QA screenshots (welcome/clips/settings/studio at 400–1600 px).
 """
+import re
 import json
 import os
 import sys
@@ -108,8 +109,12 @@ def run():
             assert not page.evaluate("qa.dialogs"), page.evaluate("qa.dialogs")  # no native confirm() or alert()
             # Finals wording: visible label and the accessible name both use it.
             expect(page.locator(".stat-label", has_text="Finals")).to_be_visible()
-            expect(page.locator(".kills", has_text="Finals (unverified)").first).to_be_visible()
+            expect(page.locator(".kills", has_text="Finals").first).to_be_visible()
             expect(page.locator(".watch[aria-label*='final hit']").first).to_be_visible()
+            # Badges carry no "(unverified)"; an assist-only clip reads as Assists and never as Finals.
+            expect(page.locator(".kills", has_text="(unverified)")).to_have_count(0)
+            labels = page.evaluate("[hitLabel(1, 4), hitLabel(0, 3), hitLabel(0, 1), hitLabel(5, 0), hitLabel(0, 0)]")
+            assert labels == ["1 Final · 4 Assists", "3 Assists", "1 Assist", "5 Finals", "No Finals logged"], labels
             expect(page.locator("#fKills option").nth(1)).to_have_text("2+ Finals")
             # Filtered empty state offers to clear the filters.
             page.locator("#q").fill("no-such-clip")

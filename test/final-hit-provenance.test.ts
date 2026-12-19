@@ -54,9 +54,11 @@ test('provenance comes from actual OCR observations, not from the synthetic feed
   h.fusion.onObservation({kind:'ko-line', id:18, t:5100, crop, box, assist:false});
   h.fusion.onOcr('ko',18,row(['RivalTwo',0]),5101);
   h.fusion.tick(8000);
+  // A KO-list pop-up with no row of yours is an assist, never a Final.
   assert.deepEqual(h.events.filter(e=>e[0]==='kill').map(e=>e[2]), [
-    {source:'local-hud-kill-feed',rowId:17,victim:'RivalOne'},undefined,
+    {source:'local-hud-kill-feed',rowId:17,victim:'RivalOne'},
   ]);
+  assert.deepEqual(h.events.filter(e=>e[0]==='assist').map(e=>e[1]), [5100]);
   const auto = eventHarness(false);
   auto.observation(17, 1000, row([local, 0], ['RivalOne', 110]));
   assert.deepEqual(auto.events.filter(e=>e[0]==='kill').map(e=>e[2]), [undefined]);

@@ -473,7 +473,7 @@ function onClipSaved(video: SavedVideo, clip: PendingClip) {
     }
     const k = final.events.filter((e) => e.type === 'kill').length;
     const a = final.events.filter((e) => e.type === 'assist').length;
-    status(`Saved ${k}-kill${a ? `, ${a}-assist` : ''} clip (score ${final.score})`);
+    status(`Saved clip: ${[k ? `${k} Final${k === 1 ? '' : 's'}` : '', a ? `${a} Assist${a === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ') || 'no Finals'} (score ${final.score})`);
     pushClip(final);
     if (approvedAtSave && !approvedAtSave.signal.aborted && isClipFile(final.videoFile, paths(approvedAtSave.rootFolder).clips)) {
       tagger.enqueue(final.videoFile, approvedAtSave);
@@ -634,8 +634,11 @@ function handleKill(now: number, total?: number, finalHit?: FinalHitEvidence) {
   handleMoment('kill', now, total, undefined, finalHit);
 }
 
+/** An unconfirmed assist this close to a Final that was proven late is the same KO. */
+const UPGRADE_WINDOW_MS = 3000;
+
 /** One of your final hits or (when clipAssists is on) assists: starts or extends a clip. */
-function handleMoment(type: 'kill' | 'assist', now: number, total?: number, victim?: string, finalHit?: FinalHitEvidence) {
+function handleMoment(type: 'kill' | 'assist', now: number, total?: number, victim?: string, finalHit?: FinalHitEvidence, unconfirmed?: boolean) {
   const notPlaying = state.notPlaying(now);
   if (notPlaying) {
     // Dead and watching a teammate, spectating or a replay: that KO isn't yours.
@@ -654,7 +657,7 @@ function handleMoment(type: 'kill' | 'assist', now: number, total?: number, vict
   }
   const autoClip = type === 'kill' || settings.clipAssists;
   if (!autoClip) {
-    pending?.events.push({ type: 'assist', at: now, victim, myHero: state.myHero });
+    pending?.events.push({ type: 'assist', at: now, victim, myHero: state.myHero, ...(unconfirmed ? { unconfirmed } : {}) });
     return;
   }
   if (!settings.clipPractice && isPracticeMode(state.context)) {
@@ -678,8 +681,11 @@ function handleMoment(type: 'kill' | 'assist', now: number, total?: number, vict
   // Still record the kill into a clip that is already recording (e.g. a manual one in practice).
   // Wait briefly so the matching kill_feed line (with the victim) has arrived.
   const clip = pending;
-  if (clip && type === 'assist') clip.events.push({ type: 'assist', at: now, victim, myHero: state.myHero });
+  if (clip && type === 'assist') clip.events.push({ type: 'assist', at: now, victim, myHero: state.myHero, ...(unconfirmed ? { unconfirmed } : {}) });
   else if (clip) {
+    // The kill-feed row was read late: the KO already saved as an unconfirmed assist was this Final.
+    const i = clip.events.findIndex((e) => e.type === 'assist' && e.unconfirmed && Math.abs(e.at - now) <= UPGRADE_WINDOW_MS);
+    if (i >= 0) clip.events.splice(i, 1);
     const event = state.describeKill(total, now);
     clip.events.push(event);
     setTimeout(() => {
@@ -717,8 +723,8 @@ function onGameEvent(feature: string, key: string, value: unknown, at = Date.now
       handleKill(now, Number(parseMaybeJson(value)) || undefined, engine === 'local' && feature === 'screen' ? finalHit : undefined);
       break;
     case 'assist': {
-      const v = parseMaybeJson<{ victim?: string }>(value);
-      handleMoment('assist', now, undefined, v && typeof v === 'object' && typeof v.victim === 'string' ? v.victim : undefined);
+      const v = parseMaybeJson<{ victim?: string; unconfirmed?: boolean }>(value);
+      handleMoment('assist', now, undefined, v && typeof v === 'object' && typeof v.victim === 'string' ? v.victim : undefined, undefined, v && typeof v === 'object' && (v as { unconfirmed?: boolean }).unconfirmed === true);
       break;
     }
     case 'death':

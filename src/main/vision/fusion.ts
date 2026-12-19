@@ -1,12 +1,14 @@
 // Turns what the screen detectors see into the same events Overwolf's GEP sends, so main.ts, the
 // streak logic, scoring and the Library work unchanged.
 //
-// Evidence for "you got a KO", strongest first:
-//   1. a new name in the KO list next to your crosshair (only your KOs appear there),
-//   2. a new light-background kill-feed row with your name on the left (needs text recognition),
-//   3. a "N PLAYER KO STREAK!" banner with no KO seen just before it (catches a missed one).
-// A KO-list name and a feed row within 1.5 s of each other are the same KO.
-// A light feed row with your name on the right is your death.
+// A Final (your final hit) needs ONE thing: a light kill-feed row that reads `YOU -> victim`, your name on the
+// LEFT, read by text recognition (an unreadable or unpaired row proves nothing). `X -> YOU` is your death.
+// Everything else that shows you took part is an ASSIST, never a Final:
+//   1. a new name in the centre KO list with no `YOU -> victim` row paired to it within 1.5 s: the game lists
+//      the enemies you helped eliminate there too, so it can't be told from a Final without the row;
+//   2. an assist-icon line in the KO list.
+// "N PLAYER KO STREAK!" / DOUBLE / PENTA banners count finals AND assists in the game, so they never add a Final
+// or an assist: they only keep the clip open ('streak').
 //
 // Match state: the round/timer bar with blue and red team colours only shows in a real match.
 // It appearing = match start; gone for a while or a VICTORY/DEFEAT screen = match end.
@@ -86,6 +88,8 @@ interface KoItem {
   done: boolean;
   /** The line has the assist icon: you helped, someone else got the KO. */
   assist?: boolean;
+  /** Counted as an unconfirmed assist (no `YOU -> victim` row); a row read late upgrades it to a Final. */
+  asAssist?: { victim?: string; at: number };
 }
 
 /** A KO stays in the list for a few seconds; the same name again that soon is the same KO seen twice (nobody respawns and dies to you again that fast). */
@@ -158,6 +162,31 @@ export function nameSimilarity(a: string, b: string): number {
   return 1 - levenshtein(x, y) / Math.max(x.length, y.length);
 }
 
+/** Letters or digits in a faint OCR word; icons and separators come out as one or two characters of junk. */
+const solid = (w: OcrWord) => normalizeName(w.text).length >= 3;
+/** Minimum gap, in crop pixels, between your name and other text before its side counts. */
+const SIDE_GAP_PX = 40;
+/** Your name starting this close to the row's left edge means you are the attacker. */
+const LEFT_SLOT_PX = 80;
+
+/**
+ * Your name was read but the other name was not (too faint, low confidence): decide from the positions of
+ * the remaining text. Names of 3+ characters only, so a row's icons and separators don't count.
+ */
+export function sideByPosition(words: OcrWord[], mine: OcrWord[]): { mine?: 'attacker' | 'victim'; victim?: string; attacker?: string } {
+  const left = Math.min(...mine.map((w) => w.x0));
+  const right = Math.max(...mine.map((w) => w.x1));
+  const rest = words.filter((w) => !mine.includes(w) && solid(w));
+  const after = rest.filter((w) => w.x0 >= right + SIDE_GAP_PX);
+  const before = rest.filter((w) => w.x1 <= left - SIDE_GAP_PX);
+  if (after.length && !before.length) return { mine: 'attacker', victim: after.filter((w) => w.conf >= 30).map((w) => w.text).join(' ').trim() || undefined };
+  // The attacker's name starts in the row's left slot (x about 12 to 40 in the crop); a victim's starts past 140.
+  // Your name merged with the icon after it ("Ferrsii_3,)") leaves no gap to measure, but it sits in that slot.
+  if (!before.length && !after.length && left <= LEFT_SLOT_PX && rest.some((w) => w.x0 > left)) return { mine: 'attacker' };
+  if (before.length && !after.length) return { mine: 'victim', attacker: before.filter((w) => w.conf >= 30).map((w) => w.text).join(' ').trim() || undefined };
+  return { mine: undefined };
+}
+
 /** Words from OCR that look like part of a player name (icons come out as short junk). */
 function nameWords(words: OcrWord[]): OcrWord[] {
   return words.filter((w) => normalizeName(w.text).length >= 3 && w.conf >= 30);
@@ -199,6 +228,8 @@ export class ScreenFusion {
   private lastKillAt = -Infinity;
   private recentVictims: Array<{ name: string; at: number }> = [];
   assists = 0;
+  /** Of `assists`, how many were KO-list pop-ups with no `YOU -> victim` feed row. */
+  unconfirmedAssists = 0;
   private hudSeenAt = -Infinity;
   private hudLostAt = -Infinity;
   private hudWindow: Array<{ t: number; v: boolean }> = [];
@@ -283,7 +314,8 @@ export class ScreenFusion {
           strictView: this.canProveView(o.t) ? this.strictView : undefined,
         };
         this.feed.push(item);
-        const k = this.kos.find((x) => !x.feed && !x.assist && Math.abs(x.t - o.t) <= this.o.pairWindowMs);
+        // A KO already counted (as an unconfirmed assist) is not paired here: a row read late upgrades it in tick().
+        const k = this.kos.find((x) => !x.feed && !x.assist && !x.done && Math.abs(x.t - o.t) <= this.o.pairWindowMs);
         if (k) this.pair(k, item);
         if (this.o.ocr) this.cb.requestOcr?.({ id: o.id, kind: 'feed' });
         break;
@@ -407,8 +439,9 @@ export class ScreenFusion {
       if (k.done) continue;
       // When it may not be you playing, the feed row is what proves the KO is yours: give it time to show and be read.
       const doubt = this.notPlaying(k.t) && !k.assist;
-      const waitMs = doubt ? (k.feed ? 2500 : this.o.pairWindowMs + 100) : k.feed && !k.feed.ocrDone ? 2000 : this.o.decideAfterMs;
-      const ready = (k.ocrDone && (!k.feed || k.feed.ocrDone) && !(doubt && !k.feed && now - k.t < this.o.pairWindowMs + 100)) || now - k.t >= waitMs;
+      // Without a paired feed row a KO can't be a Final yet: give the row the whole pairing window to show up.
+      const waitMs = k.assist ? this.o.decideAfterMs : !k.feed ? this.o.pairWindowMs + 100 : doubt ? 2500 : !k.feed.ocrDone ? 2000 : this.o.decideAfterMs;
+      const ready = (k.ocrDone && (k.assist || (!!k.feed && k.feed.ocrDone))) || now - k.t >= waitMs;
       if (!ready) continue;
       k.done = true;
       if (k.assist) {
@@ -424,7 +457,14 @@ export class ScreenFusion {
         this.emitDeath(death.t, this.sidesOf(death.ocr!)?.attacker);
         k.feed = undefined;
         const other = this.feed.find((x) => !x.ko && !x.done && x !== death && Math.abs(x.t - k.t) <= this.o.pairWindowMs);
-        if (other) this.pair(k, other);
+        if (other) {
+          this.pair(k, other);
+          // Its row hasn't been read yet: decide once it has (or the wait runs out).
+          if (!other.ocrDone && now - k.t < 2000) {
+            k.done = false;
+            continue;
+          }
+        }
       }
       if (k.feed) k.feed.done = true;
       const row = k.feed?.ocr;
@@ -447,6 +487,12 @@ export class ScreenFusion {
         continue;
       }
       const victim = k.victim ?? (row ? this.sidesOf(row)?.victim : undefined);
+      if (!mine) {
+        // No `YOU -> victim` row: you took part (the game listed the KO for you) but a Final is not proven.
+        k.asAssist = { victim, at: k.t };
+        this.emitAssist(k.t, victim, true);
+        continue;
+      }
       this.emitKill(k.t, finalHit?.victim ?? victim, finalHit);
     }
     for (const f of this.feed) {
@@ -458,7 +504,15 @@ export class ScreenFusion {
       if (sides?.mine === 'attacker') {
         // Same KO as a KO-list name that had no row of its own (e.g. it was paired with a death).
         const k = this.kos.find((x) => !x.feed && !x.assist && Math.abs(x.t - f.t) <= this.o.pairWindowMs);
-        if (k) this.pair(k, f);
+        if (k?.asAssist) {
+          // The KO was already counted as an unconfirmed assist; the row, read late, proves it was a Final.
+          this.pair(k, f);
+          const finalHit = !this.notPlaying(f.t) ? this.observedFinalHit(f, now) : undefined;
+          this.upgradeAssist(k.asAssist.victim);
+          k.asAssist = undefined;
+          this.playing(f.t);
+          this.emitKill(f.t, finalHit?.victim ?? sides.victim ?? k.victim, finalHit);
+        } else if (k) this.pair(k, f);
         else if (this.deadOnScreen(f.t)) this.ignore(f.t, 'kill', sides.victim, 'death screen (you were dead)');
         else {
           const finalHit = !this.notPlaying(f.t) ? this.observedFinalHit(f, now) : undefined;
@@ -480,9 +534,8 @@ export class ScreenFusion {
       if (this.notPlaying(b.t)) continue;
       // The game says the streak is still going: the clipper keeps the clip open for the next kill.
       // (Only "the streak goes on" is used: the digit itself is sometimes misread, a "5" as "9" on 2026-11-09 22:35.)
+      // The game's streak counts assists as well as Finals, so a banner never adds a Final (or an assist) here.
       if (b.count >= 2) this.sink.gameEvent('streak', b.count, b.t);
-      // A banner always comes with a KO. If none was seen just before it, the KO was missed.
-      if (b.t - this.lastKillAt > 2500 && !this.kos.some((k) => !k.done && Math.abs(k.t - b.t) < 2500)) this.emitKill(b.t, undefined);
     }
     // Forget old evidence.
     const keep = now - 15_000;
@@ -545,6 +598,13 @@ export class ScreenFusion {
     this.sink.gameEvent('kill', this.kills, at, finalHit);
   }
 
+  /** A KO counted as an unconfirmed assist turned out to be a Final: forget the assist so it isn't counted twice. */
+  private upgradeAssist(victim: string | undefined): void {
+    if (this.assists > 0) this.assists--;
+    this.unconfirmedAssists = Math.max(0, this.unconfirmedAssists - 1);
+    if (victim) this.recentVictims = this.recentVictims.filter((v) => nameSimilarity(v.name, victim) < 0.8);
+  }
+
   /** True when this name was KO'd moments ago: the HUD showed the same KO twice (it moved, or flickered). */
   private sameVictimAgain(victim: string, at: number): boolean {
     this.recentVictims = this.recentVictims.filter((v) => at - v.at < SAME_VICTIM_MS);
@@ -553,12 +613,16 @@ export class ScreenFusion {
     return false;
   }
 
-  private emitAssist(at: number, rawVictim: string | undefined): void {
+  private emitAssist(at: number, rawVictim: string | undefined, unconfirmed = false): void {
     const victim = rawVictim === undefined ? undefined : cleanVictimName(rawVictim) ?? rawVictim;
     if (victim && this.isMyName(victim)) return this.ignore(at, 'assist', victim, 'your own death');
+    if (unconfirmed && this.o.strictKills && (!victim || normalizeName(victim).length < 3)) return;
+    // The same name again moments later is the same KO listed twice (it moved, or flickered).
+    if (victim && this.sameVictimAgain(victim, at)) return;
     this.checkPractice(at);
     this.assists++;
-    this.sink.gameEvent('assist', { victim: victim || undefined }, at);
+    if (unconfirmed) this.unconfirmedAssists++;
+    this.sink.gameEvent('assist', { victim: victim || undefined, ...(unconfirmed ? { unconfirmed: true } : {}) }, at);
   }
 
   private emitDeath(at: number, attacker: string | undefined): void {
@@ -678,18 +742,23 @@ export class ScreenFusion {
   /** Which side of a feed row is you, from the OCR words and your (known or learned) name. */
   private sidesOf(r: OcrResult): { mine?: 'attacker' | 'victim'; attacker?: string; victim?: string } | undefined {
     const words = nameWords(r.words);
-    if (!words.length) return undefined;
+    if (!r.words.length) return undefined;
     const name = this.playerName;
     if (!name) return undefined;
     // Your name may be several words; score each word against the name and its parts.
     const parts = name.split(/\s+/).filter((p) => normalizeName(p).length >= 2);
     const isMine = (w: OcrWord) => nameSimilarity(w.text, name) >= 0.7 || parts.some((p) => normalizeName(p).length >= 3 && nameSimilarity(w.text, p) >= 0.75);
-    const mine = words.filter(isMine);
-    const other = words.filter((w) => !isMine(w));
+    let mine = words.filter(isMine);
+    // Your name on a busy background often reads with a very low confidence ("FFerrsir", conf 0): a close
+    // spelling match is still your name. Its position in the row is what decides the side.
+    if (!mine.length) mine = r.words.filter((w) => solid(w) && w.conf < 30 && isMine(w));
+    const other = words.filter((w) => !mine.includes(w));
     if (!mine.length) return undefined;
     const mineX = mine.reduce((s, w) => s + (w.x0 + w.x1) / 2, 0) / mine.length;
     const otherText = other.map((w) => w.text).join(' ').trim() || undefined;
-    if (!other.length) return { mine: undefined };
+    // The other name was too faint to read, but where text sits around yours still says which side you are on:
+    // text to the right of your name only = you are on the left (the attacker); text to the left only = the victim.
+    if (!other.length) return sideByPosition(r.words, mine);
     const otherX = other.reduce((s, w) => s + (w.x0 + w.x1) / 2, 0) / other.length;
     return mineX < otherX ? { mine: 'attacker', victim: otherText } : { mine: 'victim', attacker: otherText };
   }

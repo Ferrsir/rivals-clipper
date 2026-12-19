@@ -279,16 +279,101 @@ test('match bar appearing starts a match', () => {
   assert.equal(h.events.filter((e) => e.key === 'match_start').length, 1);
 });
 
-test('a KO-list name is a kill, with the victim read from it', () => {
+test('a KO-list name with no `you -> victim` row is an unconfirmed assist, never a Final', () => {
   const h = harness({ name: 'Leithl' });
   inMatch(h);
   h.ko(1000, 1);
   h.fusion.onOcr('ko', 1, words(['Valka', 10]), 1200);
+  h.fusion.tick(4000);
+  assert.equal(h.kills().length, 0);
+  assert.deepEqual(h.events.filter((e) => e.key === 'assist').map((e) => [e.at, e.value]), [[1000, { victim: 'Valka', unconfirmed: true }]]);
+  assert.equal(h.fusion.kills, 0);
+  assert.equal(h.fusion.assists, 1);
+});
+
+test('a KO-list name with your name on the left of its feed row is a Final, with the victim read from it', () => {
+  const h = harness({ name: 'Leithl' });
+  inMatch(h);
+  h.ko(1000, 1);
+  h.feed(1100, 2);
+  h.fusion.onOcr('ko', 1, words(['Valka', 10]), 1200);
+  h.fusion.onOcr('feed', 2, words(['Leithl', 10], ['Valka', 300]), 1300);
+  h.fusion.tick(4000);
   const k = h.kills();
   assert.equal(k.length, 1);
   assert.equal(k[0].at, 1000);
+  assert.equal(h.events.filter((e) => e.key === 'assist').length, 0);
   const feed = h.events.find((e) => e.key === 'kill_feed')!.value as { attacker: string; victim: string };
   assert.deepEqual([feed.attacker, feed.victim], ['Leithl', 'Valka']);
+});
+
+// 2026-12-18 16:24: five KO-list pop-ups in one clip, one `Ferrsir -> victim` row: 1 Final, 4 assists.
+test('five KO pop-ups and one row of yours: one Final and four assists, banners add nothing', () => {
+  const h = harness({ name: 'Leithl' });
+  inMatch(h);
+  const victims = ['Valka', 'Mokka', 'Pyro', 'Zedd', 'Brakk'];
+  victims.forEach((v, i) => {
+    const t = 3000 + i * 4000;
+    h.ko(t, 10 + i);
+    h.fusion.onOcr('ko', 10 + i, words([v, 10]), t + 150);
+    if (i === 1) {
+      h.feed(t + 50, 30);
+      h.fusion.onOcr('feed', 30, words(['Leithl', 10], [v, 300]), t + 200);
+    }
+    h.fusion.tick(t + 2500);
+  });
+  h.banner(24_000, 40);
+  h.fusion.onOcr('banner', 40, { text: 'PENTA KO', words: [] }, 24_100);
+  h.fusion.tick(30_000);
+  assert.equal(h.kills().length, 1);
+  assert.equal(h.events.filter((e) => e.key === 'assist').length, 4);
+  assert.equal(h.fusion.kills, 1);
+  assert.equal(h.fusion.assists, 4);
+  assert.deepEqual(h.events.filter((e) => e.key === 'streak').map((e) => e.value), [5]);
+});
+
+test('a faint victim name or a name merged with its icon still reads as your Final by where it sits in the row', () => {
+  const at = (text: string, x0: number, conf: number) => ({ text, x0, x1: x0 + 70, conf });
+  const rows: OcrResult[] = [
+    { text: '', words: [at('L', 12, 14), at('Leithl', 33, 14), at('DQ', 154, 40), at('Weonlicros', 221, 0)] },
+    { text: '', words: [at('FLeithl', 12, 0), at('dimmer', 148, 0), at('>', 294, 34), at('OlivGilass', 322, 49)] },
+    { text: '', words: [at('Leithi_3,)', 36, 28), at('Ulivi', 154, 0), at('2c', 322, 54)] },
+  ];
+  rows.forEach((row, i) => {
+    const h = harness({ name: 'Leithl' });
+    inMatch(h);
+    h.ko(1000, 1);
+    h.feed(1050, 2);
+    h.fusion.onOcr('ko', 1, words(['Valka', 10]), 1200);
+    h.fusion.onOcr('feed', 2, row, 1300);
+    h.fusion.tick(4000);
+    assert.equal(h.kills().length, 1, `row ${i}`);
+  });
+  // The same words with your name on the RIGHT are your death, never a Final.
+  const death = harness({ name: 'Leithl' });
+  inMatch(death);
+  death.ko(1000, 1);
+  death.feed(1050, 2);
+  death.fusion.onOcr('ko', 1, words(['Valka', 10]), 1200);
+  death.fusion.onOcr('feed', 2, { text: '', words: [at('Zorro', 32, 20), at('Leithl', 296, 20)] }, 1300);
+  death.fusion.tick(4000);
+  assert.equal(death.kills().length, 0);
+  assert.equal(death.deaths().length, 1);
+});
+
+test('a feed row read after the KO was counted as an assist upgrades it to a Final', () => {
+  const h = harness({ name: 'Leithl' });
+  inMatch(h);
+  h.ko(1000, 1);
+  h.fusion.onOcr('ko', 1, words(['Valka', 10]), 1100);
+  h.fusion.tick(2800); // pairing window over: an unconfirmed assist
+  assert.equal(h.events.filter((e) => e.key === 'assist').length, 1);
+  h.feed(1900, 2); // the row arrives within the window but is read late
+  h.fusion.onOcr('feed', 2, words(['Leithl', 10], ['Valka', 300]), 3200);
+  h.fusion.tick(6000);
+  assert.equal(h.kills().length, 1);
+  assert.equal(h.fusion.assists, 0);
+  assert.equal(h.fusion.kills, 1);
 });
 
 test('the KO list and kill feed showing the same KO count once', () => {
@@ -318,8 +403,10 @@ test('a trade (you KO them as they KO you) counts the kill and the death', () =>
   inMatch(h);
   h.ko(3000, 1);
   h.feed(3100, 2);
+  h.feed(3150, 3);
   h.fusion.onOcr('ko', 1, words(['Valka', 10]), 3200);
   h.fusion.onOcr('feed', 2, words(['Valka', 10], ['Leithl', 300]), 3300);
+  h.fusion.onOcr('feed', 3, words(['Leithl', 10], ['Valka', 300]), 3350);
   h.fusion.tick(8000);
   assert.equal(h.kills().length, 1);
   assert.equal(h.deaths().length, 1);
@@ -347,6 +434,7 @@ test('a KO-list line with the assist icon is an assist, not a kill', () => {
   h.fusion.tick(3000);
   assert.equal(h.kills().length, 0);
   assert.deepEqual(h.events.filter((e) => e.key === 'assist').map((e) => e.value), [{ victim: 'BooBoB' }]);
+  assert.equal(h.fusion.unconfirmedAssists, 0);
 });
 
 test('the same name KO\'d twice within a few seconds is one KO shown twice', () => {
@@ -358,7 +446,9 @@ test('the same name KO\'d twice within a few seconds is one KO shown twice', () 
   h.fusion.onOcr('ko', 2, words(['BALLADSI', 10]), 3700);
   h.ko(12_000, 3);
   h.fusion.onOcr('ko', 3, words(['BALLADS1', 10]), 12_200);
-  assert.equal(h.kills().length, 2);
+  h.fusion.tick(15_000);
+  assert.equal(h.kills().length, 0);
+  assert.equal(h.events.filter((e) => e.key === 'assist').length, 2);
 });
 
 test('without your name a feed row alone claims nothing', () => {
@@ -382,13 +472,15 @@ test('your name is learned from the word in all of your feed rows', () => {
   assert.ok(h.info.some(([k, v]) => k === 'player_name' && v === 'Leithl'));
 });
 
-test('a streak banner with recognized text adds the missed kill', () => {
+test('a streak banner alone never adds a Final or an assist, it only keeps the clip open', () => {
   const h = harness({ name: 'Leithl' });
   inMatch(h);
   h.banner(4000, 9);
   h.fusion.onOcr('banner', 9, {text: '5 PLAYER KO STREAK!', words: []}, 4100);
   h.fusion.tick(6000);
-  assert.equal(h.kills().length, 1);
+  assert.equal(h.kills().length, 0);
+  assert.equal(h.events.filter((e) => e.key === 'assist').length, 0);
+  assert.deepEqual(h.events.filter((e) => e.key === 'streak').map((e) => e.value), [5]);
 });
 
 test('a PENTA callout banner tells the clipper the streak is still going', () => {
@@ -400,24 +492,24 @@ test('a PENTA callout banner tells the clipper the streak is still going', () =>
   assert.deepEqual(h.events.filter((e) => e.key === 'streak').map((e) => e.value), [5]);
 });
 
-test('a streak banner right after a KO is not another kill', () => {
+test('a streak banner right after a KO is not another KO', () => {
   const h = harness({ name: 'Leithl', ocr: false });
   inMatch(h);
   h.ko(4000, 1);
   h.fusion.tick(4800);
   h.banner(4300, 9);
   h.fusion.tick(7000);
-  assert.equal(h.kills().length, 1);
+  assert.equal(h.kills().length + h.events.filter((e) => e.key === 'assist').length, 1);
 });
 
 test('kills with no match bar, once the bar is known to work, are the Practice Range', () => {
   const h = harness({ name: 'Leithl', ocr: false, hudVerified: true });
   h.hud(0, false);
   h.ko(100_000, 1);
-  h.fusion.tick(101_000);
+  h.fusion.tick(102_000);
   assert.ok(h.info.some(([k, v]) => k === 'game_type' && v === 'Practice'));
   const types = h.events.map((e) => e.key);
-  assert.ok(types.indexOf('match_start') < types.indexOf('kill'));
+  assert.ok(types.indexOf('match_start') < types.indexOf('assist'));
 });
 
 test('the match ends when the bar has been gone for a while', () => {
@@ -504,7 +596,9 @@ test('KOs count again once you have respawned', () => {
   h.fusion.onOcr('feed', 1, words(['Valka', 10], ['Leithl', 300]), 2100);
   h.fusion.tick(6000);
   h.ko(14_000, 2);
+  h.feed(14_050, 3);
   h.fusion.onOcr('ko', 2, words(['Mokka', 10]), 14_100);
+  h.fusion.onOcr('feed', 3, words(['Leithl', 10], ['Mokka', 300]), 14_150);
   h.fusion.tick(17_000);
   assert.equal(h.kills().length, 1);
 });
@@ -548,10 +642,10 @@ test('a KO with no match bar is the Practice Range straight away, even on a new 
   const h = harness({ name: 'Leithl', ocr: false });
   h.hud(0, false);
   h.ko(5000, 1);
-  h.fusion.tick(6000);
+  h.fusion.tick(7000);
   const types = h.events.map((e) => e.key);
   assert.ok(h.info.some(([k, v]) => k === 'game_type' && v === 'Practice'));
-  assert.ok(types.indexOf('match_start') < types.indexOf('kill'));
+  assert.ok(types.indexOf('match_start') < types.indexOf('assist'));
 });
 
 test('the Practice Range label wins over anything that looks like a match bar', () => {
@@ -693,7 +787,8 @@ test('a garbled KO streak banner still reads its count', () => {
     h.banner(4000, 9);
     h.fusion.onOcr('banner', 9, { text, words: [] }, 4100);
     h.fusion.tick(6000);
-    assert.equal(h.kills().length, 1, text);
+    assert.equal(h.kills().length, 0, text);
+    assert.deepEqual(h.events.filter((e) => e.key === 'streak').map((e) => e.value), [5], text);
   }
 });
 
@@ -746,7 +841,8 @@ for (const type of ['assist', 'kill'] as const) {
       }
       pipeline.finish(1300);
       assert.equal(pipeline.fusion.inMatch, true);
-      assert.deepEqual(events, pattern.includes('1') ? [type] : []);
+      // Neither icon is a Final on its own: with no `you -> victim` feed row both are assists.
+      assert.deepEqual(events, pattern.includes('1') ? ['assist'] : []);
     });
   }
 }
