@@ -85,6 +85,7 @@ const client = new CommunityClient({
   store, env: {}, beta: true, packaged: true, tokens: { get: () => token, set: (t) => { token = t; }, clear: () => { token = undefined; } },
   openExternal: fakeBrowser, stagingDir: path.join(root, 'staging'),
   readClip: (videoFile) => ({ videoFile, sidecar: JSON.parse(fs.readFileSync(sidecarPath(videoFile), 'utf8')) }),
+  findClipFile: (id) => library.query({ limit: 100000 }).items.find((c) => c.id === id)?.videoFile,
   makeShareCopy: (video, dir) => exportClip(config.ffmpegPath, video, dir, { withMic: false, hasMicTrack: false }),
 });
 
@@ -106,8 +107,8 @@ async function signIn(subject, name) {
 }
 const age = (id, days) => db.prepare('UPDATE accounts SET created_at=? WHERE id=?').run(clock.t - days * 86_400_000, id);
 const consent = () => ({ textVersion: 'community-publish-2', acceptedAt: clock.t, ownsContent: true, understandsNamesVisible: true });
-async function publish(u, video, title, hero, finals) {
-  const r = await api('POST', '/v1/clips', u.token, { clipId: 'seed-' + title, title, hero, finals, visibility: 'public', consent: consent(), sizeBytes: video.length });
+async function publish(u, video, title, hero, finals, assists) {
+  const r = await api('POST', '/v1/clips', u.token, { clipId: 'seed-' + title, title, hero, finals, assists, visibility: 'public', consent: consent(), sizeBytes: video.length });
   await fetch(r.json.upload.url, { method: 'PUT', headers: { 'content-type': 'video/mp4' }, body: video });
   const done = await api('POST', `/v1/clips/${r.json.clip.id}/complete`, u.token);
   clock.t += 60_000;
@@ -126,7 +127,7 @@ async function seed() {
   const heroes = ['Storm', 'Hela', 'Magik', 'Luna Snow', 'Psylocke'];
   const ids = [];
   const titles = ['Four-hit clutch on Tokyo', 'Backline dive', 'Ult into team wipe', 'Last-second hold', 'One-tap streak', 'Portal flank', 'Heal-through finish', 'Zone control', 'Mirror match win', 'Triple with a twist'];
-  for (let i = 0; i < 30; i++) ids.push(await publish(users[i % users.length], video, `${titles[i % titles.length]}${i >= titles.length ? ' ' + (Math.floor(i / titles.length) + 1) : ''}`, heroes[i % heroes.length], i % 6));
+  for (let i = 0; i < 30; i++) ids.push(await publish(users[i % users.length], video, `${titles[i % titles.length]}${i >= titles.length ? ' ' + (Math.floor(i / titles.length) + 1) : ''}`, heroes[i % heroes.length], i % 6, i % 4));
   // Yesterday's votes -> frozen community winner.
   for (const v of users.slice(0, 4)) await watchVote(v, ids[7]);
   for (const v of users.slice(1, 4)) await watchVote(v, ids[12]);
@@ -135,7 +136,7 @@ async function seed() {
   app.sweep();
   for (const [clip, voters] of [[ids[3], users.slice(0, 5)], [ids[9], users.slice(2, 5)], [ids[14], users.slice(0, 2)], [ids[0], users.slice(1, 3)]]) for (const v of voters) await watchVote(v, clip);
   for (let i = 0; i < 12; i++) { const viewer = users[i % users.length]; for (const c of ids.slice(0, 6)) await api('POST', `/v1/clips/${c}/view`, viewer.token, { watchedSeconds: 3 }); }
-  const kinds = ['hype', 'gg', 'clean'];
+  const kinds = ['hype', 'gg', 'l'];
   for (const [i, u] of users.entries()) await api('PUT', `/v1/clips/${ids[3]}/reaction`, u.token, { kind: kinds[i % 3] });
   await api('POST', `/v1/clips/${ids[3]}/comments`, users[1].token, { body: 'That dive at the end was perfect.' }); clock.t += 4000;
   await api('POST', `/v1/clips/${ids[3]}/comments`, users[2].token, { body: 'GG! What was your ult timing?' }); clock.t += 4000;

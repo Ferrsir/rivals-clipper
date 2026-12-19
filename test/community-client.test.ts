@@ -20,8 +20,8 @@ function sidecar(id: string, over: Partial<ClipSidecar> = {}): ClipSidecar {
 
 interface Rig { h: Harness; client: CommunityClient; store: CommunityStore; tmp: string; lib: string; staging: string; clips: Map<string, ClipSidecar>; calls: { copy: number; fetch: number }; ipcHandlers: Map<string, (e: unknown, ...a: any[]) => any>; cleanup(): Promise<void>; addClip(id: string, over?: Partial<ClipSidecar>, video?: Buffer): ClipSidecar }
 
-async function rig(opts: { env?: Record<string, string>; copyOverride?: (video: string, dir: string) => Promise<string>; fetchImpl?: typeof fetch } = {}): Promise<Rig> {
-  const h = await harness(opts.env);
+async function rig(opts: { noServerThumbs?: boolean; env?: Record<string, string>; copyOverride?: (video: string, dir: string) => Promise<string>; fetchImpl?: typeof fetch } = {}): Promise<Rig> {
+  const h = await harness(opts.env, opts.noServerThumbs ? { thumbnailer: null } : {});
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'community-client-'));
   const lib = path.join(tmp, 'library'); const staging = path.join(tmp, 'staging');
   fs.mkdirSync(lib);
@@ -41,6 +41,7 @@ async function rig(opts: { env?: Record<string, string>; copyOverride?: (video: 
       const cb = await fetch(`${h.base}/v1/auth/callback?code=${encodeURIComponent('fake:me:Meeee:m@x.io')}&state=${state}`, { redirect: 'manual' });
       void fetch(cb.headers.get('location')!);
     },
+    findClipFile: (id) => clips.get(id)?.videoFile,
     readClip: (videoFile) => { const c = [...clips.values()].find((x) => x.videoFile === videoFile); if (!c) throw new Error('That file is not a clip in your library.'); return { videoFile, sidecar: c }; },
     makeShareCopy: async (video, dir) => {
       calls.copy++;
@@ -351,4 +352,50 @@ test('client: loopback shows a styled success page and fails fast with the serve
   assert.match(body, /private beta list/); assert.match(body, /go back to SixStack/);
   assert.match(await failed, /^not_allowed\|This account is not on the private beta list/);
   bad.close();
+});
+
+test('feed v2: publish sends Finals + Assists and the clip cover; older shares get their cover on the next My clips refresh', async () => {
+  const r = await rig({ noServerThumbs: true });
+  try {
+    await signInDone(r.client);
+    const COVER = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 9, 9, 9, 9, 0xff, 0xd9]);
+    const ev = (...t: string[]) => t.map((type, i) => ({ type, at: i })) as ClipSidecar['events'];
+    const withCover = r.addClip('c1', { hero: 'Deadpool', events: ev('kill', 'assist', 'assist') });
+    fs.writeFileSync(withCover.videoFile.replace('.mp4', '.cover.jpg'), COVER);
+    const shared = await r.client.publish({ videoFile: withCover.videoFile, title: 'Deadpool · 1 Final · 2 Assists', hero: 'Deadpool', visibility: 'public', consent: consent() });
+    const mine = await r.client.mine();
+    const first = mine.clips.find((c) => c.id === shared.cloudId) as any;
+    assert.deepEqual([first.finals, first.assists, first.hasThumb], [1, 2, true], 'counts come from the clip file; the server had no ffmpeg, the cover came from the app');
+    const stored = r.h.db.prepare('SELECT thumb_key k FROM clips WHERE id=?').get(shared.cloudId) as { k: string };
+    assert.deepEqual(r.h.storage.readThumb(stored.k), COVER);
+    // A clip shared before covers existed (no cover at share time), then the cover appears: mine() sends it once.
+    const late = r.addClip('c2', { hero: 'Storm', events: ev('kill') });
+    const s2 = await r.client.publish({ videoFile: late.videoFile, title: 'Storm · 1 Final', visibility: 'public', consent: consent() });
+    assert.equal((await r.client.mine()).clips.find((c) => c.id === s2.cloudId)!.hasThumb, false);
+    fs.writeFileSync(late.videoFile.replace('.mp4', '.cover.jpg'), COVER);
+    assert.equal((await r.client.mine()).clips.find((c) => c.id === s2.cloudId)!.hasThumb, true);
+    // An oversized or missing cover never blocks sharing.
+    const big = r.addClip('c3', { events: [] });
+    fs.writeFileSync(big.videoFile.replace('.mp4', '.cover.jpg'), Buffer.alloc(950_000, 1));
+    const s3 = await r.client.publish({ videoFile: big.videoFile, title: 'No cover', visibility: 'unlisted', consent: consent() });
+    assert.equal((await r.client.mine()).clips.find((c) => c.id === s3.cloudId)!.hasThumb, false);
+    // Likes and renames go through the same session.
+    assert.equal((await r.client.like(s2.cloudId, true)).stats.likes, 1);
+    assert.equal((await r.client.like(s2.cloudId, false)).stats.likes, 0);
+    assert.equal((await r.client.renameClip(s2.cloudId, '  New name ')).title, 'New name');
+  } finally { await r.cleanup(); }
+});
+
+test('feed v2 IPC: share draft gives a default title from hero + Finals + Assists; a typed title is kept', async () => {
+  const r = await rig();
+  try {
+    const ev = (...t: string[]) => t.map((type, i) => ({ type, at: i })) as ClipSidecar['events'];
+    const a = r.addClip('d1', { hero: 'Deadpool', events: ev('kill', 'assist', 'assist') });
+    const b = r.addClip('d2', { hero: 'Storm', events: ev('kill', 'kill'), userDetails: { title: 'My ace', updatedAt: 1 } as never });
+    registerCommunityIpc({ ipc: { handle: (ch, fn) => r.ipcHandlers.set(ch, fn) }, client: r.client, store: r.store, enabled: () => true, allClips: () => [a, b] });
+    const draft = (f: string) => r.ipcHandlers.get('community:shareDraft')!({}, f);
+    assert.deepEqual(await draft(a.videoFile), { title: 'Deadpool · 1 Final · 2 Assists', hero: 'Deadpool', finals: 1, assists: 2, counts: '1 Final · 2 Assists' });
+    assert.equal((await draft(b.videoFile)).title, 'My ace');
+    await assert.rejects(() => draft('/not/in/library.mp4'), /not in your library/);
+  } finally { await r.cleanup(); }
 });

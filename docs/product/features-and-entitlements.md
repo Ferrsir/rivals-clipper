@@ -38,8 +38,8 @@ candidate" only means the [product brief](master-product-brief.md) lists the fea
 
 ## Community feature list (Phase A part 2)
 
-Feed (Newest / Top today / Top this week, hero filter, 20 per page with infinite scroll), clip cards (server
-thumbnail, title, hero, Finals, uploader, views/votes/comments), clip page (player, three reactions Hype/GG/Clean,
+Feed (Newest / Top today / Top this week, hero filter, 20 per page with infinite scroll), clip cards (sharer cover or server
+thumbnail, title, hero, Finals and Assists, uploader, views/votes/comments), a vertical one-clip-at-a-time feed (autoplay, like, comments sheet, share link, vote, three reactions HYPE/GG/L (L is a downvote),
 vote, comments with edit/delete/report, report and block), views (deduped per account/session per day), up-votes,
 Clip of the Day (community + staff pick, archive), leaderboards by votes or views per hero per day/week/all-time
 ("Ranked by SixStack community votes and views. Not game stats."), sharing and "My clips", auto-share (off, top 5,

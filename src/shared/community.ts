@@ -90,7 +90,7 @@ export interface CotdResult { clipId: string; score: number; distinctVoters: num
  * one vote per voter per clip, at most 3 counted votes per voter per day (earliest first), watched >= 5 s.
  * Ties: more distinct voters, then earlier publishedAt, then id (deterministic).
  */
-export function rankClipOfDay(clips: CandidateClip[], votes: VoteInput[], dayStart: number, rules: CotdRules = COTD_RULES): CotdResult | undefined {
+export function rankClipOfDay(clips: CandidateClip[], votes: VoteInput[], dayStart: number, rules: CotdRules = COTD_RULES, reactionNet: ReadonlyMap<string, number> = new Map()): CotdResult | undefined {
   const dayEnd = dayStart + 86_400_000;
   const byId = new Map(clips.filter((c) => isFeedEligible(c)).map((c) => [c.id, c]));
   const seen = new Set<string>();
@@ -113,17 +113,19 @@ export function rankClipOfDay(clips: CandidateClip[], votes: VoteInput[], daySta
   }
   const ranked = [...tally.entries()]
     .filter(([, t]) => t.voters.size >= rules.minDistinctVoters)
-    .map(([id, t]) => ({ clipId: id, score: Math.round(t.score * 1000) / 1000, distinctVoters: t.voters.size }))
+    .map(([id, t]) => ({ clipId: id, score: Math.round((t.score + (reactionNet.get(id) ?? 0)) * 1000) / 1000, distinctVoters: t.voters.size }))
     .sort((a, b) => b.score - a.score || b.distinctVoters - a.distinctVoters ||
       byId.get(a.clipId)!.publishedAt - byId.get(b.clipId)!.publishedAt || a.clipId.localeCompare(b.clipId));
   return ranked[0];
 }
 
 /** Community clip leaderboard row: computed only from SixStack votes/views, never from game stats. */
-export interface ClipLeaderboardRow { clipId: string; hero?: string; votes: number; uniqueViews: number }
+export interface ClipLeaderboardRow { clipId: string; hero?: string; votes: number; uniqueViews: number; /** Net reaction score (REACTION_WEIGHTS); added to votes when ranking by votes. */ reactionNet?: number }
+
+export const leaderboardScore = (r: ClipLeaderboardRow, by: 'votes' | 'views') => (by === 'votes' ? r.votes + (r.reactionNet ?? 0) : r.uniqueViews);
 
 export function rankClipLeaderboard(rows: ClipLeaderboardRow[], by: 'votes' | 'views', hero?: string, limit = 20): ClipLeaderboardRow[] {
-  const key = (r: ClipLeaderboardRow) => (by === 'votes' ? r.votes : r.uniqueViews);
+  const key = (r: ClipLeaderboardRow) => leaderboardScore(r, by);
   return rows.filter((r) => !hero || r.hero === hero)
     .sort((a, b) => key(b) - key(a) || a.clipId.localeCompare(b.clipId))
     .slice(0, Math.max(0, limit));
@@ -191,9 +193,15 @@ export const LEADERBOARD_SCOPES = ['day', 'week', 'all'] as const;
 export type LeaderboardScope = (typeof LEADERBOARD_SCOPES)[number];
 
 /** Small fixed reaction set (design §1.4): icons/words, no free emoji. */
-export const REACTION_KINDS = ['hype', 'gg', 'clean'] as const;
+export const REACTION_KINDS = ['hype', 'gg', 'l'] as const;
 export type ReactionKind = (typeof REACTION_KINDS)[number];
-export const REACTION_LABELS: Record<ReactionKind, string> = { hype: 'Hype', gg: 'GG', clean: 'Clean' };
+export const REACTION_LABELS: Record<ReactionKind, string> = { hype: 'HYPE', gg: 'GG', l: 'L' };
+/**
+ * How reactions move rankings (Top today / Top this week, community Clip of the Day, vote leaderboards): HYPE and GG add,
+ * L subtracts (it is a downvote). A vote is worth up to 1; reactions are cheaper to give so they are worth less, and one L
+ * cancels one HYPE. A reaction on your own clip never counts.
+ */
+export const REACTION_WEIGHTS: Record<ReactionKind, number> = { hype: 0.5, gg: 0.25, l: -0.5 };
 
 export const MAX_COMMENT_LENGTH = 300;
 export const MAX_BIO_LENGTH = 200;
@@ -226,3 +234,32 @@ export const SIGN_IN_ERRORS: Record<string, string> = {
   provider: 'The sign-in provider rejected the request. Try again, or use the other provider.',
   suspended: 'This account is suspended.',
 };
+
+// ---------- Feed v2: titles and counts shown on cards ----------
+
+/** Plural-aware "1 Final" / "4 Assists". */
+const countLabel = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * The Finals / Assists a clip shows in the community. Takes whatever the clip file records: explicit `finals` / `assists`
+ * numbers win, otherwise the kill and assist events. The server stores what the client sends and does not verify it.
+ */
+export function clipCounts(c: { events?: Array<{ type: string }>; finals?: unknown; assists?: unknown }): { finals: number; assists: number } {
+  const events = Array.isArray(c.events) ? c.events : [];
+  const n = (v: unknown, type: string) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(99, Math.floor(v)) : Math.min(99, events.filter((e) => e && e.type === type).length));
+  return { finals: n(c.finals, 'kill'), assists: n(c.assists, 'assist') };
+}
+
+/** "1 Final · 4 Assists"; zero parts are left out, and nothing is shown when both are zero or unknown. */
+export function countsText(finals: number | null | undefined, assists: number | null | undefined): string {
+  return [finals ? countLabel(finals, 'Final', 'Finals') : '', assists ? countLabel(assists, 'Assist', 'Assists') : ''].filter(Boolean).join(' · ');
+}
+
+/** Default share title, e.g. "Deadpool · 1 Final · 2 Assists". The sharer can edit it. */
+export function defaultShareTitle(c: { hero?: string; events?: Array<{ type: string }>; finals?: unknown; assists?: unknown; userDetails?: { title?: string } }): string {
+  const own = c.userDetails?.title?.trim();
+  if (own) return own.slice(0, MAX_TITLE_LENGTH);
+  const { finals, assists } = clipCounts(c);
+  const parts = [c.hero?.trim() || '', countsText(finals, assists)].filter(Boolean);
+  return (parts.join(' · ') || 'Highlight').slice(0, MAX_TITLE_LENGTH);
+}
