@@ -249,6 +249,19 @@ test('client: a file of the wrong size is refused, whether short or long', () =>
   }
 }));
 
+test('client: a download that cannot be written fails cleanly instead of crashing', () => withServer(async () => {
+  const { file } = localInstaller('w1');
+  await store().publishFile(file, { version: '0.5.2-beta.6' });
+  const r = await rig();
+  // The installer's .part path is a directory, so the write stream errors as soon as it opens.
+  fs.mkdirSync(path.join(r.dir, 'RivalsClipperBeta-Setup-0.5.2-beta.6.exe.part'));
+  await r.updater.check();
+  const s = await r.updater.install();
+  assert.equal(s.phase, 'error');
+  assert.match(s.message!, /Download failed/);
+  assert.equal(r.spawned.length, 0);
+}));
+
 test('client: a newer beta published mid-update asks to check again instead of installing something unexpected', () => withServer(async () => {
   const a = localInstaller('d1'), b = localInstaller('d2');
   await store().publishFile(a.file, { version: '0.5.2-beta.6' });

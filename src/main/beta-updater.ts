@@ -218,6 +218,9 @@ export class BetaUpdater implements UpdaterLike {
     if (Number.isFinite(advertised) && advertised > 0 && advertised !== m.size) throw new Error('the server is sending a different file than it described');
     const hash = createHash('sha256');
     const out = fs.createWriteStream(part);
+    // A write error (disk full, file locked) arrives as an event, not a throw: turn it into a rejection, also while waiting on backpressure.
+    const failed = new Promise<never>((_, reject) => out.once('error', reject));
+    failed.catch(() => undefined);
     let got = 0;
     let lastPct = -1;
     try {
@@ -228,11 +231,11 @@ export class BetaUpdater implements UpdaterLike {
         got += value.length;
         if (got > m.size) throw new Error('the file is larger than the server said');
         hash.update(value);
-        if (!out.write(value)) await new Promise<void>((r) => out.once('drain', () => r()));
+        if (!out.write(value)) await Promise.race([new Promise<void>((r) => out.once('drain', () => r())), failed]);
         const pct = Math.floor((got / m.size) * 100);
         if (pct !== lastPct) { lastPct = pct; this.set({ progress: got / m.size }); }
       }
-      await new Promise<void>((resolve, reject) => out.end((err?: Error | null) => (err ? reject(err) : resolve())));
+      await Promise.race([new Promise<void>((resolve, reject) => out.end((err?: Error | null) => (err ? reject(err) : resolve()))), failed]);
     } catch (err) {
       out.destroy();
       fs.rmSync(part, { force: true });
