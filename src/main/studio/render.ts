@@ -688,22 +688,64 @@ export function effectsChain(o: Pick<AssembleOpts, 'timeline' | 'style' | 'size'
   return chain;
 }
 
-/** Wrap a caption into lines that fit the safe width. */
-export function wrapText(text: string, maxChars: number): string[] {
-  const words = text.replace(/\s+/g, ' ').trim().split(' ');
+/** What caption fonts here cannot draw (colour emoji, joiners, invisible controls) would print as empty boxes; drop it. */
+export function cleanCaption(text: string): string {
+  return text
+    .normalize('NFC')
+    .replace(/[\p{Extended_Pictographic}\p{Emoji_Presentation}\p{Regional_Indicator}\u{FE0E}\u{FE0F}\u{20E3}\u{1F3FB}-\u{1F3FF}\u{E0020}-\u{E007F}]/gu, (m) => (/^[\u00A9\u00AE\u2122]$/.test(m) ? m : ''))
+    .replace(/[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u200B-\u200F\u2028-\u202E\u2060-\u2064\uFEFF]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Width of one character in em, for a bold sans (DejaVu Bold, the widest of the fonts used); deliberately on the wide side. */
+export function glyphEm(ch: string): number {
+  if (ch === ' ') return 0.36;
+  if (/[iIjl.,:;!'|]/.test(ch)) return 0.4;
+  if (/[fr\-()\[\]"`]/.test(ch)) return 0.5;
+  if (/[mM%@]/.test(ch)) return 1.1;
+  if (/[wW]/.test(ch)) return 1.1;
+  if (/[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6]/.test(ch)) return 1.1;
+  if (/[A-Z]/.test(ch)) return 0.82;
+  return 0.72;
+}
+
+export const textEm = (s: string): number => [...s].reduce((w, ch) => w + glyphEm(ch), 0);
+
+/**
+ * Wrap a caption into lines no wider than `max` (measured by `measure`, default one unit per character).
+ * A word wider than a whole line is broken, and no words are dropped: callers shrink the text if there are too many lines.
+ */
+export function wrapText(text: string, max: number, measure: (s: string) => number = (s) => [...s].length): string[] {
+  const words = text.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
   const lines: string[] = [];
   let cur = '';
+  const push = (word: string) => {
+    // Break a too-long word into pieces that each fit a line.
+    let rest = [...word];
+    while (rest.length && measure(rest.join('')) > max) {
+      let n = rest.length - 1;
+      while (n > 1 && measure(rest.slice(0, n).join('')) > max) n--;
+      lines.push(rest.slice(0, n).join(''));
+      rest = rest.slice(n);
+    }
+    cur = rest.join('');
+  };
   for (const w of words) {
-    if (!cur) cur = w;
-    else if ((cur + ' ' + w).length <= maxChars) cur += ' ' + w;
+    if (!cur) push(w);
+    else if (measure(cur + ' ' + w) <= max) cur += ' ' + w;
     else {
       lines.push(cur);
-      cur = w;
+      cur = '';
+      push(w);
     }
   }
   if (cur) lines.push(cur);
-  return lines.slice(0, 3);
+  return lines;
 }
+
+/** Height of one drawn line as a multiple of the font size: the font's line height plus the line spacing. */
+const LINE_BOX = 1.3;
 
 /** When each hook line shows: the intro split evenly, each line on until the next starts. */
 export function hookTimes(lines: number, introEnd: number): Array<[number, number]> {
@@ -713,7 +755,7 @@ export function hookTimes(lines: number, introEnd: number): Array<[number, numbe
   return Array.from({ length: lines }, (_, i) => [r(i * step), r(i === lines - 1 ? introEnd : (i + 1) * step)] as [number, number]);
 }
 
-/** drawtext filters for captions, the hook lines and the end text. Text goes through files, so nothing needs escaping. */
+/** drawtext filters for captions, the hook lines and the end text. Text goes through files (expansion off), so nothing needs escaping. */
 export function textFilters(o: Pick<AssembleOpts, 'timeline' | 'style' | 'format' | 'size' | 'workDir' | 'fontFile' | 'intro' | 'outro'>): string[] {
   if (!o.fontFile) return [];
   const { size, format, style } = o;
@@ -722,9 +764,10 @@ export function textFilters(o: Pick<AssembleOpts, 'timeline' | 'style' | 'format
   const safeW = size.width * (1 - format.safe.left - format.safe.right);
   // Sized from the short side, so 16:9 exports get the same text size as 9:16 ones instead of nearly double.
   const fontSize = Math.round(style.captions.size * Math.min(size.width, size.height));
-  const maxChars = Math.max(8, Math.floor((safeW * 0.94) / (fontSize * 0.56)));
+  const safeLeft = Math.round(size.width * format.safe.left);
+  const safeRight = Math.round(size.width * (1 - format.safe.right));
   const yFor = (pos: 'top' | 'middle' | 'bottom' | number, lines: number, fs2: number) => {
-    const block = lines * fs2 * 1.18;
+    const block = lines * fs2 * LINE_BOX;
     if (typeof pos === 'number') return Math.round(pos);
     if (pos === 'top') return Math.round(size.height * (format.safe.top + 0.06));
     if (pos === 'middle') return Math.round((size.height - block) / 2);
@@ -735,22 +778,23 @@ export function textFilters(o: Pick<AssembleOpts, 'timeline' | 'style' | 'format
   const add = (text: string, start: number, end: number, pos: 'top' | 'middle' | 'bottom' | number, opts: { scale?: number; upper?: boolean; fade?: number; maxHeight?: number } = {}) => {
     let scale = opts.scale ?? 1;
     const upper = opts.upper ?? style.captions.uppercase;
-    const t = upper ? text.toUpperCase() : text;
-    // Capitals are wider than the average letter, so they wrap sooner.
-    const wrap = (sc: number) => wrapText(t, Math.max(6, Math.floor((maxChars / sc) * (upper ? 0.8 : 1))));
+    const t = cleanCaption(upper ? text.toUpperCase() : text);
+    if (!t) return;
+    const wrap = (sc: number) => wrapText(t, (safeW * 0.96) / (fontSize * sc), textEm);
     let lines = wrap(scale);
-    // Shrink until the block fits the space it has (e.g. under the hook picture on a landscape export).
-    for (let i = 0; i < 8 && opts.maxHeight && lines.length * fontSize * scale * 1.18 > opts.maxHeight; i++) {
+    // Shrink until it is at most three lines and fits the space it has (e.g. under the hook picture on a landscape export).
+    for (let i = 0; i < 14 && (lines.length > 3 || (opts.maxHeight && lines.length * fontSize * scale * LINE_BOX > opts.maxHeight)); i++) {
       scale *= 0.88;
       lines = wrap(scale);
     }
+    if (lines.length > 3) lines = [...lines.slice(0, 2), lines.slice(2).join(' ').replace(/.{0,2}$/, '…')];
     const fs2 = Math.round(fontSize * scale);
     const file = `cap${n++}.txt`;
     fs.writeFileSync(path.join(o.workDir, file), lines.join('\n'), 'utf8');
     const y = yFor(pos, lines.length, fs2);
     const fade = opts.fade ?? 0.08;
     out.push(
-      `drawtext=fontfile=${font}:textfile=${file}:expansion=none:text_align=C:fontsize=${fs2}:line_spacing=${Math.round(fs2 * 0.15)}:fontcolor=white:borderw=${Math.max(2, Math.round(fs2 * 0.09))}:bordercolor=black@0.9:shadowx=0:shadowy=${Math.round(fs2 * 0.06)}:shadowcolor=black@0.5:x=${xCenter}-text_w/2:y=${y}:alpha='min(1,(t-${r3(start)})/${fade})':enable='between(t,${r3(start)},${r3(end)})'`,
+      `drawtext=fontfile=${font}:textfile=${file}:expansion=none:text_align=C:fontsize=${fs2}:line_spacing=${Math.round(fs2 * 0.15)}:fontcolor=white:borderw=${Math.max(2, Math.round(fs2 * 0.09))}:bordercolor=black@0.9:shadowx=0:shadowy=${Math.round(fs2 * 0.06)}:shadowcolor=black@0.5:x=max(${safeLeft}\\,min(${safeRight}-text_w\\,${xCenter}-text_w/2)):y=${y}:alpha='min(1,(t-${r3(start)})/${fade})':enable='between(t,${r3(start)},${r3(end)})'`,
     );
   };
   if (o.intro?.text && o.timeline.introEnd > 0) {
