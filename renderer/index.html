@@ -196,9 +196,10 @@
                   <option value="desktop">Everything I hear</option>
                 </select>
               </label>
-              <label class="check"><input type="checkbox" id="recordMic"><span>Record my mic on its own track</span></label>
-              <label class="field">Mic
-                <select id="micDeviceId"><option value="default">Windows default</option></select>
+              <label class="check"><input type="checkbox" id="recordMic" aria-describedby="micHint"><span>Record my microphone (off by default)</span></label>
+              <p class="muted" id="micHint">Nothing is recorded from your microphone unless this is on. When it is, your voice goes on its own track, separate from the game sound, and each clip has its own switch for using it in a reel.</p>
+              <label class="field">Microphone
+                <select id="micDeviceId" aria-describedby="micHint"><option value="default">Windows default</option></select>
               </label>
               <label class="check"><input type="checkbox" id="useMicInReelsByDefault"><span>Use mic in reels by default</span></label>
 

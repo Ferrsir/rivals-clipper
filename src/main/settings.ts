@@ -19,8 +19,10 @@ export interface Settings {
   fps: 60 | 120;
   /** Video bitrate in kbps. 0 = pick from resolution. */
   bitrateKbps: number;
-  /** Record your mic onto its own track (track 2). The game track never contains the mic. */
+  /** Record your mic onto its own track (track 2). Off until you turn it on; the game track never contains the mic. */
   recordMic: boolean;
+  /** Bumped when the mic became opt-in; a settings file from before it has its mic switched off once (see loadSettings). */
+  micOptInVersion: number;
   /** Mic device id from the recorder's device list, or 'default'. */
   micDeviceId: string;
   /** 'game-only' records only Marvel Rivals' sound (no Discord/Spotify). 'desktop' records everything you hear. */
@@ -76,7 +78,8 @@ export const DEFAULT_SETTINGS: Settings = {
   resolution: 'native',
   fps: 60,
   bitrateKbps: 0,
-  recordMic: true,
+  recordMic: false,
+  micOptInVersion: 1,
   micDeviceId: 'default',
   gameAudio: 'game-only',
   useMicInReelsByDefault: false,
@@ -170,6 +173,8 @@ export function loadSettings(root = DEFAULT_SETTINGS.rootFolder): Settings {
   const p = paths(root);
   try {
     const raw = JSON.parse(fs.readFileSync(p.settings, 'utf8'));
+    // The mic used to be on by default, so an old file's "on" says nothing about a choice. Switch it off once; it is theirs to turn on.
+    if (raw && typeof raw === 'object' && !Array.isArray(raw) && raw.micOptInVersion !== DEFAULT_SETTINGS.micOptInVersion) raw.recordMic = false;
     return sanitizeSettings(raw, { ...DEFAULT_SETTINGS, rootFolder: root });
   } catch {
     return { ...DEFAULT_SETTINGS, rootFolder: root };

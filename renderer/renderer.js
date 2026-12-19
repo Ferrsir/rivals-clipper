@@ -559,11 +559,18 @@ async function loadSettingsForm() {
   const s = await clipper.getSettings();
   $('rootFolder').value = s.rootFolder;
   saveUi.savedRoot = s.rootFolder;
-  const mics = await clipper.listMics();
+  const mics = await clipper.listMics().catch(() => []);
   for (const m of mics) {
     const o = document.createElement('option');
     o.value = m.id;
     o.textContent = m.name + (m.isDefault ? ' (default)' : '');
+    $('micDeviceId').appendChild(o);
+  }
+  // A saved choice that is not plugged in stays selectable, so merely opening Settings never changes it.
+  if (s.micDeviceId && s.micDeviceId !== 'default' && !mics.some((m) => m.id === s.micDeviceId)) {
+    const o = document.createElement('option');
+    o.value = s.micDeviceId;
+    o.textContent = 'Saved microphone (not connected)';
     $('micDeviceId').appendChild(o);
   }
   for (const f of fields) {
@@ -571,8 +578,22 @@ async function loadSettingsForm() {
     if (el.type === 'checkbox') el.checked = !!s[f];
     else el.value = s[f];
   }
+  syncMic(mics.length);
   syncHitRule();
 }
+
+/** The microphone choices only matter while the mic is on. */
+function syncMic(count) {
+  const on = $('recordMic').checked;
+  $('micDeviceId').disabled = !on;
+  $('useMicInReelsByDefault').disabled = !on;
+  if (typeof count === 'number') $('micDeviceId').dataset.devices = String(count);
+  const none = $('micDeviceId').dataset.devices === '0';
+  $('micHint').textContent = on
+    ? (none ? 'No microphone was found. Plug one in or choose it in Windows sound settings; until then clips have no mic track.' : 'Your microphone is recorded on its own track, separate from the game sound. Each clip has its own switch for using it in a reel.')
+    : 'Microphone recording is off, so clips have no mic track. Turn it on to record your voice on its own track, separate from the game sound.';
+}
+$('recordMic').addEventListener('change', () => syncMic());
 
 function syncHitRule() {
   const enabled = $('limitAutoClips').checked;
