@@ -1,6 +1,6 @@
 // Text recognition for the screen detector (player names, "N PLAYER KO STREAK!", map, VICTORY/DEFEAT).
 // Uses tesseract.js (WebAssembly, runs locally, nothing is uploaded) with the English model bundled
-// in the app. Optional: if it can't load, kills are still detected from the KO list and banners.
+// in the app. Optional: if it can't load, KO pop-ups can still count as assists.
 
 import fs from 'node:fs';
 import path from 'node:path';

@@ -118,18 +118,18 @@ export class ScreenDetector {
     if (opts.readScreenText) {
       this.ocr ??= new ScreenOcr();
       const ok = await this.ocr.init();
-      if (!ok) this.o.log(`Text reading is off (${this.ocr.failed}). Kills still come from the KO list.`);
+      if (!ok) this.o.log(`Text reading is off (${this.ocr.failed}). KO pop-ups count as assists. Finals require text reading.`);
     }
     if (stale()) return;
     const ocrOn = !!this.ocr && !this.ocr.failed && opts.readScreenText;
     const frameMs = 1000 / this.fps;
     const pipeline = new DetectionPipeline(
       {
-        gameEvent: (key, value, at, finalHit) => {
+        gameEvent: (key, value, at, finalHit, replaces) => {
           if (stale() || this.stopping) return;
           if (key === 'match_start') this.inMatch = true;
           if (key === 'match_end') this.inMatch = false;
-          this.o.sink.gameEvent(key, value, at, finalHit);
+          this.o.sink.gameEvent(key, value, at, finalHit, replaces);
         },
         infoUpdate: (feature, key, value) => {
           if (!stale() && !this.stopping) this.o.sink.infoUpdate(feature, key, value);

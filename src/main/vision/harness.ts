@@ -124,7 +124,7 @@ export interface HarnessOptions {
   fps?: number;
   ocr?: boolean;
   playerName?: string;
-  /** Default true: a KO with no readable victim name is dropped. The app itself runs with this off. */
+  /** Default true: a KO with no readable victim name is dropped. Matches live capture. */
   strictKills?: boolean;
   startSec?: number;
   durationSec?: number;
@@ -148,7 +148,11 @@ export async function runHarness(o: HarnessOptions): Promise<HarnessReport> {
   let gameType: string | undefined;
   const practiceKills: number[] = [];
   const sink: EventSink = {
-    gameEvent: (key, value, at, finalHit) => {
+    gameEvent: (key, value, at, finalHit, replaces) => {
+      if (replaces) {
+        const i = events.findIndex((e) => e.type === 'assist' && e.value === replaces);
+        if (i >= 0) events.splice(i, 1);
+      }
       events.push({ type: key, t: (at - base) / 1000, value, finalHit, emittedAt: currentTime });
       if (key === 'match_start') gameType = undefined;
       if (key === 'kill' && gameType === 'Practice') practiceKills.push((at - base) / 1000);

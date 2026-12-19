@@ -228,6 +228,7 @@ interface Ev {
   key: string;
   value: unknown;
   at: number;
+  replaces?: unknown;
 }
 
 function harness(opts: { name?: string; ocr?: boolean; hudVerified?: boolean } = {}) {
@@ -235,7 +236,7 @@ function harness(opts: { name?: string; ocr?: boolean; hudVerified?: boolean } =
   const info: Array<[string, unknown]> = [];
   const ocrReqs: Array<{ id: number; kind: string }> = [];
   const sink: EventSink = {
-    gameEvent: (key, value, at) => events.push({ key, value, at }),
+    gameEvent: (key, value, at, _proof, replaces) => events.push({ key, value, at, ...(replaces ? { replaces } : {}) }),
     infoUpdate: (_f, key, value) => info.push([key, value]),
   };
   const fusion = new ScreenFusion(sink, { ocr: opts.ocr ?? true, playerName: opts.name, hudVerified: opts.hudVerified }, { requestOcr: (r) => ocrReqs.push(r) });
@@ -374,6 +375,42 @@ test('a feed row read after the KO was counted as an assist upgrades it to a Fin
   assert.equal(h.kills().length, 1);
   assert.equal(h.fusion.assists, 0);
   assert.equal(h.fusion.kills, 1);
+});
+
+test('a late row upgrades only the assist for its own victim, not a nearby one', () => {
+  const h = harness({ name: 'Leithl' });
+  inMatch(h);
+  h.ko(1000, 1);
+  h.ko(1400, 2);
+  h.fusion.onOcr('ko', 1, words(['Valka', 10]), 1100);
+  h.fusion.onOcr('ko', 2, words(['Zorro', 10]), 1500);
+  h.fusion.tick(3200); // both pairing windows over: two unconfirmed assists
+  const assists = h.events.filter((e) => e.key === 'assist');
+  assert.deepEqual(assists.map((e) => (e.value as { victim: string }).victim), ['Valka', 'Zorro']);
+  h.feed(2000, 3); // `Leithl -> Zorro`, read late
+  h.fusion.onOcr('feed', 3, words(['Leithl', 10], ['Zorro', 300]), 3400);
+  h.fusion.tick(6000);
+  assert.equal(h.kills().length, 1);
+  assert.equal(h.kills()[0].replaces, assists[1].value, 'the Final replaces the Zorro assist by identity');
+  assert.equal(h.fusion.kills, 1);
+  assert.equal(h.fusion.assists, 1, 'the Valka assist stays');
+  assert.equal(h.fusion.unconfirmedAssists, 1);
+});
+
+test('a paired row whose text is read after the decision timeout still upgrades the assist', () => {
+  const h = harness({ name: 'Leithl' });
+  inMatch(h);
+  h.ko(1000, 1);
+  h.feed(1100, 2);
+  h.fusion.onOcr('ko', 1, words(['Valka', 10]), 1200);
+  h.fusion.tick(4000); // the feed row's text is still unread: counted as an assist
+  assert.equal(h.kills().length, 0);
+  assert.equal(h.fusion.assists, 1);
+  h.fusion.onOcr('feed', 2, words(['Leithl', 10], ['Valka', 300]), 4500); // slow OCR
+  h.fusion.tick(5000);
+  assert.equal(h.kills().length, 1);
+  assert.equal(h.fusion.assists, 0);
+  assert.equal(h.fusion.unconfirmedAssists, 0);
 });
 
 test('the KO list and kill feed showing the same KO count once', () => {

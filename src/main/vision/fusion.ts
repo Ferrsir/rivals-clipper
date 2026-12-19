@@ -33,9 +33,15 @@ import { cleanVictimName } from '../clip-clean';
 import type { Observation } from './detectors';
 import type { RegionId } from './layout';
 
+/** Object identity links a provisional assist to its eventual Final, even for simultaneous KOs. */
+export interface AssistSignal {
+  victim?: string;
+  unconfirmed?: boolean;
+}
+
 export interface EventSink {
   /** Same keys as GEP's match_info events. `at` is when it happened on screen (epoch ms). */
-  gameEvent(key: 'kill' | 'death' | 'assist' | 'kill_feed' | 'match_start' | 'match_end' | 'streak' | 'hud', value: unknown, at: number, finalHit?: FinalHitEvidence): void;
+  gameEvent(key: 'kill' | 'death' | 'assist' | 'kill_feed' | 'match_start' | 'match_end' | 'streak' | 'hud', value: unknown, at: number, finalHit?: FinalHitEvidence, replaces?: AssistSignal): void;
   infoUpdate(feature: 'game_info' | 'match_info', key: string, value: unknown): void;
 }
 
@@ -58,7 +64,7 @@ export interface FusionOptions {
   playerName?: string;
   /** A player name explicitly configured by the user, never a name inferred from a HUD row. */
   strictPlayerName?: string;
-  /** Whether text recognition is running (otherwise kills come only from the KO list and banners). */
+  /** Whether text recognition is running (without it, pop-ups can only be assists). */
   ocr: boolean;
   strictKills?: boolean;
   pairWindowMs?: number;
@@ -89,7 +95,7 @@ interface KoItem {
   /** The line has the assist icon: you helped, someone else got the KO. */
   assist?: boolean;
   /** Counted as an unconfirmed assist (no `YOU -> victim` row); a row read late upgrades it to a Final. */
-  asAssist?: { victim?: string; at: number };
+  asAssist?: AssistSignal;
 }
 
 /** A KO stays in the list for a few seconds; the same name again that soon is the same KO seen twice (nobody respawns and dies to you again that fast). */
@@ -226,7 +232,7 @@ export class ScreenFusion {
   private feed: FeedItem[] = [];
   private banners: BannerItem[] = [];
   private lastKillAt = -Infinity;
-  private recentVictims: Array<{ name: string; at: number }> = [];
+  private recentVictims: Array<{ name: string; at: number; assist?: AssistSignal }> = [];
   assists = 0;
   /** Of `assists`, how many were KO-list pop-ups with no `YOU -> victim` feed row. */
   unconfirmedAssists = 0;
@@ -351,12 +357,16 @@ export class ScreenFusion {
         f.ocr = r;
         if (r) this.learnName(r);
         if (r && this.foreignRow(r)) this.markWatching(f.t, WATCH_MS, 'someone else\'s kill-feed row');
-        // A KO may have settled before its paired row was read. Preserve the
-        // already-counted kill, but still account for a trade revealed by OCR.
-        if (f.done && f.ko?.done && !f.ko.assist && r && this.sidesOf(r)?.mine === 'victim') {
-          f.ko.feed = undefined;
-          f.ko = undefined;
-          this.emitDeath(f.t, this.sidesOf(r)?.attacker);
+        // The decision timeout can precede OCR on a busy machine.
+        if (f.done && f.ko?.done && r) {
+          const sides = this.sidesOf(r);
+          if (sides?.mine === 'victim') {
+            f.ko.feed = undefined;
+            f.ko = undefined;
+            this.emitDeath(f.t, sides.attacker);
+          } else if (sides?.mine === 'attacker' && f.ko.asAssist) {
+            this.confirmLateRow(f.ko, f, sides.victim, now);
+          }
         }
         break;
       }
@@ -489,8 +499,7 @@ export class ScreenFusion {
       const victim = k.victim ?? (row ? this.sidesOf(row)?.victim : undefined);
       if (!mine) {
         // No `YOU -> victim` row: you took part (the game listed the KO for you) but a Final is not proven.
-        k.asAssist = { victim, at: k.t };
-        this.emitAssist(k.t, victim, true);
+        k.asAssist = this.emitAssist(k.t, victim, true);
         continue;
       }
       this.emitKill(k.t, finalHit?.victim ?? victim, finalHit);
@@ -503,16 +512,11 @@ export class ScreenFusion {
       const sides = f.ocr ? this.sidesOf(f.ocr) : undefined;
       if (sides?.mine === 'attacker') {
         // Same KO as a KO-list name that had no row of its own (e.g. it was paired with a death).
-        const k = this.kos.find((x) => !x.feed && !x.assist && Math.abs(x.t - f.t) <= this.o.pairWindowMs);
-        if (k?.asAssist) {
-          // The KO was already counted as an unconfirmed assist; the row, read late, proves it was a Final.
-          this.pair(k, f);
-          const finalHit = !this.notPlaying(f.t) ? this.observedFinalHit(f, now) : undefined;
-          this.upgradeAssist(k.asAssist.victim);
-          k.asAssist = undefined;
-          this.playing(f.t);
-          this.emitKill(f.t, finalHit?.victim ?? sides.victim ?? k.victim, finalHit);
-        } else if (k) this.pair(k, f);
+        const k = this.kos.find((x) => !x.feed && !x.assist && (!x.done || x.asAssist) &&
+          Math.abs(x.t - f.t) <= this.o.pairWindowMs &&
+          (!x.victim || !sides.victim || nameSimilarity(x.victim, sides.victim) >= 0.8));
+        if (k?.asAssist) this.confirmLateRow(k, f, sides.victim, now);
+        else if (k) this.pair(k, f);
         else if (this.deadOnScreen(f.t)) this.ignore(f.t, 'kill', sides.victim, 'death screen (you were dead)');
         else {
           const finalHit = !this.notPlaying(f.t) ? this.observedFinalHit(f, now) : undefined;
@@ -576,7 +580,16 @@ export class ScreenFusion {
     return { source: 'local-hud-kill-feed', rowId: f.id, victim };
   }
 
-  private emitKill(at: number, rawVictim: string | undefined, finalHit?: FinalHitEvidence): void {
+  private confirmLateRow(k: KoItem, f: FeedItem, victim: string | undefined, now: number): void {
+    this.pair(k, f);
+    if (this.deadOnScreen(k.t)) return;
+    const proof = !this.notPlaying(f.t) ? this.observedFinalHit(f, now) : undefined;
+    this.playing(f.t);
+    this.emitKill(k.t, proof?.victim ?? victim ?? k.victim, proof, k.asAssist);
+    k.asAssist = undefined;
+  }
+
+  private emitKill(at: number, rawVictim: string | undefined, finalHit?: FinalHitEvidence, replaces?: AssistSignal): void {
     // Bot rows read as "ilk DEADPQOOL-Easy": snap them to the roster before they are compared or stored.
     const victim = rawVictim === undefined || finalHit ? rawVictim : cleanVictimName(rawVictim) ?? rawVictim;
     if (this.o.strictKills && (!victim || normalizeName(victim).length < 3)) return;
@@ -586,7 +599,12 @@ export class ScreenFusion {
       this.ignore(at, 'kill', victim, 'your own death');
       return;
     }
-    if (victim && this.sameVictimAgain(victim, at)) return;
+    if (victim && this.sameVictimAgain(victim, at, undefined, replaces)) return;
+    if (replaces) {
+      this.assists--;
+      this.unconfirmedAssists--;
+      this.recentVictims = this.recentVictims.filter((v) => v.assist !== replaces);
+    }
     this.checkPractice(at);
     this.lastKillAt = at;
     this.kills++;
@@ -595,34 +613,32 @@ export class ScreenFusion {
       { attacker: this.me, victim: victim || undefined, attacker_is_teammate: true, victim_is_teammate: false },
       at,
     );
-    this.sink.gameEvent('kill', this.kills, at, finalHit);
-  }
-
-  /** A KO counted as an unconfirmed assist turned out to be a Final: forget the assist so it isn't counted twice. */
-  private upgradeAssist(victim: string | undefined): void {
-    if (this.assists > 0) this.assists--;
-    this.unconfirmedAssists = Math.max(0, this.unconfirmedAssists - 1);
-    if (victim) this.recentVictims = this.recentVictims.filter((v) => nameSimilarity(v.name, victim) < 0.8);
+    this.sink.gameEvent('kill', this.kills, at, finalHit, replaces);
   }
 
   /** True when this name was KO'd moments ago: the HUD showed the same KO twice (it moved, or flickered). */
-  private sameVictimAgain(victim: string, at: number): boolean {
+  private sameVictimAgain(victim: string, at: number, assist?: AssistSignal, replaces?: AssistSignal): boolean {
     this.recentVictims = this.recentVictims.filter((v) => at - v.at < SAME_VICTIM_MS);
-    if (normalizeName(victim).length >= 3 && this.recentVictims.some((v) => nameSimilarity(v.name, victim) >= 0.8 || (this.o.strictKills && Math.abs(at - v.at) < 1500 && nameSimilarity(v.name.split(/\s+/).at(-1)!, victim.split(/\s+/).at(-1)!) >= 0.65) || (this.o.strictKills && (normalizeName(v.name).includes(normalizeName(victim)) || normalizeName(victim).includes(normalizeName(v.name)))))) return true;
-    this.recentVictims.push({ name: victim, at });
+    if (normalizeName(victim).length >= 3 && this.recentVictims.some((v) => (!replaces || v.assist !== replaces) && (nameSimilarity(v.name, victim) >= 0.8 || (this.o.strictKills && Math.abs(at - v.at) < 1500 && nameSimilarity(v.name.split(/\s+/).at(-1)!, victim.split(/\s+/).at(-1)!) >= 0.65) || (this.o.strictKills && (normalizeName(v.name).includes(normalizeName(victim)) || normalizeName(victim).includes(normalizeName(v.name))))))) return true;
+    this.recentVictims.push({ name: victim, at, assist });
     return false;
   }
 
-  private emitAssist(at: number, rawVictim: string | undefined, unconfirmed = false): void {
+  private emitAssist(at: number, rawVictim: string | undefined, unconfirmed = false): AssistSignal | undefined {
     const victim = rawVictim === undefined ? undefined : cleanVictimName(rawVictim) ?? rawVictim;
-    if (victim && this.isMyName(victim)) return this.ignore(at, 'assist', victim, 'your own death');
+    if (victim && this.isMyName(victim)) {
+      this.ignore(at, 'assist', victim, 'your own death');
+      return;
+    }
     if (unconfirmed && this.o.strictKills && (!victim || normalizeName(victim).length < 3)) return;
+    const signal: AssistSignal = { victim: victim || undefined, ...(unconfirmed ? { unconfirmed: true } : {}) };
     // The same name again moments later is the same KO listed twice (it moved, or flickered).
-    if (victim && this.sameVictimAgain(victim, at)) return;
+    if (victim && this.sameVictimAgain(victim, at, signal)) return;
     this.checkPractice(at);
     this.assists++;
     if (unconfirmed) this.unconfirmedAssists++;
-    this.sink.gameEvent('assist', { victim: victim || undefined, ...(unconfirmed ? { unconfirmed: true } : {}) }, at);
+    this.sink.gameEvent('assist', signal, at);
+    return signal;
   }
 
   private emitDeath(at: number, attacker: string | undefined): void {

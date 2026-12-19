@@ -9,6 +9,7 @@ import { allowPermission, isAppPage, isExternalLink } from './window-guard';
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { AssistSignal } from './vision/fusion';
 import type { ClipEvent, ClipSidecar, FinalHitEvidence, HeroRole } from '../shared/types';
 import { AiProvider, checkStatus, createAiClient, login, logout, openInstaller } from './ai-auth';
 import { clipFileName, isClipFile, sidecarPath, updateSidecar, writeSidecar } from './clip-store';
@@ -117,7 +118,7 @@ const detector = new ScreenDetector({
   log: (msg, extra) => status(msg, extra),
   dataDir: () => app.getPath('userData'),
   sink: {
-    gameEvent: (key, value, at, finalHit) => engine === 'local' && onGameEvent('screen', key, value, at, finalHit),
+    gameEvent: (key, value, at, finalHit, replaces) => engine === 'local' && onGameEvent('screen', key, value, at, finalHit, replaces),
     infoUpdate: (feature, key, value) => engine === 'local' && onInfoUpdate(feature, key, value),
   },
 });
@@ -636,15 +637,25 @@ function handleFilteredKill(at: number, total: number, finalHit: FinalHitEvidenc
   }
 }
 
-function handleKill(now: number, total?: number, finalHit?: FinalHitEvidence) {
-  handleMoment('kill', now, total, undefined, finalHit);
+function handleKill(now: number, total?: number, finalHit?: FinalHitEvidence, replaces?: AssistSignal) {
+  handleMoment('kill', now, total, replaces, finalHit);
 }
 
-/** An unconfirmed assist this close to a Final that was proven late is the same KO. */
-const UPGRADE_WINDOW_MS = 3000;
+// The detector passes the very same object back when OCR confirms a provisional assist.
+const provisional = new WeakMap<AssistSignal, ClipEvent>();
+
+function recordAssist(clip: PendingClip, at: number, signal?: AssistSignal) {
+  const event: ClipEvent = { type: 'assist', at, myHero: state.myHero,
+    victim: typeof signal?.victim === 'string' ? signal.victim : undefined };
+  if (signal?.unconfirmed === true) {
+    event.unconfirmed = true;
+    provisional.set(signal, event);
+  }
+  clip.events.push(event);
+}
 
 /** One of your final hits or (when clipAssists is on) assists: starts or extends a clip. */
-function handleMoment(type: 'kill' | 'assist', now: number, total?: number, victim?: string, finalHit?: FinalHitEvidence, unconfirmed?: boolean) {
+function handleMoment(type: 'kill' | 'assist', now: number, total?: number, signal?: AssistSignal, finalHit?: FinalHitEvidence) {
   const notPlaying = state.notPlaying(now);
   if (notPlaying) {
     // Dead and watching a teammate, spectating or a replay: that KO isn't yours.
@@ -663,7 +674,7 @@ function handleMoment(type: 'kill' | 'assist', now: number, total?: number, vict
   }
   const autoClip = type === 'kill' || settings.clipAssists;
   if (!autoClip) {
-    pending?.events.push({ type: 'assist', at: now, victim, myHero: state.myHero, ...(unconfirmed ? { unconfirmed } : {}) });
+    if (pending) recordAssist(pending, now, signal);
     return;
   }
   if (!settings.clipPractice && isPracticeMode(state.context)) {
@@ -687,10 +698,11 @@ function handleMoment(type: 'kill' | 'assist', now: number, total?: number, vict
   // Still record the kill into a clip that is already recording (e.g. a manual one in practice).
   // Wait briefly so the matching kill_feed line (with the victim) has arrived.
   const clip = pending;
-  if (clip && type === 'assist') clip.events.push({ type: 'assist', at: now, victim, myHero: state.myHero, ...(unconfirmed ? { unconfirmed } : {}) });
+  if (clip && type === 'assist') recordAssist(clip, now, signal);
   else if (clip) {
     // The kill-feed row was read late: the KO already saved as an unconfirmed assist was this Final.
-    const i = clip.events.findIndex((e) => e.type === 'assist' && e.unconfirmed && Math.abs(e.at - now) <= UPGRADE_WINDOW_MS);
+    const original = signal && provisional.get(signal);
+    const i = original ? clip.events.indexOf(original) : -1;
     if (i >= 0) clip.events.splice(i, 1);
     const event = state.describeKill(total, now);
     clip.events.push(event);
@@ -719,18 +731,18 @@ function handleManualClip() {
 // ---------- GEP ----------
 
 /** `at` is when it happened: screen detection reports events a moment after they showed on screen. */
-function onGameEvent(feature: string, key: string, value: unknown, at = Date.now(), finalHit?: FinalHitEvidence) {
+function onGameEvent(feature: string, key: string, value: unknown, at = Date.now(), finalHit?: FinalHitEvidence, replaces?: AssistSignal) {
   if (quitting) return;
   const now = at;
   log.write('event', { feature, key, value, ...(feature === 'screen' ? { at, lateMs: Date.now() - at } : {}) });
   switch (key) {
     case 'kill':
       // The fifth argument is internal to our real screen detector; SDK and legacy counters have no proof.
-      handleKill(now, Number(parseMaybeJson(value)) || undefined, engine === 'local' && feature === 'screen' ? finalHit : undefined);
+      handleKill(now, Number(parseMaybeJson(value)) || undefined, engine === 'local' && feature === 'screen' ? finalHit : undefined, replaces);
       break;
     case 'assist': {
-      const v = parseMaybeJson<{ victim?: string; unconfirmed?: boolean }>(value);
-      handleMoment('assist', now, undefined, v && typeof v === 'object' && typeof v.victim === 'string' ? v.victim : undefined, undefined, v && typeof v === 'object' && (v as { unconfirmed?: boolean }).unconfirmed === true);
+      const v = parseMaybeJson<AssistSignal>(value);
+      handleMoment('assist', now, undefined, v && typeof v === 'object' ? v : undefined);
       break;
     }
     case 'death':
