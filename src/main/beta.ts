@@ -62,3 +62,35 @@ export function feedbackFiles(input: unknown, system: Record<string, string | un
     }
   return files;
 }
+
+/** The few settings worth carrying from a stable install into a fresh beta profile. */
+export interface StableSettingsImport {
+  playerName?: string;
+  hudAspect?: number;
+  hudScale?: number;
+  detectionFps?: number;
+}
+
+/**
+ * First-run convenience: read the player name, picture aspect, HUD scale and detection rate from the stable
+ * (v0.5.1) install's settings. Strictly read-only; nothing else (tokens, folders, consent) is looked at or copied.
+ * `stableUserData` is the stable profile folder; `defaultRoot` is where stable keeps its library unless moved.
+ */
+export function readStableSettings(stableUserData: string, defaultRoot: string): StableSettingsImport | undefined {
+  try {
+    let root = defaultRoot;
+    try { root = fs.readFileSync(path.join(stableUserData, 'library-root.txt'), 'utf8').trim() || defaultRoot; } catch { /* default location */ }
+    const raw = JSON.parse(fs.readFileSync(path.join(root, 'settings.json'), 'utf8')) as Record<string, unknown>;
+    if (!raw || typeof raw !== 'object') return undefined;
+    const out: StableSettingsImport = {};
+    const finite = (v: unknown, min: number, max: number) => (typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max ? v : undefined);
+    if (typeof raw.playerName === 'string' && raw.playerName.trim()) out.playerName = raw.playerName.trim().slice(0, 40);
+    const aspect = finite(raw.hudAspect, 0, 5), scale = finite(raw.hudScale, 0.5, 1.5), fps = finite(raw.detectionFps, 4, 20);
+    if (aspect !== undefined) out.hudAspect = aspect;
+    if (scale !== undefined) out.hudScale = scale;
+    if (fps !== undefined) out.detectionFps = Math.round(fps);
+    return Object.keys(out).length ? out : undefined;
+  } catch {
+    return undefined;
+  }
+}

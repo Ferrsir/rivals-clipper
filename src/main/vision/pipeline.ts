@@ -1,5 +1,5 @@
 import { feedEvidence, type ScreenPlayerEvidence } from './screen-evidence';
-import { PortraitBook, portraitError } from './portrait';
+import { PortraitBook, medianPortrait } from './portrait';
 import { exactHero } from '../studio/clip-rules';
 import { viewFor } from './image';
 // Runs the screen detector: HUD frames from ffmpeg (live screen or a recorded video) go through the
@@ -144,25 +144,27 @@ export class DetectionPipeline {
   readonly portraits: PortraitBook;
   /** The portrait on screen now, when it has held still for a few frames (so it's safe to learn from). */
   private steadyPortrait?: View;
-  private lastPortrait?: Uint8Array;
-  private steadyFrames = 0;
+  /** The last second or so of portrait frames: the HUD portrait's background is animated (ult glow, rank badge), so a single frame never matches twice. */
+  private portraitFrames: Uint8Array[] = [];
+  private portraitWindow: number;
   /** The portrait matched a known hero on the latest frame. */
   private portraitMatched = false;
 
   constructor(sink: EventSink, private ocr: ScreenOcr | undefined, private o: PipelineOptions, cb: FusionCallbacks = {}) {
     this.portraitSink = sink;
+    this.portraitWindow = Math.max(5, Math.min(15, Math.round(900 / o.frameMs)));
     this.portraits = new PortraitBook(o.portraits);
     this.analyzer = new HudAnalyzer(o.layout, { frameMs: o.frameMs, koColumnX: o.koColumnX });
     // The hero's name read from the screen: learn the portrait from a clean read, and let a known
     // portrait outrank the text (text reads come out as "CBSBEADPOOL" or "ELSA BLOODS ZED E").
     const textSink: EventSink = {
-      gameEvent: (key, value, at, finalHit) => {
+      gameEvent: (key, value, at, finalHit, replaces) => {
         // A fresh life needs a fresh observation even when the same hero returns.
         if (key === 'death' || key === 'match_start' || (key === 'hud' && value === true)) {
           this.portraitHero = undefined;
           this.portraitVotes = 0;
         }
-        sink.gameEvent(key, value, at, finalHit);
+        sink.gameEvent(key, value, at, finalHit, replaces);
       },
       infoUpdate: (feature, key, value) => {
         if (key !== 'local_hero') return sink.infoUpdate(feature, key, value);
@@ -185,12 +187,14 @@ export class DetectionPipeline {
   async processFrame(frame: Uint8Array, t: number): Promise<void> {
     if (this.o.awaitOcr) this.clock = () => t;
     if (this.o.layout.regions.some(r => r.id === 'portrait')) {
-      const view = viewFor(frame, this.o.layout, 'portrait');
-      const still = this.lastPortrait && (portraitError(view.luma, this.lastPortrait) ?? 1) < 0.15;
-      this.steadyFrames = still ? this.steadyFrames + 1 : 0;
-      this.lastPortrait = new Uint8Array(view.luma);
-      this.steadyPortrait = this.steadyFrames >= 3 ? { ...view, luma: this.lastPortrait } : undefined;
-      const hero = this.portraits.match(view);
+      const raw = viewFor(frame, this.o.layout, 'portrait');
+      this.portraitFrames.push(new Uint8Array(raw.luma));
+      if (this.portraitFrames.length > this.portraitWindow) this.portraitFrames.shift();
+      // The per-pixel median over that window keeps the face and drops the moving background.
+      const full = this.portraitFrames.length >= this.portraitWindow;
+      const view: View = full ? { ...raw, luma: medianPortrait(this.portraitFrames) } : raw;
+      this.steadyPortrait = full ? view : undefined;
+      const hero = full ? this.portraits.match(view) : undefined;
       this.portraitMatched = !!hero;
       this.portraitVotes = hero && hero === this.portraitCandidate ? this.portraitVotes + 1 : hero ? 1 : 0;
       this.portraitCandidate = hero;

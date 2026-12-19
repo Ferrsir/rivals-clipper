@@ -106,6 +106,8 @@ export interface RecordOptions {
   /** Only used on the CPU path: scale to this height (the GPU path records at monitor resolution). */
   cropLeft?: number;
   cropRight?: number;
+  cropTop?: number;
+  cropBottom?: number;
   scaleHeight?: number;
   width?: number;
   height?: number;
@@ -172,6 +174,14 @@ export function videoFilter(o: RecordOptions): string | undefined {
   return parts.join(',');
 }
 
+/** gfxcapture crop options for the black bars around the game picture. */
+function cropOptions(o: RecordOptions): string {
+  const parts: string[] = [];
+  if (o.cropLeft || o.cropRight) parts.push(`crop_left=${o.cropLeft ?? 0}`, `crop_right=${o.cropRight ?? 0}`);
+  if (o.cropTop || o.cropBottom) parts.push(`crop_top=${o.cropTop ?? 0}`, `crop_bottom=${o.cropBottom ?? 0}`);
+  return parts.map((p) => ':' + p).join('');
+}
+
 /** Full recorder command: screen in, MPEG-TS on stdout (the replay buffer reads it). */
 export function recordArgs(o: RecordOptions): string[] {
   const vf = videoFilter(o);
@@ -181,7 +191,7 @@ export function recordArgs(o: RecordOptions): string[] {
     // Verbose so gfxcapture's "Capture size changed" line reaches the recorder (a resolution switch mid-game).
     // `level` tags each line, so the recorder can keep verbose lines out of error messages.
     '-hide_banner', '-nostdin', '-nostats', '-loglevel', 'level+verbose',
-    '-f', 'lavfi', '-i', gameWindowSource(o.fps) + (o.cropLeft ? `:crop_left=${o.cropLeft}:crop_right=${o.cropRight}` : ''),
+    '-f', 'lavfi', '-i', gameWindowSource(o.fps) + cropOptions(o),
     ...(vf ? ['-vf', vf] : []),
     ...encoderArgs(o.encoder, o.fps, kbps),
     '-an',

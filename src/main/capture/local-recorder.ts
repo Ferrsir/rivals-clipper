@@ -4,6 +4,7 @@
 // disk and muxes them into an MP4 with game audio on track 1 and mic on track 2, the same layout as
 // Overwolf clips, so the Library and Studio treat both the same.
 
+import { detectPictureAspect, pictureArea, pictureCrop } from './picture-area';
 import { spawn, execFile, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -49,6 +50,8 @@ export interface LocalRecorderOptions {
   probeSize?: (ffmpeg: string) => Promise<{ width: number; height: number } | undefined>;
   /** How long a new window size must hold before recording restarts. Resolution switches flicker through sizes. */
   resizeSettleMs?: number;
+  /** Finds the black bars around the game picture (defaults to sampling a few captured frames). */
+  detectPicture?: (ffmpeg: string, size: { width: number; height: number }) => Promise<number | undefined>;
   /** Injectable capture boundary for deterministic tests with synthetic encoded video. */
   probe?: typeof probeCapture;
   spawnVideo?: (bin: string, args: string[]) => ChildProcessWithoutNullStreams;
@@ -74,6 +77,7 @@ export class LocalRecorder implements ClipRecorder {
   /** The game window size this capture started at (before any HUD-aspect crop). */
   private captureSize?: { width: number; height: number };
   private resizeTimer?: NodeJS.Timeout;
+  private barTimer?: NodeJS.Timeout;
 
   constructor(private log: Log, private opts: LocalRecorderOptions) {}
 
@@ -123,16 +127,29 @@ export class LocalRecorder implements ClipRecorder {
     const width = probe.width ?? 1920;
     const height = probe.height ?? 1080;
     this.captureSize = probe.width && probe.height ? { width, height } : undefined;
-    const aspect = localOptions(settings).hudAspect;
-    const crop = aspect > 0 ? Math.max(0, Math.floor((width - height * aspect) / 4) * 2) : 0;
-    const pictureWidth = width - crop * 2;
-    const format = planRecording(settings, { width: pictureWidth, height }, probe.encoder);
+    const manualAspect = localOptions(settings).hudAspect;
+    // 0 = automatic: find the black bars around the picture in a few captured frames.
+    let aspect = manualAspect;
+    let unknown = false;
+    if (manualAspect <= 0) {
+      const found = await (this.opts.detectPicture ?? detectPictureAspect)(ffmpeg, { width, height }).catch(() => undefined);
+      check();
+      unknown = found === undefined;
+      aspect = found ?? 0;
+      pictureArea.detected = aspect;
+      if (aspect > 0) this.log(`Game picture is ${aspect}:1 inside a ${width}x${height} window (black bars cropped)`);
+    } else pictureArea.detected = 0;
+    const crop = pictureCrop(width, height, aspect);
+    const pictureWidth = width - crop.left - crop.right;
+    const pictureHeight = height - crop.top - crop.bottom;
+    const format = planRecording(settings, { width: pictureWidth, height: pictureHeight }, probe.encoder);
     const { fps } = format;
     const bufferMs = settings.bufferSeconds * 1000;
     // Audio is held a little longer than video; a clip being recorded also pins its own audio (startClip).
     const audioMs = bufferMs + 5000;
     this.ts = new TsReplayBuffer({ maxMs: bufferMs, frameTicks: Math.round(90000 / fps) });
-    const args = recordArgs({ ...format, outputIdx: captureMonitor, width: pictureWidth, height, cropLeft: crop, cropRight: crop });
+    const args = recordArgs({ ...format, outputIdx: captureMonitor, width: pictureWidth, height: pictureHeight,
+      cropLeft: crop.left, cropRight: crop.right, cropTop: crop.top, cropBottom: crop.bottom });
     this.log(`Recording at ${format.width}x${format.height}, ${fps} fps${format.scaleHeight ? ' (resized to your recording limit)' : ''}`);
     this.spawnFfmpeg(ffmpeg, args);
 
@@ -177,6 +194,8 @@ export class LocalRecorder implements ClipRecorder {
       encoder: ENCODER_LABEL[probe.encoder.id],
       gpu: probe.captureGpu?.name,
     };
+    // The window may still have been loading (black) when the bars were measured: look again a little later.
+    if (unknown) this.scheduleBarRecheck(gen, ffmpeg, { width, height }, aspect, 15_000, 2);
     return this.info;
   }
 
@@ -194,8 +213,31 @@ export class LocalRecorder implements ClipRecorder {
     return pending;
   }
 
+  private scheduleBarRecheck(gen: number, ffmpeg: string, size: { width: number; height: number }, applied: number, delayMs: number, left: number): void {
+    if (this.barTimer) clearTimeout(this.barTimer);
+    this.barTimer = setTimeout(() => {
+      this.barTimer = undefined;
+      void (async () => {
+        if (gen !== this.gen || this.stopping) return;
+        const found = await (this.opts.detectPicture ?? detectPictureAspect)(ffmpeg, size).catch(() => undefined);
+        if (gen !== this.gen || this.stopping) return;
+        if (found === undefined) {
+          if (left > 1) this.scheduleBarRecheck(gen, ffmpeg, size, applied, 30_000, left - 1);
+          return;
+        }
+        if (Math.abs(found - applied) > 0.02) {
+          this.log(`Black bars found around the game picture (${found || 'none'}:1): restarting capture`);
+          this.opts.onResized?.(size);
+        }
+      })();
+    }, delayMs);
+    this.barTimer.unref?.();
+  }
+
   private async teardownNow(): Promise<void> {
     this.stopping = true;
+    if (this.barTimer) clearTimeout(this.barTimer);
+    this.barTimer = undefined;
     if (this.resizeTimer) clearTimeout(this.resizeTimer);
     this.resizeTimer = undefined;
     if (this.active) this.stopClip();

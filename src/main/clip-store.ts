@@ -29,7 +29,7 @@ export function writeSidecar(raw: NewClip, minimum = 0): ClipSidecar | undefined
   // Last admission check uses exactly the events that will be scored and written.
   if (minimum && clip.events.filter(e => e.type === 'kill' && isVerifiedFinalHit(e.finalHit)).length < minimum) return undefined;
   const { score, tags, breakdown } = scoreClip(clip);
-  const full: ClipSidecar = { ...clip, score, tags, scoreBreakdown: breakdown };
+  const full: ClipSidecar = { ...clip, finalsRule: 'feed-row', score, tags, scoreBreakdown: breakdown };
   writeFileAtomic(sidecarPath(clip.videoFile), JSON.stringify(full, null, 2));
   return full;
 }

@@ -23,7 +23,9 @@ test('late OCR trade counts the death exactly once without duplicating the settl
   f.onOcr('feed', 2, result, 2100);
   f.onOcr('feed', 2, result, 2200);
   f.tick(5000);
-  assert.equal(events.filter(x => x === 'kill').length, 1);
+  // The row turned out to be your death: the pop-up has no row of yours, so it is an assist, counted once.
+  assert.equal(events.filter(x => x === 'kill').length, 0);
+  assert.equal(events.filter(x => x === 'assist').length, 1);
   assert.equal(events.filter(x => x === 'death').length, 1);
 });
 
@@ -93,7 +95,9 @@ test('strict live detection rejects unreadable KOs and merges rapid OCR variants
     fusion.onOcr('ko', id, { text, words: text ? [{text, x0: 0, x1: 90, conf: 90}] : [] }, t + 100);
   }
   fusion.tick(8000);
-  assert.equal(events.filter(k => k === 'kill').length, 1);
+  // No feed row of yours was read, so these can only be assists: one for the merged variants, none for the unreadable KO.
+  assert.equal(events.filter(k => k === 'kill').length, 0);
+  assert.equal(events.filter(k => k === 'assist').length, 1);
 });
 
 test('player-linked subtitles identify the local hero and reject other speakers', () => {

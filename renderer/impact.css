@@ -66,3 +66,45 @@ button.impact-primary:hover:not(:disabled) { background: var(--accent-2); }
   #clipPlayer.with-impact #clipMarkers { max-height: 12vh; overflow-y: auto; }
   .impact { grid-column: 2; grid-row: 2 / 5; border-top: 0; border-left: 1px solid var(--line); overflow: auto; }
 }
+
+/* ---- Impact v2: score, parts, coach, ultimate, opponents ---- */
+.impact-score { margin-top: var(--space-2); }
+.impact-number { display: flex; align-items: baseline; gap: var(--space-2); }
+.impact-number .big { font-size: 40px; line-height: 1; font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; color: var(--brand); }
+.impact-number .of { color: var(--muted); font-size: var(--fs-md); }
+.impact .est { font-size: var(--fs-xs); color: var(--muted); border: 1px solid var(--line-2); border-radius: 999px; padding: 0 8px; }
+.impact-meter { position: relative; height: 10px; margin: var(--space-2) 0 var(--space-1); background: var(--bg-2); border: 1px solid var(--line); border-radius: 999px; }
+.impact-meter .fill { position: absolute; inset: 0 auto 0 0; background: var(--brand); border-radius: 999px; }
+.impact-meter .avg { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--text); }
+.impact-baseline { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.impact-verdict { margin: var(--space-1) 0 0; font-weight: var(--fw-bold); }
+.impact-parts { list-style: none; margin: var(--space-3) 0 0; padding: 0; display: grid; gap: var(--space-2); }
+.impact-parts li { display: grid; grid-template-columns: minmax(7em, 11em) 1fr 2.5em; gap: 2px var(--space-2); align-items: center; }
+.impact-parts .label { font-weight: var(--fw-bold); }
+.impact-parts .bar { height: 6px; background: var(--bg-2); border-radius: 999px; overflow: hidden; }
+.impact-parts .bar .fill { display: block; height: 100%; background: var(--info); }
+.impact-parts .bar .fill.finals { background: var(--success); }
+.impact-parts .bar .fill.survival { background: var(--accent); }
+.impact-parts .pts { text-align: right; font-variant-numeric: tabular-nums; font-weight: var(--fw-bold); }
+.impact-parts .detail { grid-column: 1 / -1; color: var(--muted); font-size: var(--fs-sm); }
+.impact-coach, .impact-ult-list { list-style: none; margin: 0; padding: 0 !important; }
+.impact-coach li, .impact-ult-list li { display: flex; gap: var(--space-2); align-items: baseline; flex-wrap: wrap; padding: 3px 0 3px var(--space-2); border-left: 3px solid var(--line-2); margin-bottom: var(--space-1); }
+.impact-coach li.good, .impact-ult-list li.paid-off { border-left-color: var(--success); }
+.impact-coach li.bad, .impact-ult-list li.none { border-left-color: var(--danger); }
+.impact-coach li > span:last-child, .impact-ult-list li > span:last-child { flex: 1 1 160px; }
+.impact-ult { position: relative; height: 22px; background: var(--bg-2); border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; }
+.impact-ult .st { position: absolute; top: 0; bottom: 0; }
+.impact-ult .st.s-charging, .impact-legend .s-charging::before { background: rgba(91, 140, 255, 0.35); }
+.impact-ult .st.s-lit, .impact-legend .s-lit::before { background: var(--brand); }
+.impact-ult .st.s-hidden, .impact-ult .st.s-unknown, .impact-legend .s-hidden::before { background: rgba(142, 150, 181, 0.25); }
+.impact-ult .st.s-dead, .impact-legend .s-dead::before { background: rgba(255, 93, 108, 0.45); top: 14px; }
+.impact-ult .use { position: absolute; top: 2px; width: 10px; height: 10px; min-height: 0; margin-left: -5px; padding: 0; border-radius: 50%; border: 2px solid var(--panel); background: var(--text); }
+.impact-fought { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.impact-fought th, .impact-fought td { padding: 3px var(--space-2); border-bottom: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }
+.impact-fought th[scope="col"]:first-child, .impact-fought th[scope="row"] { text-align: left; font-weight: var(--fw-normal, 400); overflow-wrap: anywhere; }
+.impact-raw { list-style: none; margin: 0 0 var(--space-2); padding: 0 !important; display: grid; gap: var(--space-1); }
+.impact-raw li { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: baseline; }
+.impact-raw .raw-label { color: var(--muted); flex: 0 1 18em; }
+.impact-raw .raw-times { display: flex; gap: var(--space-1); flex-wrap: wrap; }
+.impact-legend .k.s-charging::before, .impact-legend .k.s-lit::before, .impact-legend .k.s-hidden::before, .impact-legend .k.s-dead::before { border-radius: 2px; }
+@media (max-width: 520px) { .impact-parts li { grid-template-columns: 1fr 2.5em; } .impact-parts .bar { grid-column: 1 / -1; grid-row: 2; } }

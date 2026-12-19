@@ -5,8 +5,8 @@
 // Privacy: no player names are stored here, not even yours. Kill-feed rows keep only which team
 // scored. Times are seconds from the clip's first frame.
 
-export const IMPACT_SCHEMA = 1;
-export const IMPACT_ANALYZER = 'local-v1';
+export const IMPACT_SCHEMA = 2;
+export const IMPACT_ANALYZER = 'local-v2';
 
 /** Visual state of your ultimate icon (bottom right of the HUD). */
 export type UltState = 'charging' | 'lit' | 'hidden' | 'unknown';
@@ -55,6 +55,21 @@ export interface ImpactEvidence {
   textReading: 'on' | 'disabled' | 'failed';
   /** Problems worth telling the user, e.g. "HUD not found for most of the clip". */
   notes: string[];
+  /**
+   * Who you fought, from the kill feed read in this pass. Names stay in this clip's local sidecar: they are never
+   * sent to an AI provider (ai-overview.ts only forwards times) or to Community.
+   */
+  fought?: Opponent[];
+}
+
+export interface Opponent {
+  name: string;
+  /** Your Finals on them (`you -> them`). */
+  finals: number;
+  /** Their Finals on you (`them -> you`). */
+  deaths: number;
+  /** KOs of theirs you took part in without a feed row of yours. */
+  assists: number;
 }
 
 export type ImpactBand = 'strong' | 'helpful' | 'mixed' | 'costly' | 'not-enough-evidence';
@@ -107,6 +122,65 @@ export interface ImpactReport {
   unknowns: string[];
   /** Sum of reason points; internal, used to pick the band. */
   points: number;
+  /** The per-clip Impact score, its parts, coach's read and ultimate section (see src/main/impact/score.ts). */
+  v2: ImpactV2;
+}
+
+/** One sub-score. The parts add up to `ImpactV2.score` exactly. */
+export interface ImpactPart {
+  id: 'finals' | 'fight' | 'ultimates' | 'survival';
+  label: string;
+  points: number;
+  /** The most this part can give, so the UI can draw it as a bar. */
+  max: number;
+  /** Plain-language reason, counts included. */
+  detail: string;
+}
+
+export interface CoachNote {
+  /** Clip seconds. */
+  t: number;
+  text: string;
+  tone: 'good' | 'bad' | 'neutral';
+}
+
+export interface UltUseReport {
+  t: number;
+  /** Your Finals and assists plus allied feed rows in the window after the use. */
+  teamKos: number;
+  windowSec: number;
+  verdict: 'paid-off' | 'some' | 'none' | 'unclear';
+}
+
+export interface UltReport {
+  /** Ultimate icon states over the clip (charging / ready-or-active / HUD hidden). */
+  spans: UltSpan[];
+  /** Your death windows: the HUD is the death screen there. */
+  dead: Array<{ start: number; end: number }>;
+  uses: UltUseReport[];
+  /** Seconds the icon showed ready. */
+  readySec: number;
+  /** Longest ready stretch that ended without a use, in seconds (0 when none). */
+  heldSec: number;
+  /** Deaths with the ultimate showing ready just before them. */
+  diedReady: number[];
+  /** The icon was readable for this fraction of the clip. */
+  seen: number;
+}
+
+export interface ImpactV2 {
+  /** 0 to 100. An estimate of visible participation, not a match rating. */
+  score: number;
+  parts: ImpactPart[];
+  verdict: string;
+  /** Always true: nothing here sees fight outcomes, positioning or ability use. */
+  estimate: true;
+  coach: CoachNote[];
+  ultimate: UltReport;
+  /** Things the game shows that this version cannot read, listed instead of guessed. */
+  notObservable: string[];
+  /** Added when the record is returned (other analysed clips on the same hero); not stored. */
+  baseline?: { hero: string; average: number; clips: number };
 }
 
 /** Optional natural-language overview from the user's own AI account. Commentary only: never changes the rating. */
@@ -139,6 +213,7 @@ export function isCurrentImpact(v: unknown): v is ImpactRecord {
     Array.isArray(e.feed) && e.feed.every((x) => Number.isFinite(x?.t)) &&
     Array.isArray(e.ult?.uses) && e.ult.uses.every((u) => Number.isFinite(u?.start) && Number.isFinite(u.end)) &&
     !!report && typeof report.headline === 'string' && Array.isArray(report.unknowns) &&
+    Number.isFinite(report.v2?.score) && Array.isArray(report.v2.parts) && Array.isArray(report.v2.coach) && Array.isArray(report.v2.ultimate?.uses) &&
     Array.isArray(report.reasons) && report.reasons.every(timed) &&
     Array.isArray(report.suggestions) && report.suggestions.every(timed) &&
     Array.isArray(report.fights) && report.fights.every((f) => Number.isFinite(f?.start) && Number.isFinite(f.end) && f.result === 'unknown') &&

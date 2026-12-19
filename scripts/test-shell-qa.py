@@ -5,6 +5,7 @@ Library, sidecar writes and Studio handlers are the production main-process modu
 (scripts/qa-backend.cjs) on synthetic clips in a temp folder; OS dialogs, capture and AI are inert.
 Optional SCREENSHOT_DIR saves the QA screenshots (welcome/clips/settings/studio at 400–1600 px).
 """
+import re
 import json
 import os
 import sys
@@ -108,8 +109,12 @@ def run():
             assert not page.evaluate("qa.dialogs"), page.evaluate("qa.dialogs")  # no native confirm() or alert()
             # Finals wording: visible label and the accessible name both use it.
             expect(page.locator(".stat-label", has_text="Finals")).to_be_visible()
-            expect(page.locator(".kills", has_text="Finals (unverified)").first).to_be_visible()
+            expect(page.locator(".kills", has_text="Finals").first).to_be_visible()
             expect(page.locator(".watch[aria-label*='final hit']").first).to_be_visible()
+            # Badges carry no "(unverified)"; an assist-only clip reads as Assists and never as Finals.
+            expect(page.locator(".kills", has_text="(unverified)")).to_have_count(0)
+            labels = page.evaluate("[hitLabel(1, 4), hitLabel(0, 3), hitLabel(0, 1), hitLabel(5, 0), hitLabel(0, 0)]")
+            assert labels == ["1 Final · 4 Assists", "3 Assists", "1 Assist", "5 Finals", "No Finals logged"], labels
             expect(page.locator("#fKills option").nth(1)).to_have_text("2+ Finals")
             # Filtered empty state offers to clear the filters.
             page.locator("#q").fill("no-such-clip")
@@ -125,14 +130,18 @@ def run():
             expect(panel.get_by_role("checkbox")).not_to_be_checked()
             expect(panel.get_by_text("AI commentary", exact=True)).to_have_count(0)
             panel.get_by_role("button", name="Analyse impact").click()
-            expect(panel.locator(".impact-band")).to_have_text("Not enough evidence", timeout=15000)
-            expect(panel.locator(".impact-headline")).to_contain_text("unconfirmed KO")
+            expect(panel.locator(".impact-verdict")).to_contain_text("Not enough on screen to rate", timeout=15000)
+            expect(panel.locator(".impact-number .big")).to_have_text("–")  # no invented number without evidence
+            expect(panel.locator(".impact-parts")).to_have_count(0)
+            expect(panel.get_by_role("heading", name="Ultimate")).to_be_visible()
+            expect(panel.locator(".impact-number .est")).to_have_text("estimate")
             assert "null" not in panel.inner_text()
             shots(page, "impact-unconfirmed")
             page.keyboard.press("Escape"); expect(page.locator("#clipPlayer")).to_be_hidden()
             cards.first.locator(".watch").click()
             expect(panel.get_by_role("button", name="Re-analyse")).to_be_visible()
-            panel.locator(".impact-time").first.click()
+            panel.get_by_text("How this was worked out").click()  # raw detections, each with a seek button
+            panel.locator(".impact-time:visible").first.click()
             expect(page.locator("#clipVideo")).to_have_js_property("paused", False)
             page.keyboard.press("Escape")
 
