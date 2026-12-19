@@ -3,9 +3,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { CONSENT_TEXT_VERSION, OWNER_LIMITS, SIGN_IN_ERRORS, TERMS_VERSION, validatePublishRequest, type ClipVisibility, type PublishConsent, type ReportReason } from '../../shared/community';
+import { CONSENT_TEXT_VERSION, OWNER_LIMITS, SIGN_IN_ERRORS, TERMS_VERSION, clipCounts, validatePublishRequest, type ClipVisibility, type PublishConsent, type ReportReason } from '../../shared/community';
 import type { ClipSidecar } from '../../shared/types';
-import { killCount } from '../library';
 import { CommunityStore, resolveServerUrl } from './settings';
 import type { TokenStore } from './token-store';
 
@@ -27,6 +26,8 @@ export interface ClientDeps {
   makeShareCopy(videoFile: string, stagingDir: string): Promise<string>;
   /** Library-clip resolver: throws unless the file is a clip in the library, returns its sidecar. */
   readClip(videoFile: string): { videoFile: string; sidecar: ClipSidecar };
+  /** Library video file for a local clip id (to re-send a missing cover for clips shared earlier). */
+  findClipFile?(localClipId: string): string | undefined;
   fetch?: typeof fetch;
   env?: Record<string, string | undefined>;
   startLoopback?: () => Promise<Loopback>;
@@ -34,7 +35,7 @@ export interface ClientDeps {
 }
 
 export interface PublishInput { videoFile: string; title: string; hero?: string; visibility: 'public' | 'unlisted'; consent: PublishConsent }
-export interface SharedClip { id: string; pageUrl: string; title: string; visibility: ClipVisibility; moderation?: string; moderationReason?: string; mediaUrl?: string }
+export interface SharedClip { id: string; hasThumb?: boolean; pageUrl: string; title: string; visibility: ClipVisibility; moderation?: string; moderationReason?: string; mediaUrl?: string }
 
 const PAGE_STYLE = 'body{margin:0;background:#0e0f1a;color:#eceef2;font:16px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh}main{max-width:460px;margin:16px;background:#171a2b;border:1px solid #2a2d3d;border-radius:14px;padding:28px}h1{margin:0 0 8px;font-size:1.4rem}p{color:#aab0bd}';
 const loopbackPage = (title: string, body: string, ok: boolean) =>
@@ -85,8 +86,8 @@ export class CommunityClient {
     try {
       res = await this.f(base + p, {
         method, redirect: 'error', signal: extra.signal ?? AbortSignal.timeout(15000),
-        headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...(extra.auth !== false && token ? { authorization: `Bearer ${token}` } : {}), ...extra.headers },
-        body: body === undefined ? undefined : JSON.stringify(body),
+        headers: { ...(body !== undefined && !Buffer.isBuffer(body) ? { 'content-type': 'application/json' } : {}), ...(extra.auth !== false && token ? { authorization: `Bearer ${token}` } : {}), ...extra.headers },
+        body: body === undefined ? undefined : Buffer.isBuffer(body) ? new Uint8Array(body) : JSON.stringify(body),
       });
     } catch (e) {
       if ((e as Error).name === 'AbortError') throw new CommunityError('Cancelled.', 'cancelled');
@@ -156,6 +157,8 @@ export class CommunityClient {
   react(id: string, kind: string | null) {
     return kind ? this.api('PUT', `/v1/clips/${encodeURIComponent(id)}/reaction`, { kind }) : this.api('DELETE', `/v1/clips/${encodeURIComponent(id)}/reaction`);
   }
+  like(id: string, on: boolean) { return this.api(on ? 'PUT' : 'DELETE', `/v1/clips/${encodeURIComponent(id)}/like`, on ? {} : undefined); }
+  renameClip(cloudId: string, title: string) { return this.api('PATCH', `/v1/clips/${encodeURIComponent(cloudId)}`, { title: title.trim() }); }
   vote(id: string) { return this.api('POST', `/v1/clips/${encodeURIComponent(id)}/vote`, {}); }
   comments(id: string, cursor?: string) { return this.api('GET', `/v1/clips/${encodeURIComponent(id)}/comments${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`); }
   postComment(id: string, body: string) { return this.api('POST', `/v1/clips/${encodeURIComponent(id)}/comments`, { body }); }
@@ -179,7 +182,24 @@ export class CommunityClient {
         s.shared[c.localClipId] = { cloudId: c.id, pageUrl: c.pageUrl, visibility: c.visibility };
       }
     });
+    // Clips shared before covers were uploaded: send the local cover once so the feed shows a real thumbnail.
+    const missing = out.clips.filter((c) => c.hasThumb === false && c.localClipId && c.uploadState === 'ready' && (c as { moderation?: string }).moderation !== 'removed');
+    for (const c of missing.slice(0, 12)) {
+      const file = this.d.findClipFile?.(c.localClipId!);
+      if (!file || session !== this.d.tokens.get()) continue;
+      if (await this.uploadCover(c.id, file)) c.hasThumb = true;
+    }
     return out;
+  }
+
+  /** Sends the clip's own cover (.cover.jpg next to the video). Best effort: the server also makes a thumbnail with ffmpeg. */
+  async uploadCover(cloudId: string, videoFile: string, signal?: AbortSignal): Promise<boolean> {
+    try {
+      const cover = videoFile.replace(/\.mp4$/i, '.cover.jpg');
+      if (cover === videoFile || !fs.existsSync(cover) || fs.statSync(cover).size > 900_000) return false;
+      await this.api('PUT', `/v1/clips/${encodeURIComponent(cloudId)}/thumb`, fs.readFileSync(cover), { headers: { 'content-type': 'image/jpeg' }, signal });
+      return true;
+    } catch { return false; }
   }
 
   /**
@@ -205,14 +225,16 @@ export class CommunityClient {
     if (path.resolve(copy) === path.resolve(videoFile) || !path.resolve(copy).startsWith(path.resolve(this.d.stagingDir) + path.sep)) {
       throw new CommunityError('Refusing to upload anything but a share copy.', 'not_a_copy');
     }
+    const counts = clipCounts(sidecar);
     let cloudId: string | undefined;
     try {
       if (this.d.tokens.get() !== session || (opts.auto && !this.d.store.get().autoShare.enabled)) throw new CommunityError('Sharing cancelled.', 'cancelled');
       const bytes = fs.readFileSync(copy);
       const created = await this.api<{ clip: SharedClip; upload: { url: string } }>('POST', '/v1/clips',
-        { clipId: sidecar.id, title: input.title.trim(), hero: input.hero || undefined, finals: Math.min(99, killCount(sidecar)), visibility: input.visibility, consent: { ...input.consent, textVersion: CONSENT_TEXT_VERSION }, sizeBytes: bytes.length },
+        { clipId: sidecar.id, title: input.title.trim(), hero: input.hero || undefined, finals: counts.finals, assists: counts.assists, visibility: input.visibility, consent: { ...input.consent, textVersion: CONSENT_TEXT_VERSION }, sizeBytes: bytes.length },
         { headers: { 'idempotency-key': crypto.randomUUID() }, signal: opts.signal });
       cloudId = created.clip.id;
+      await this.uploadCover(cloudId, videoFile, opts.signal);
       const upload = new URL(created.upload.url);
       if (upload.origin !== this.serverUrl() || upload.username || upload.password || upload.pathname !== `/v1/upload/${cloudId}`) throw new CommunityError('The server returned an invalid upload address.', 'bad_url');
       const put = await this.f(created.upload.url, { method: 'PUT', redirect: 'error', headers: { 'content-type': 'video/mp4' }, body: bytes, signal: opts.signal }).catch((e) => {

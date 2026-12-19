@@ -71,6 +71,13 @@ const MIGRATIONS: string[] = [
     staff_clip_id TEXT, staff_by TEXT, staff_at INTEGER, frozen_at INTEGER
   );
   `,
+  // 3: community feed v2 — assists, likes, and the retired "clean" reaction (existing ones become GG; "L" is the new negative reaction).
+  `
+  ALTER TABLE clips ADD COLUMN assists INTEGER;
+  CREATE TABLE likes (clip_id TEXT NOT NULL, account_id TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (clip_id, account_id));
+  CREATE INDEX likes_clip ON likes(clip_id);
+  UPDATE reactions SET kind='gg' WHERE kind='clean';
+  `,
 ];
 
 export type Db = DatabaseSync;

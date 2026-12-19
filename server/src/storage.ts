@@ -48,6 +48,7 @@ export class Storage {
     return path.join(this.root, 'objects', `${key}.jpg`);
   }
   thumbPath(key: string): string { return this.thumbFile(key); }
+  putThumb(key: string, data: Buffer): void { fs.writeFileSync(this.thumbFile(key), data); }
   hasThumb(key: string): boolean { return fs.existsSync(this.thumbFile(key)); }
   readThumb(key: string): Buffer { return fs.readFileSync(this.thumbFile(key)); }
   deleteThumb(key: string): void { fs.rmSync(this.thumbFile(key), { force: true }); }

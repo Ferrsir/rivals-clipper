@@ -37,6 +37,7 @@ export function setupCommunity(o: {
       if (!o.isClipFile(videoFile)) throw new Error('That file is not a clip in your library.');
       return { videoFile, sidecar: JSON.parse(fs.readFileSync(sidecarPath(videoFile), 'utf8')) as ClipSidecar };
     },
+    findClipFile: (id) => o.allClips().find((c) => c.id === id)?.videoFile,
     // A rendered/shared copy: game audio only (no microphone), faststart MP4, written to the staging folder.
     makeShareCopy: async (videoFile, stagingDir) => {
       const ff = await o.ffmpeg();

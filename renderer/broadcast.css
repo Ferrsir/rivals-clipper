@@ -227,9 +227,7 @@ html.broadcast {
 .broadcast .community-view .community-clipbody { width: 100%; background: var(--panel-2); }
 .broadcast .community-view .community-primary { box-shadow: none; }
 .broadcast .community-view .community-primary:enabled:hover { background: var(--brand); color: var(--brand-ink); }
-.broadcast .community-view .community-subtab[aria-selected="true"] {
-  background: var(--panel-2); color: var(--brand); border-color: var(--brand);
-}
+/* Active states for tabs, sort buttons, reactions and rail buttons live in community.css (one outlined-brand rule). */
 
 /* Studio's stylesheet is loaded after the shell on first use. */
 .broadcast #studio-root.st { --st-bg2: var(--bg-2); --st-hover: var(--surface-overlay); --st-bad: var(--danger); }

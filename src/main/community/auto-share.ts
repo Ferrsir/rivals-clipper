@@ -1,7 +1,7 @@
 /** "Auto-share my top X clips": off by default; picks by the library's own ordering (rating, then score). */
 import type { ClipSidecar } from '../../shared/types';
 import { queryClips } from '../library';
-import type { AutoShareSettings } from '../../shared/community';
+import { defaultShareTitle, type AutoShareSettings } from '../../shared/community';
 import type { CommunityClient } from './client';
 import type { CommunityStore } from './settings';
 
@@ -29,7 +29,7 @@ export async function runAutoShare(deps: {
   for (const c of picks) {
     if (!deps.settings && deps.store.get().autoShare.consent !== a.consent) break;
     try {
-      const title = deps.titleFor?.(c) ?? c.userDetails?.title ?? `${c.hero ?? 'Clip'} highlight`;
+      const title = deps.titleFor?.(c) ?? defaultShareTitle(c);
       await deps.client.publish({ videoFile: c.videoFile, title: title.slice(0, 100), hero: c.hero, visibility: a.visibility, consent: a.consent }, { auto: true });
       out.shared++;
     } catch (e) {

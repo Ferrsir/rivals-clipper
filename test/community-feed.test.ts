@@ -40,7 +40,7 @@ test('feed: newest / top day / top week, hero filter, cursor paging, thumbnails 
     // Card fields: thumbnail (server-made), title, hero, finals, uploader, stats.
     const card = p1.json.clips.find((c: any) => c.title === 'Clip 23');
     assert.equal(card.owner.displayName, 'alice'); assert.equal(card.hero, 'Storm'); assert.equal(card.finals, 5);
-    assert.deepEqual(card.stats, { views: 0, votes: 0, comments: 0, reactions: { hype: 0, gg: 0, clean: 0 } });
+    assert.deepEqual(card.stats, { views: 0, votes: 0, comments: 0, reactions: { hype: 0, gg: 0, l: 0 }, likes: 0 });
     const th = await fetch(card.thumbUrl);
     assert.equal(th.status, 200); assert.equal(th.headers.get('content-type'), 'image/jpeg');
     // Hero filter (case-insensitive), cursor paging within it.
@@ -180,7 +180,7 @@ test('reactions: small fixed set, one per account, change/remove, counted; rate 
     assert.equal((await h.call('DELETE', `/v1/clips/${id}/reaction`, { token: b.token })).json.stats.reactions.gg, 0);
     assert.equal((await h.call('PUT', `/v1/clips/${id}/reaction`, { body: { kind: 'gg' } })).status, 401);
     let limited = 0;
-    for (let i = 0; i < 35; i++) if ((await react(b, i % 2 ? 'gg' : 'clean')).status === 429) limited++;
+    for (let i = 0; i < 35; i++) if ((await react(b, i % 2 ? 'gg' : 'l')).status === 429) limited++;
     assert.ok(limited >= 4, '30 reactions/min');
   } finally { await h.close(); }
 });

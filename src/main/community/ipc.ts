@@ -1,5 +1,5 @@
 /** IPC surface for the community client. Pure registration against a minimal ipcMain-like object, so it is unit-testable. */
-import { CONSENT_COPY, DEFAULT_AUTO_SHARE, FEED_SORTS, LEADERBOARD_SCOPES, MAX_AUTO_SHARE, MAX_COMMENT_LENGTH, MIN_AGE, OWNER_LIMITS, REACTION_KINDS, REACTION_LABELS, TERMS_VERSION, validatePublishRequest, type PublishConsent, type ReportReason } from '../../shared/community';
+import { CONSENT_COPY, DEFAULT_AUTO_SHARE, clipCounts, countsText, defaultShareTitle, FEED_SORTS, LEADERBOARD_SCOPES, MAX_AUTO_SHARE, MAX_COMMENT_LENGTH, MIN_AGE, OWNER_LIMITS, REACTION_KINDS, REACTION_LABELS, TERMS_VERSION, validatePublishRequest, type PublishConsent, type ReportReason } from '../../shared/community';
 import { entitlementsFor } from '../../shared/entitlements';
 import type { ClipSidecar } from '../../shared/types';
 import { runAutoShare } from './auto-share';
@@ -79,6 +79,15 @@ export function registerCommunityIpc(d: CommunityIpcDeps) {
   guarded('community:clip', (clipId: unknown) => d.client.clip(id(clipId)));
   guarded('community:view', (clipId: unknown, seconds: unknown) => d.client.view(id(clipId), Math.max(0, Math.min(3600, Number(seconds) || 0))));
   guarded('community:react', (clipId: unknown, kind: unknown) => d.client.react(id(clipId), REACTION_KINDS.includes(kind as never) ? (kind as string) : null));
+  guarded('community:like', (clipId: unknown, on: unknown) => d.client.like(id(clipId), on !== false));
+  guarded('community:renameClip', (cloudId: unknown, title: unknown) => d.client.renameClip(id(cloudId), String(title ?? '').slice(0, 200)));
+  // What the share dialog pre-fills for a library clip. Counts come from the clip file; the person can edit the title only.
+  guarded('community:shareDraft', (videoFile: unknown) => {
+    const c = d.allClips().find((x) => x.videoFile === String(videoFile));
+    if (!c) throw new CommunityError('That clip is not in your library.', 'not_found');
+    const n = clipCounts(c);
+    return { title: defaultShareTitle(c), hero: c.hero ?? '', finals: n.finals, assists: n.assists, counts: countsText(n.finals, n.assists) };
+  });
   guarded('community:vote', (clipId: unknown) => d.client.vote(id(clipId)));
   guarded('community:comments', (clipId: unknown, cursor: unknown) => d.client.comments(id(clipId), typeof cursor === 'string' ? cursor.slice(0, 100) : undefined));
   guarded('community:postComment', (clipId: unknown, body: unknown) => d.client.postComment(id(clipId), String(body ?? '').slice(0, MAX_COMMENT_LENGTH + 50)));
