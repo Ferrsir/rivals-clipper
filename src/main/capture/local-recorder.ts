@@ -4,7 +4,7 @@
 // disk and muxes them into an MP4 with game audio on track 1 and mic on track 2, the same layout as
 // Overwolf clips, so the Library and Studio treat both the same.
 
-import { detectPictureAspect, pictureArea } from './picture-area';
+import { detectPictureAspect, pictureArea, pictureCrop } from './picture-area';
 import { spawn, execFile, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -139,15 +139,17 @@ export class LocalRecorder implements ClipRecorder {
       pictureArea.detected = aspect;
       if (aspect > 0) this.log(`Game picture is ${aspect}:1 inside a ${width}x${height} window (black bars cropped)`);
     } else pictureArea.detected = 0;
-    const crop = aspect > 0 ? Math.max(0, Math.floor((width - height * aspect) / 4) * 2) : 0;
-    const pictureWidth = width - crop * 2;
-    const format = planRecording(settings, { width: pictureWidth, height }, probe.encoder);
+    const crop = pictureCrop(width, height, aspect);
+    const pictureWidth = width - crop.left - crop.right;
+    const pictureHeight = height - crop.top - crop.bottom;
+    const format = planRecording(settings, { width: pictureWidth, height: pictureHeight }, probe.encoder);
     const { fps } = format;
     const bufferMs = settings.bufferSeconds * 1000;
     // Audio is held a little longer than video; a clip being recorded also pins its own audio (startClip).
     const audioMs = bufferMs + 5000;
     this.ts = new TsReplayBuffer({ maxMs: bufferMs, frameTicks: Math.round(90000 / fps) });
-    const args = recordArgs({ ...format, outputIdx: captureMonitor, width: pictureWidth, height, cropLeft: crop, cropRight: crop });
+    const args = recordArgs({ ...format, outputIdx: captureMonitor, width: pictureWidth, height: pictureHeight,
+      cropLeft: crop.left, cropRight: crop.right, cropTop: crop.top, cropBottom: crop.bottom });
     this.log(`Recording at ${format.width}x${format.height}, ${fps} fps${format.scaleHeight ? ' (resized to your recording limit)' : ''}`);
     this.spawnFfmpeg(ffmpeg, args);
 

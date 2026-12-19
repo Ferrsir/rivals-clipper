@@ -19,6 +19,21 @@ export interface PictureBars {
   /** Black columns on each side, in captured pixels (always even). */
   left: number;
   right: number;
+  /** Black rows above and below (letterbox: a picture wider than its window). */
+  top?: number;
+  bottom?: number;
+}
+
+/** Pixels to crop from each edge so only a picture of `aspect` (width / height) is left. 0 = nothing to crop. */
+export function pictureCrop(width: number, height: number, aspect: number): Required<PictureBars> {
+  const none = { left: 0, right: 0, top: 0, bottom: 0 };
+  if (!(aspect > 0) || !width || !height) return none;
+  if (aspect < width / height) {
+    const side = Math.max(0, Math.floor((width - height * aspect) / 4) * 2);
+    return { ...none, left: side, right: side };
+  }
+  const band = Math.max(0, Math.floor((height - width / aspect) / 4) * 2);
+  return { ...none, top: band, bottom: band };
 }
 
 /**
@@ -48,8 +63,9 @@ export function findPictureBars(frames: Uint8Array[], width: number, rows = SAMP
 
 /** Width / height of the picture left after the bars, snapped to a common ratio when it is within ~0.6%. */
 export function pictureAspect(width: number, height: number, bars: PictureBars): number {
-  const raw = (width - bars.left - bars.right) / height;
-  if (bars.left + bars.right === 0) return 0;
+  const tb = (bars.top ?? 0) + (bars.bottom ?? 0);
+  if (bars.left + bars.right + tb === 0) return 0;
+  const raw = (width - bars.left - bars.right) / (height - tb);
   const near = COMMON_ASPECTS.find((a) => Math.abs(raw - a) / a < 0.006);
   return Math.round((near ?? raw) * 1000) / 1000;
 }
@@ -63,10 +79,17 @@ export async function detectPictureAspect(
   size: { width: number; height: number },
   opts: { timeoutMs?: number; spawnImpl?: typeof spawn } = {},
 ): Promise<number | undefined> {
+  // Each output frame stacks the columns sample (width x SAMPLE_ROWS) over a transposed rows sample
+  // (height x SAMPLE_ROWS, padded to the width), so one pass finds side bars and top/bottom bars.
+  const rows = size.height <= size.width;
+  const vf = rows
+    ? `hwdownload,format=bgra,format=gray,split[a][b];[a]scale=iw:${SAMPLE_ROWS}:flags=area[c];` +
+      `[b]scale=${SAMPLE_ROWS}:ih:flags=area,transpose=0,pad=${size.width}:${SAMPLE_ROWS}:0:0[d];[c][d]vstack`
+    : `hwdownload,format=bgra,scale=iw:${SAMPLE_ROWS}:flags=area,format=gray`;
   const args = [
     '-hide_banner', '-nostdin', '-loglevel', 'error',
     '-f', 'lavfi', '-i', gameWindowSource(3),
-    '-vf', `hwdownload,format=bgra,scale=iw:${SAMPLE_ROWS}:flags=area,format=gray`,
+    '-vf', vf,
     '-frames:v', String(FRAMES), '-f', 'rawvideo', '-pix_fmt', 'gray', 'pipe:1',
   ];
   const data = await new Promise<Buffer | undefined>((resolve) => {
@@ -83,11 +106,29 @@ export async function detectPictureAspect(
     proc.on('close', () => { clearTimeout(timer); resolve(Buffer.concat(chunks)); });
   });
   if (!data) return undefined;
-  const frameBytes = size.width * SAMPLE_ROWS;
+  const half = size.width * SAMPLE_ROWS;
+  const frameBytes = rows ? half * 2 : half;
   if (data.length < frameBytes * FRAMES) return undefined;
-  const frames = Array.from({ length: FRAMES }, (_, i) => new Uint8Array(data.subarray(i * frameBytes, (i + 1) * frameBytes)));
-  const bars = findPictureBars(frames, size.width);
-  return bars ? pictureAspect(size.width, size.height, bars) : undefined;
+  const at = (i: number) => data.subarray(i * frameBytes, (i + 1) * frameBytes);
+  const columns = Array.from({ length: FRAMES }, (_, i) => new Uint8Array(at(i).subarray(0, half)));
+  const lines = rows
+    ? Array.from({ length: FRAMES }, (_, i) => {
+      const f = at(i).subarray(half), out = new Uint8Array(size.height * SAMPLE_ROWS);
+      for (let y = 0; y < SAMPLE_ROWS; y++) out.set(f.subarray(y * size.width, y * size.width + size.height), y * size.height);
+      return out;
+    })
+    : undefined;
+  return aspectFromSamples(columns, lines, size);
+}
+
+/** Side bars come first; top/bottom bars count only when the sides are clear (a windowbox keeps its sides). */
+export function aspectFromSamples(columns: Uint8Array[], lines: Uint8Array[] | undefined, size: { width: number; height: number }): number | undefined {
+  const sides = findPictureBars(columns, size.width);
+  if (!sides) return undefined;
+  if (sides.left + sides.right > 0 || !lines) return pictureAspect(size.width, size.height, sides);
+  const tb = findPictureBars(lines, size.height);
+  if (!tb) return 0;
+  return pictureAspect(size.width, size.height, { left: 0, right: 0, top: tb.left, bottom: tb.right });
 }
 
 /**
