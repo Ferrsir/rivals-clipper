@@ -84,7 +84,7 @@
         <details class="panel getting-started">
           <summary>Set up your first clip</summary>
           <ol><li>Review your library folder and audio settings. Microphone audio is optional.</li><li>Open Marvel Rivals and wait for the status to show an active replay buffer.</li><li>Use your manual clip hotkey or play a match. Check playback and audio before relying on automatic detection.</li></ol>
-          <p class="muted small">Finals (final hits) are detected from the screen and unverified. Strict multikill filtering is unavailable while gameplay validation continues. Local editing works without AI.</p>
+          <p class="muted small">Finals (final hits) are detected from the screen: a Final counts only when the kill feed shows your name on the left. Finals in clips recorded before Beta 5 are unverified. Strict multikill filtering is unavailable while gameplay validation continues. Local editing works without AI.</p>
           <button id="setupRecording" type="button">Review recording settings</button>
         </details>
         <div class="stats" aria-label="Matching clips across all pages">
@@ -117,7 +117,7 @@
           <select id="fLocalMatch" aria-label="Local match reference"><option value="">Any match reference</option></select>
           <button id="fFavorites" type="button" class="fav-filter" aria-pressed="false" title="Show only favorite clips">♥ Favorites <span id="fFavoritesCount">0</span></button>
           <select id="fType" aria-label="Mode"><option value="">All modes</option></select>
-          <select id="fKills" aria-label="Minimum Finals (final hits, unverified)">
+          <select id="fKills" aria-label="Minimum Finals (final hits)">
             <option value="0">Any Finals</option><option value="2">2+ Finals</option><option value="3">3+ Finals</option>
             <option value="4">4+ Finals</option><option value="5">5+ Finals</option><option value="6">6+ Finals</option>
           </select>

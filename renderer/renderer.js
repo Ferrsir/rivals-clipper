@@ -75,6 +75,8 @@ function renderDetection(s) {
 
 // Older clips record generic kill signals, not proof of a final hit.
 const finalHits = (c) => c.events.filter((e) => e.type === 'kill');
+// Beta 5+ clips count a Final only from a `you -> victim` kill-feed row; older clips stay unverified.
+const finalsConfirmed = (c) => c.finalsRule === 'feed-row';
 // "Finals" are final hits (kills), what SixStack tracks. Screen readers hear "final hits".
 // Assists are KOs you took part in without a kill-feed row naming you as the finisher: never counted as Finals.
 const assistsOf = (c) => c.events.filter((e) => e.type === 'assist');
@@ -95,9 +97,9 @@ function watchClip(c) {
   video.src = 'file:///' + normalized.split('/').map((part, i) => i === 0 && /^[A-Z]:$/i.test(part) ? part : encodeURIComponent(part)).join('/');
   const hits = finalHits(c);
   const manualTitle = c.userDetails?.title ? `${c.userDetails.title} — ` : '';
-  $('clipTitle').textContent = `${manualTitle}${displayHero(c)} · ${hitLabel(hits.length, assistsOf(c).length)}${hits.length ? ' (unverified)' : ''}${c.match.map ? ` · ${c.match.map}` : ''}`;
+  $('clipTitle').textContent = `${manualTitle}${displayHero(c)} · ${hitLabel(hits.length, assistsOf(c).length)}${hits.length && !finalsConfirmed(c) ? ' (unverified)' : ''}${c.match.map ? ` · ${c.match.map}` : ''}`;
   const assistEvents = assistsOf(c);
-  const markers = [...hits.map((e, i) => ({ e, label: `Final ${i + 1} (unverified)` })), ...assistEvents.map((e, i) => ({ e, label: `Assist ${i + 1}` }))]
+  const markers = [...hits.map((e, i) => ({ e, label: `Final ${i + 1}${finalsConfirmed(c) ? '' : ' (unverified)'}` })), ...assistEvents.map((e, i) => ({ e, label: `Assist ${i + 1}` }))]
     .sort((a, b) => a.e.at - b.e.at);
   $('clipMarkers').replaceChildren(...markers.map(({ e, label }) => {
     const button = document.createElement('button');
