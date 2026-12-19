@@ -104,7 +104,9 @@ test('migration 3: existing "clean" reactions become GG, likes and assists are a
     assert.equal((db.prepare('SELECT title, assists FROM clips').get() as any).title, 'Old title');
     db.exec(`INSERT INTO likes VALUES ('c1','u2',1)`);
     db.close();
-    assert.equal((new DatabaseSync(file).prepare('SELECT COUNT(*) n FROM likes').get() as any).n, 1);
+    const again = new DatabaseSync(file);
+    assert.equal((again.prepare('SELECT COUNT(*) n FROM likes').get() as any).n, 1);
+    again.close();
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
