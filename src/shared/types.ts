@@ -78,6 +78,8 @@ export interface ClipSidecar {
   /** Epoch ms when the user favorited this clip; absent when not a favorite. */
   favoritedAt?: number;
   events: ClipEvent[];
+  /** Present on clips written by Beta 5 or later: kill events are Finals proven by a `you -> victim` feed row. */
+  finalsRule?: 'feed-row';
   /** Finals (kill events) in this clip. Counts only; the events are the evidence. */
   finals?: number;
   /** Assists in this clip: KOs you took part in without a confirmed `you -> victim` kill-feed row. */

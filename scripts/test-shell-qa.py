@@ -130,14 +130,18 @@ def run():
             expect(panel.get_by_role("checkbox")).not_to_be_checked()
             expect(panel.get_by_text("AI commentary", exact=True)).to_have_count(0)
             panel.get_by_role("button", name="Analyse impact").click()
-            expect(panel.locator(".impact-band")).to_have_text("Not enough evidence", timeout=15000)
-            expect(panel.locator(".impact-headline")).to_contain_text("unconfirmed KO")
+            expect(panel.locator(".impact-verdict")).to_contain_text("Not enough on screen to rate", timeout=15000)
+            expect(panel.locator(".impact-number .big")).to_have_text("–")  # no invented number without evidence
+            expect(panel.locator(".impact-parts")).to_have_count(0)
+            expect(panel.get_by_role("heading", name="Ultimate")).to_be_visible()
+            expect(panel.locator(".impact-number .est")).to_have_text("estimate")
             assert "null" not in panel.inner_text()
             shots(page, "impact-unconfirmed")
             page.keyboard.press("Escape"); expect(page.locator("#clipPlayer")).to_be_hidden()
             cards.first.locator(".watch").click()
             expect(panel.get_by_role("button", name="Re-analyse")).to_be_visible()
-            panel.locator(".impact-time").first.click()
+            panel.get_by_text("How this was worked out").click()  # raw detections, each with a seek button
+            panel.locator(".impact-time:visible").first.click()
             expect(page.locator("#clipVideo")).to_have_js_property("paused", False)
             page.keyboard.press("Escape")
 

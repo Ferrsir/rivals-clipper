@@ -10,14 +10,16 @@ import { DEFAULT_REGIONS, layoutFor, region } from '../vision/layout';
 import { ScreenOcr } from '../vision/ocr';
 import { DetectionPipeline, FrameSource, frameSourceArgs } from '../vision/pipeline';
 import type { ClipSidecar } from '../../shared/types';
-import type { ImpactEvidence } from '../../shared/impact';
+import type { ImpactEvidence, Opponent } from '../../shared/impact';
+import { cleanVictimName } from '../clip-clean';
+import { nameSimilarity } from '../vision/fusion';
 import { FeedTracker, ULT_REGION, feedRows, regionRgb, ultSample, ultTimeline, type UltSample } from './hud-signals';
 
 export interface EvidenceOptions {
   ffmpeg: string;
   video: string;
   /** The clip's sidecar: its live-detected events are merged in (they are what made the clip). */
-  sidecar?: Pick<ClipSidecar, 'events' | 'startTimeEpoch'>;
+  sidecar?: Pick<ClipSidecar, 'events' | 'startTimeEpoch' | 'finalsRule'>;
   fps?: number;
   ocr?: boolean;
   /** Your in-game name from settings, if set. Used for reading the feed only; never stored. */
@@ -41,16 +43,23 @@ function probe(ffmpeg: string, file: string, signal?: AbortSignal): Promise<{ wi
   });
 }
 
-function eventList() {
+/**
+ * `trusted` kill events are Finals even without strict proof: they come from a fusion that only emits a kill
+ * when a `you -> victim` feed row was read (Beta 5 and later). Older sidecars have no such rule, so their
+ * kill events stay "unconfirmed KOs".
+ */
+function eventList(trusted = false) {
   const rows = new Set<number>();
   const finals: number[] = [], unconfirmedKOs: number[] = [], assists: number[] = [], deaths: number[] = [];
   const add: EventSink['gameEvent'] = (key, _value, t, proof) => {
     if (key === 'kill') {
-      if (!isVerifiedFinalHit(proof)) unconfirmedKOs.push(t);
-      else if (!rows.has(proof.rowId)) {
-        rows.add(proof.rowId);
-        finals.push(t);
-      }
+      if (isVerifiedFinalHit(proof)) {
+        if (!rows.has(proof.rowId)) {
+          rows.add(proof.rowId);
+          finals.push(t);
+        }
+      } else if (trusted) finals.push(t);
+      else unconfirmedKOs.push(t);
     } else if (key === 'assist') assists.push(t);
     else if (key === 'death') deaths.push(t);
   };
@@ -58,8 +67,8 @@ function eventList() {
 }
 
 /** Prefer strict proof from either source. Match each replay event at most once. */
-export function mergedEvents(sidecar: EvidenceOptions['sidecar'], durationSec: number, vision = eventList()) {
-  const live = eventList();
+export function mergedEvents(sidecar: EvidenceOptions['sidecar'], durationSec: number, vision = eventList(true)) {
+  const live = eventList(sidecar?.finalsRule === 'feed-row');
   for (const event of sidecar?.events ?? []) {
     const t = (event.at - sidecar!.startTimeEpoch) / 1000;
     if (Number.isFinite(t) && t >= 0 && t < durationSec) live.add(event.type, undefined, t, event.finalHit);
@@ -77,7 +86,9 @@ export function mergedEvents(sidecar: EvidenceOptions['sidecar'], durationSec: n
   };
   const finals = merge(live.finals, vision.finals);
   const deaths = merge(live.deaths, vision.deaths);
-  const assists = merge(live.assists, vision.assists).filter((t) => !finals.some((x) => Math.abs(x - t) < 0.25));
+  // The KO list also shows your Finals: a replayed pop-up next to a Final is that Final, not an assist.
+  const replayAssists = vision.assists.filter((t) => !finals.some((x) => Math.abs(x - t) <= 1.5));
+  const assists = merge(live.assists, replayAssists).filter((t) => !finals.some((x) => Math.abs(x - t) < 0.25));
   const unconfirmedKOs = merge(live.unconfirmedKOs, vision.unconfirmedKOs)
     .filter((t) => ![...finals, ...assists].some((x) => Math.abs(x - t) <= 1.5));
   return { finals, deaths, assists, unconfirmedKOs };
@@ -90,9 +101,13 @@ export async function collectEvidence(o: EvidenceOptions): Promise<ImpactEvidenc
   const info = await probe(o.ffmpeg, o.video, o.signal);
   const layout = layoutFor(info.width, info.height, o.hudScale ?? 1, [...DEFAULT_REGIONS, ULT_REGION], o.hudAspect);
   const base = 1_000_000_000_000;
-  const vision = eventList();
+  const vision = eventList(true);
+  const fought = new FoughtTally();
   const sink: EventSink = {
-    gameEvent: (key, value, at, proof) => vision.add(key, value, (at - base) / 1000, proof),
+    gameEvent: (key, value, at, proof) => {
+      vision.add(key, value, (at - base) / 1000, proof);
+      fought.see(key, value, pipeline?.fusion.me);
+    },
     infoUpdate: () => {},
   };
   let textReading: ImpactEvidence['textReading'] = 'disabled';
@@ -102,7 +117,8 @@ export async function collectEvidence(o: EvidenceOptions): Promise<ImpactEvidenc
     if (await ocr.init()) textReading = 'on';
     else { textReading = 'failed'; ocr = undefined; }
   }
-  const pipeline = new DetectionPipeline(sink, ocr, {
+  let pipeline: DetectionPipeline | undefined;
+  pipeline = new DetectionPipeline(sink, ocr, {
     layout, frameMs, ocr: !!ocr, awaitOcr: true,
     playerName: o.playerName, strictPlayerName: o.playerName, hudVerified: true,
   });
@@ -161,6 +177,7 @@ export async function collectEvidence(o: EvidenceOptions): Promise<ImpactEvidenc
   const evidence: ImpactEvidence = {
     durationSec, fps,
     ...mergedEvents(o.sidecar, durationSec, vision),
+    ...(textReading === 'on' ? { fought: fought.result() } : {}),
     feed: feed.entries,
     hudFraction: hudFrames / frames,
     ult: ultTimeline(ult, 1 / fps),
@@ -170,4 +187,26 @@ export async function collectEvidence(o: EvidenceOptions): Promise<ImpactEvidenc
   if (evidence.hudFraction < 0.5) evidence.notes.push('The match bar was missing for most samples. Check the HUD scale or select a longer clip.');
   if (textReading === 'failed') evidence.notes.push('Local text reading failed to start.');
   return evidence;
+}
+
+/** Counts your Finals, assists and deaths per opponent from the feed events of one pass. Names stay local. */
+export class FoughtTally {
+  private list: Opponent[] = [];
+  private entry(raw: string | undefined): Opponent | undefined {
+    const name = raw ? (cleanVictimName(raw) ?? raw).trim() : '';
+    if (name.replace(/[^A-Za-z0-9]/g, '').length < 3) return undefined;
+    let e = this.list.find((x) => nameSimilarity(x.name, name) >= 0.8);
+    if (!e) this.list.push((e = { name, finals: 0, deaths: 0, assists: 0 }));
+    return e;
+  }
+  see(key: string, value: unknown, me: string | undefined): void {
+    const v = (value && typeof value === 'object' ? value : {}) as { attacker?: string; victim?: string };
+    if (key === 'kill_feed') {
+      if (v.attacker === me && v.victim !== me) { const e = this.entry(v.victim); if (e) e.finals++; }
+      else if (v.victim === me && v.attacker !== me) { const e = this.entry(v.attacker); if (e) e.deaths++; }
+    } else if (key === 'assist') { const e = this.entry(v.victim); if (e) e.assists++; }
+  }
+  result(): Opponent[] {
+    return this.list.filter((e) => e.finals || e.deaths || e.assists).sort((a, b) => b.finals + b.deaths + b.assists - (a.finals + a.deaths + a.assists));
+  }
 }

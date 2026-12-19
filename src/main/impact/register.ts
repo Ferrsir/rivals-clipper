@@ -4,7 +4,7 @@
 
 import fs from 'node:fs';
 import type { AiClient, AiRequestControl } from '../ai-auth';
-import { isClipFile, sidecarPath } from '../clip-store';
+import { isClipFile, listClips, sidecarPath } from '../clip-store';
 import { editSidecar } from '../sidecar-edit';
 import type { ClipSidecar } from '../../shared/types';
 import { IMPACT_ANALYZER, IMPACT_SCHEMA, isCurrentImpact, type ImpactRecord } from '../../shared/impact';
@@ -43,13 +43,27 @@ export function registerImpact(d: ImpactDeps): { cancel: () => void } {
     if (clip?.version !== 1 || clip.videoFile !== videoFile || typeof clip.id !== 'string') throw new Error('Invalid clip metadata.');
     return clip;
   };
+  /** Average Impact of your other analysed clips on the same hero, for the bar under the headline number. Not stored. */
+  const withBaseline = (record: ImpactRecord, clip: ClipSidecar): ImpactRecord => {
+    const hero = clip.hero ?? clip.heroGuess;
+    if (!hero) return record;
+    let scores: number[] = [];
+    try {
+      scores = listClips(d.clipsFolder(), 500)
+        .filter((c) => c.id !== clip.id && (c.hero ?? c.heroGuess) === hero && isCurrentImpact(c.impact) && c.impact.report.v2.score > 0)
+        .map((c) => c.impact!.report.v2.score);
+    } catch { /* no baseline */ }
+    if (scores.length < 2) return record;
+    const average = Math.round(scores.reduce((n, x) => n + x, 0) / scores.length);
+    return { ...record, report: { ...record.report, v2: { ...record.report.v2, baseline: { hero, average, clips: scores.length } } } };
+  };
   // Do not use the clip-saved notification here. It also schedules community auto-share.
   const save = (videoFile: string, record: ImpactRecord) =>
     editSidecar(videoFile, d.clipsFolder(), (next) => { next.impact = record; });
 
   d.ipc.handle('impact:get', (_e, videoFile: unknown) => {
-    const impact = read(clipOnly(videoFile)).impact;
-    return isCurrentImpact(impact) ? impact : null;
+    const clip = read(clipOnly(videoFile));
+    return isCurrentImpact(clip.impact) ? withBaseline(clip.impact, clip) : null;
   });
 
   d.ipc.handle('impact:analyze', async (_e, videoFile: unknown, readNames: unknown) => {
@@ -81,7 +95,7 @@ export function registerImpact(d: ImpactDeps): { cancel: () => void } {
       const record: ImpactRecord = { schema: IMPACT_SCHEMA, analyzer: IMPACT_ANALYZER, analyzedAt: Date.now(), evidence, report };
       save(file, record);
       d.progress({ videoFile: file, fraction: 1 });
-      return record;
+      return withBaseline(record, sidecar);
     } catch (err) {
       if (abort.signal.aborted) {
         if (!d.canRun()) throw new Error('Stopped because a match or recording started. Analyse this clip after the match.');
@@ -118,7 +132,7 @@ export function registerImpact(d: ImpactDeps): { cancel: () => void } {
     if (!isCurrentImpact(latest) || latest.analyzedAt !== record.analyzedAt) return null;
     const next = { ...latest, ai };
     save(file, next);
-    return next;
+    return withBaseline(next, read(file));
   });
 
   return { cancel: () => job?.abort.abort(new Error('Cancelled')) };
