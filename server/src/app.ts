@@ -478,8 +478,8 @@ export function createApp(deps: Deps) {
     if (!clip || clip.upload_state !== 'ready' || !clip.storage_key || clip.thumb_key) return;
     const key = newId(16);
     const ok = await thumbnailer(storage.path(clip.storage_key), storage.thumbPath(key), clip.duration_ms ?? 0).catch(() => false);
-    const still = q.get('SELECT upload_state FROM clips WHERE id=?', clipId);
-    if (ok && storage.hasThumb(key) && still?.upload_state === 'ready') q.run('UPDATE clips SET thumb_key=? WHERE id=?', key, clipId);
+    const still = q.get('SELECT upload_state, thumb_key FROM clips WHERE id=?', clipId);
+    if (ok && storage.hasThumb(key) && still?.upload_state === 'ready' && !still.thumb_key) q.run('UPDATE clips SET thumb_key=? WHERE id=?', key, clipId);
     else storage.deleteThumb(key);
   }
 

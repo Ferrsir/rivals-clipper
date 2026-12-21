@@ -28,6 +28,8 @@ export interface ClientDeps {
   readClip(videoFile: string): { videoFile: string; sidecar: ClipSidecar };
   /** Library video file for a local clip id (to re-send a missing cover for clips shared earlier). */
   findClipFile?(localClipId: string): string | undefined;
+  /** Optional fallback cover generator (writes a JPEG to `outFile`) when `<clip>.cover.jpg` is missing. */
+  makeCover?(videoFile: string, outFile: string): Promise<boolean>;
   fetch?: typeof fetch;
   env?: Record<string, string | undefined>;
   startLoopback?: () => Promise<Loopback>;
@@ -192,14 +194,32 @@ export class CommunityClient {
     return out;
   }
 
-  /** Sends the clip's own cover (.cover.jpg next to the video). Best effort: the server also makes a thumbnail with ffmpeg. */
+  /** Sends the clip's own cover (.cover.jpg next to the video, or a staging cover generated on demand). Best effort: the server also makes a thumbnail with ffmpeg. */
   async uploadCover(cloudId: string, videoFile: string, signal?: AbortSignal): Promise<boolean> {
+    let tmpCover: string | undefined;
     try {
       const cover = videoFile.replace(/\.mp4$/i, '.cover.jpg');
-      if (cover === videoFile || !fs.existsSync(cover) || fs.statSync(cover).size > 900_000) return false;
-      await this.api('PUT', `/v1/clips/${encodeURIComponent(cloudId)}/thumb`, fs.readFileSync(cover), { headers: { 'content-type': 'image/jpeg' }, signal });
+      let fileToSend: string | undefined;
+      if (cover !== videoFile && fs.existsSync(cover)) {
+        const sz = fs.statSync(cover).size;
+        if (sz > 0 && sz <= 900_000) fileToSend = cover;
+      }
+      if (!fileToSend && this.d.makeCover) {
+        fs.mkdirSync(this.d.stagingDir, { recursive: true });
+        tmpCover = path.join(this.d.stagingDir, `${crypto.randomUUID()}.cover.jpg`);
+        const ok = await this.d.makeCover(videoFile, tmpCover).catch(() => false);
+        if (ok && fs.existsSync(tmpCover)) {
+          const sz = fs.statSync(tmpCover).size;
+          if (sz > 0 && sz <= 900_000) fileToSend = tmpCover;
+        }
+      }
+      if (!fileToSend) return false;
+      await this.api('PUT', `/v1/clips/${encodeURIComponent(cloudId)}/thumb`, fs.readFileSync(fileToSend), { headers: { 'content-type': 'image/jpeg' }, signal });
       return true;
     } catch { return false; }
+    finally {
+      if (tmpCover) fs.rmSync(tmpCover, { force: true });
+    }
   }
 
   /**

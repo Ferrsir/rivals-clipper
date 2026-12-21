@@ -198,3 +198,35 @@ test('likes: one per account, idempotent, counted, viewer flag, private clips re
     assert.ok(limited >= 5, '60 likes/min');
   } finally { await h.close(); }
 });
+
+test('feed v2 regression: Beta 5 finals/assists mapping, server page counts, and thumbnail concurrency', async () => {
+  // Beta 5 sidecar shape (PR #79): explicit finals/assists and unconfirmed assists both map consistently.
+  assert.deepEqual(clipCounts({
+    finals: 1,
+    assists: 2,
+    events: [{ type: 'kill' }, { type: 'assist' }, { type: 'assist', unconfirmed: true }] as any,
+  }), { finals: 1, assists: 2 });
+  assert.equal(defaultShareTitle({ hero: 'Deadpool', finals: 0, assists: 2, events: [{ type: 'assist' }, { type: 'assist' }] }), 'Deadpool · 2 Assists');
+
+  // Concurrent cover upload wins over server thumbnail generation.
+  let releaseThumb!: (ok: boolean) => void;
+  const h = await harness({}, { thumbnailer: () => new Promise<boolean>((r) => { releaseThumb = r; }) });
+  try {
+    const a = await h.signIn('alice');
+    const video = mp4(10);
+    const created = await h.call('POST', '/v1/clips', { token: a.token, body: { clipId: 'race', title: 'Assist play', hero: 'Luna Snow', finals: 0, assists: 2, visibility: 'public', consent: h.consent(), sizeBytes: video.length } });
+    const id = created.json.clip.id;
+    await fetch(created.json.upload.url, { method: 'PUT', headers: { 'content-type': 'video/mp4' }, body: video });
+    const completing = h.call('POST', `/v1/clips/${id}/complete`, { token: a.token });
+    while (!releaseThumb) await new Promise((r) => setTimeout(r, 5));
+    const put = await h.call('PUT', `/v1/clips/${id}/thumb`, { token: a.token, body: JPEG, headers: jpegHeaders });
+    assert.equal(put.status, 200);
+    const uploadedKey = (h.db.prepare('SELECT thumb_key k FROM clips WHERE id=?').get(id) as { k: string }).k;
+    releaseThumb(true);
+    await completing;
+    assert.equal((h.db.prepare('SELECT thumb_key k FROM clips WHERE id=?').get(id) as { k: string }).k, uploadedKey, 'server fallback never overwrites an uploaded cover');
+    const page = await h.call('GET', `/c/${id}`);
+    assert.match(page.text, /2 assists/);
+    assert.ok(!page.text.includes('0 finals'));
+  } finally { await h.close(); }
+});

@@ -228,15 +228,16 @@
   const mutedPref = () => { try { return localStorage.getItem(MUTE_KEY) !== '0'; } catch { return true; } };
   const setMutedPref = (m) => { try { localStorage.setItem(MUTE_KEY, m ? '1' : '0'); } catch { /* choice just isn't remembered */ } };
   const reducedMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
-  const reported = new Map(); // clip id -> seconds already counted, so a clip is counted once per user
+  const reported = new Map(); // `${accountId}\0${clipId}` -> seconds already counted, so watch time is per account
   const VIEW_AFTER = 2, VIEW_FULL = 5;
   let current = null; // the live feed/clip viewer, so only one set of videos ever exists
+  let lastAccountId = null;
 
   /**
    * One full-height slide per clip; scroll-snap does the swiping. Only the current clip and the next one have a <video>
    * (the next preloads); everything else is a poster image, and far-away posters are released.
    */
-  function viewer({ bar = [], load, single = false, emptyText = '' }) {
+  function viewer({ bar = [], load, single = false, emptyText = '', onBlock }) {
     if (current) current.destroy();
     const root = el('div', { class: 'cf' + (single ? ' cf-single' : '') });
     const barEl = el('div', { class: 'cf-bar' }, bar);
@@ -257,12 +258,14 @@
 
     // ----- video lifecycle -----
     function report(s, seconds) {
+      const acct = me();
       const id = s.c.id;
-      if (s.c.owner.id === me()) return;
+      if (!acct || s.c.owner.id === acct) return;
+      const key = `${acct}\u0000${id}`;
       const want = seconds >= VIEW_FULL ? VIEW_FULL : seconds >= VIEW_AFTER ? VIEW_AFTER : 0;
-      if (!want || (reported.get(id) || 0) >= want) return;
-      reported.set(id, want);
-      void bridge.invoke('community:view', id, want).catch(() => { if (reported.get(id) === want) reported.set(id, want === VIEW_FULL ? VIEW_AFTER : 0); });
+      if (!want || (reported.get(key) || 0) >= want) return;
+      reported.set(key, want);
+      void bridge.invoke('community:view', id, want).catch(() => { if (reported.get(key) === want) reported.set(key, want === VIEW_FULL ? VIEW_AFTER : 0); });
     }
     function mount(s) {
       if (s.video || dead) return;
@@ -424,7 +427,14 @@
         s.menu.append(el('h4', { text: 'Report this clip' }), reason, note,
           el('div', { class: 'community-row' },
             el('button', { type: 'button', text: 'Send report', onclick: async () => { const r = await call('community:report', { targetType: 'clip', targetId: c.id, reason: reason.value, note: note.value }); if (r) { s.menu.classList.add('hidden'); toast('Thanks. Your report was sent.'); } } }),
-            el('button', { type: 'button', class: 'link', text: `Block ${c.owner.displayName}`, onclick: async () => { if (await call('community:block', c.owner.id)) { s.menu.classList.add('hidden'); toast(`${c.owner.displayName} is blocked. Their clips and comments are hidden from you.`); await reset(); } } })));
+            el('button', { type: 'button', class: 'link', text: `Block ${c.owner.displayName}`, onclick: async () => {
+              if (!await call('community:block', c.owner.id)) return;
+              s.menu.classList.add('hidden');
+              const msg = `${c.owner.displayName} is blocked. Their clips and comments are hidden from you.`;
+              if (onBlock) { onBlock(c, msg); return; }
+              toast(msg);
+              await reset();
+            } })));
       }
       s.menu.classList.remove('hidden');
     }
@@ -537,7 +547,18 @@
   async function clipDetail(id, back) {
     const c = await call('community:clip', id);
     if (!c) return el('div', {}, el('p', { class: 'community-note', text: 'This clip is no longer available.' }), el('button', { type: 'button', text: 'Back', onclick: back }));
-    const v = viewer({ single: true, load: async () => ({ clips: [c] }), bar: [el('button', { type: 'button', class: 'community-back cf-pill', onclick: back }, icon('back'), 'Back')] });
+    let initial = c;
+    const v = viewer({
+      single: true,
+      emptyText: 'This clip is no longer available.',
+      load: async () => {
+        const clip = initial ?? await call('community:clip', id);
+        initial = null;
+        return { clips: clip ? [clip] : [] };
+      },
+      onBlock: (_blocked, msg) => { flash = msg; back(); },
+      bar: [el('button', { type: 'button', class: 'community-back cf-pill', onclick: back }, icon('back'), 'Back')],
+    });
     return v.root;
   }
 
@@ -807,6 +828,8 @@
   async function refresh() {
     if (!state) view.replaceChildren(alertBox, status, el('p', { text: 'Connecting to Community…' }));
     try { state = await bridge.invoke('community:state'); } catch (e) { fail(clean(e)); return; }
+    const acctId = state && state.signedIn && state.account ? state.account.id : null;
+    if (acctId !== lastAccountId) { reported.clear(); lastAccountId = acctId; }
     view.replaceChildren(alertBox, status);
     panelHost = undefined;
     if (current) current.destroy();

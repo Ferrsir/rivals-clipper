@@ -389,6 +389,17 @@ def exercise(root):
             expect(view.locator(".cf-single .cf-rx button")).to_have_count(3)
             view.get_by_role("button", name="Back").click()
             expect(view.locator("ol.community-ranks li").first).to_be_visible()
+            # Blocking from a single-clip viewer exits back to the list, stops playback, and hides the blocked owner's clips.
+            blocked_card = view.locator("ol.community-ranks .community-clipcard").last
+            blocked_title = blocked_card.locator(".community-cliptitle").inner_text()
+            blocked_card.click()
+            expect(view.locator(".cf-single .cf-slide.current")).to_be_visible()
+            view.locator(".cf-single").get_by_role("button", name="More actions").click()
+            view.locator(".cf-single .cf-menu").get_by_role("button", name=re.compile("^Block ")).click()
+            expect(view.locator(".cf-single")).to_have_count(0)
+            expect(view.get_by_text("is blocked. Their clips and comments are hidden from you.")).to_be_visible()
+            expect(view.locator("ol.community-ranks .community-cliptitle", has_text=blocked_title)).to_have_count(0)
+            assert page.evaluate("document.querySelectorAll('#tab-community video').length") == 0
             view.get_by_label("Rank by").select_option("views")
             expect(view.locator("ol.community-ranks li").first).to_be_visible()
             shots("08-leaderboards")
@@ -490,6 +501,7 @@ def exercise(root):
                 w.close()
 
             # Google can be configured independently. A separate provider account needs its own consent.
+            views_before = be.call('community:clip', [first_id])['stats']['views']
             view.get_by_role('tab', name='Account').click()
             be.call('qa:google', [True])
             view.get_by_role('button', name='Sign out').click()
@@ -498,6 +510,23 @@ def exercise(root):
             expect(page.locator('#cNewName')).to_have_value('')
             view.get_by_role('button', name='Sign out instead').click()
             expect(view.get_by_role('button', name='Continue with Discord')).to_be_visible()
+            # Watch time is scoped per signed-in account: a second account in the same session still records views and 5s vote eligibility.
+            view.get_by_role('button', name='Continue with Google').click()
+            page.locator('#cNewName').fill('SecondTester')
+            expect(page.locator('#cNameHelp')).to_contain_text('SecondTester is available')
+            page.locator('#cAge').check(); page.locator('#cTerms').check(); page.locator('#cPriv').check()
+            view.get_by_role('button', name='Create my account').click()
+            expect(current).to_have_count(1, timeout=15000)
+            view.get_by_role('button', name='Newest').click()
+            page.wait_for_function(f"document.querySelector('.cf-slide.current')?.dataset.clip === {json.dumps(first_id)}", timeout=15000)
+            page.wait_for_function("""(() => { const v = document.querySelector('.cf-slide.current video'); if (!v) return false; let s = 0;
+                for (let i = 0; i < v.played.length; i++) s += v.played.end(i) - v.played.start(i); return s > 5.6; })()""", timeout=20000)
+            page.wait_for_timeout(400)
+            assert be.call('community:clip', [first_id])['stats']['views'] == views_before + 1
+            view.locator('.cf-slide.current').get_by_role('button', name='Vote for Clip of the Day').click()
+            expect(view.locator('.cf-toast')).to_contain_text('Accounts count toward Clip of the Day after a few days')
+            view.get_by_role('tab', name='Account').click()
+            view.get_by_role('button', name='Sign out').click()
             be.call('qa:google', [False])
             staff = ctx.new_page()
             staff.goto(be.base + '/admin')

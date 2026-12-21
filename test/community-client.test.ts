@@ -20,7 +20,7 @@ function sidecar(id: string, over: Partial<ClipSidecar> = {}): ClipSidecar {
 
 interface Rig { h: Harness; client: CommunityClient; store: CommunityStore; tmp: string; lib: string; staging: string; clips: Map<string, ClipSidecar>; calls: { copy: number; fetch: number }; ipcHandlers: Map<string, (e: unknown, ...a: any[]) => any>; cleanup(): Promise<void>; addClip(id: string, over?: Partial<ClipSidecar>, video?: Buffer): ClipSidecar }
 
-async function rig(opts: { noServerThumbs?: boolean; env?: Record<string, string>; copyOverride?: (video: string, dir: string) => Promise<string>; fetchImpl?: typeof fetch } = {}): Promise<Rig> {
+async function rig(opts: { noServerThumbs?: boolean; env?: Record<string, string>; copyOverride?: (video: string, dir: string) => Promise<string>; makeCover?: (video: string, out: string) => Promise<boolean>; fetchImpl?: typeof fetch } = {}): Promise<Rig> {
   const h = await harness(opts.env, opts.noServerThumbs ? { thumbnailer: null } : {});
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'community-client-'));
   const lib = path.join(tmp, 'library'); const staging = path.join(tmp, 'staging');
@@ -42,6 +42,7 @@ async function rig(opts: { noServerThumbs?: boolean; env?: Record<string, string
       void fetch(cb.headers.get('location')!);
     },
     findClipFile: (id) => clips.get(id)?.videoFile,
+    makeCover: opts.makeCover,
     readClip: (videoFile) => { const c = [...clips.values()].find((x) => x.videoFile === videoFile); if (!c) throw new Error('That file is not a clip in your library.'); return { videoFile, sidecar: c }; },
     makeShareCopy: async (video, dir) => {
       calls.copy++;
@@ -397,5 +398,25 @@ test('feed v2 IPC: share draft gives a default title from hero + Finals + Assist
     assert.deepEqual(await draft(a.videoFile), { title: 'Deadpool · 1 Final · 2 Assists', hero: 'Deadpool', finals: 1, assists: 2, counts: '1 Final · 2 Assists' });
     assert.equal((await draft(b.videoFile)).title, 'My ace');
     await assert.rejects(() => draft('/not/in/library.mp4'), /not in your library/);
+  } finally { await r.cleanup(); }
+});
+
+test('feed v2 thumbnail fallback: generates and uploads a staging cover when .cover.jpg is missing, leaving library untouched', async () => {
+  const COVER = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 5, 5, 5, 5, 0xff, 0xd9]);
+  const r = await rig({
+    noServerThumbs: true,
+    makeCover: async (_video, out) => { fs.writeFileSync(out, COVER); return true; },
+  });
+  try {
+    await signInDone(r.client);
+    const clip = r.addClip('overwolf-1', { hero: 'Magik', finals: 1, assists: 1 } as Partial<ClipSidecar>);
+    const shared = await r.client.publish({ videoFile: clip.videoFile, title: 'Magik · 1 Final · 1 Assist', hero: 'Magik', visibility: 'public', consent: consent() });
+    const mine = await r.client.mine();
+    const row = mine.clips.find((c) => c.id === shared.cloudId)!;
+    assert.equal(row.hasThumb, true);
+    const stored = r.h.db.prepare('SELECT thumb_key k FROM clips WHERE id=?').get(shared.cloudId) as { k: string };
+    assert.deepEqual(r.h.storage.readThumb(stored.k), COVER);
+    assert.equal(fs.existsSync(clip.videoFile.replace('.mp4', '.cover.jpg')), false, 'library folder is not modified');
+    assert.deepEqual(fs.readdirSync(r.staging), [], 'staging cover is cleaned up');
   } finally { await r.cleanup(); }
 });
