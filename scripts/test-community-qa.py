@@ -208,81 +208,204 @@ def exercise(root):
             create.click()
 
             print('signed in: feed', flush=True)
-            # ---------- signed in: feed ----------
-            expect(view.get_by_text("Signed in as")).to_contain_text("NovaStorm", timeout=15000)
-            expect(view.locator("summary")).to_have_text("Private beta · all Pro features unlocked")
-            cards = view.locator(".community-grid .community-clipcard")
-            expect(cards.first).to_be_visible(timeout=15000)
-            expect(view.locator(".community-cotd")).to_contain_text("Clip of the Day")
-            assert cards.count() == 20, cards.count()
-            # Thumbnails really load (server-made JPEGs).
-            page.wait_for_function("[...document.querySelectorAll('#tab-community .community-grid img')].every(i => i.complete && i.naturalWidth > 0)", timeout=15000)
-            # Infinite paging: scroll the sentinel into view and the next page arrives (30 clips total).
-            page.locator(".community-sentinel").scroll_into_view_if_needed()
-            expect(cards).to_have_count(30, timeout=15000)
-            page.locator("#tab-community h2").first.scroll_into_view_if_needed(); page.evaluate("document.querySelectorAll('.content, #mainContent').forEach(e => e.scrollTo(0, 0)); window.scrollTo(0, 0)")
+            # ---------- signed in: the vertical feed ----------
+            expect(view.locator(".community-subtab").first).to_be_visible(timeout=15000)
+            slides = view.locator(".cf-slide")
+            current = view.locator(".cf-slide.current")
+            expect(slides.first).to_be_visible(timeout=15000)
+            expect(current).to_have_count(1)
+            assert slides.count() == 20, slides.count()
+            assert page.evaluate("document.querySelector('#tab-community').classList.contains('is-feed')")
+            # Full-height, one clip at a time.
+            vh = page.evaluate("({s: document.querySelector('.cf-scroller').clientHeight, h: document.querySelector('.cf-slide').getBoundingClientRect().height})")
+            assert abs(vh["s"] - vh["h"]) <= 1 and vh["s"] > 400, vh
+            expect(view.locator(".cf-title").first).to_have_text("Triple with a twist 3")  # newest first
+            # Every shared clip shows a real thumbnail (the sharer's cover or the server's frame), not a placeholder icon.
+            page.wait_for_function("[...document.querySelectorAll('#tab-community .cf-poster[src]')].length >= 7 && [...document.querySelectorAll('#tab-community .cf-poster[src]')].every(i => i.complete && i.naturalWidth > 0)", timeout=15000)
+            # The current clip autoplays, muted until the person unmutes; only the current and next clips hold a video.
+            page.wait_for_function("(() => { const v = document.querySelector('.cf-slide.current video'); return v && v.currentTime > 0.4 && !v.paused; })()", timeout=15000)
+            assert page.evaluate("document.querySelector('.cf-slide.current video').muted") is True
+            assert page.evaluate("document.querySelectorAll('#tab-community video').length") <= 2
+            assert page.evaluate("document.querySelector('.cf-slide.current').getAttribute('data-i')") == "0"
+            # A view is counted after about 2 s of play, once.
+            first_id = page.evaluate("document.querySelector('.cf-slide.current').dataset.clip")
+            page.wait_for_function("(() => { const v = document.querySelector('.cf-slide.current video'); return v && v.currentTime > 2.4; })()", timeout=15000)
+            page.wait_for_timeout(400)
+            assert be.call('community:clip', [first_id])['stats']['views'] == 1
+            # The overlay: title, @sharer, hero, Finals / Assists, time ago.
+            overlay = current.locator(".cf-overlay")
+            expect(overlay.locator(".cf-by")).to_have_text(re.compile("^@[A-Z]"))
+            expect(overlay.locator(".cf-hero")).to_be_visible()
+            expect(overlay.locator(".cf-counts")).to_have_text(re.compile(r"^\d+ Finals?( · \d+ Assists?)?$|^\d+ Assists?$"))
+            expect(overlay.locator(".cf-ago")).to_have_text(re.compile("ago$|just now$|^[A-Z][a-z]{2} "))
+            assert "(unverified)" not in view.inner_text()
+            # Keyboard: arrows step one clip; the previous one pauses and its video is released.
+            def idx():
+                return int(page.evaluate("document.querySelector('.cf-slide.current').dataset.i"))
+            page.keyboard.press("ArrowDown")
+            page.wait_for_function("document.querySelector('.cf-slide.current')?.dataset.i === '1'")
+            page.wait_for_function("(() => { const v = document.querySelector('.cf-slide.current video'); return v && v.currentTime > 0.2; })()", timeout=15000)
+            assert page.evaluate("[...document.querySelectorAll('#tab-community video')].filter(v => !v.paused).length") == 1
+            assert page.evaluate("document.querySelectorAll('#tab-community video').length") <= 3
+            page.keyboard.press("ArrowUp")
+            page.wait_for_function("document.querySelector('.cf-slide.current')?.dataset.i === '0'")
+            # Mouse wheel: one step per gesture.
+            page.mouse.move(640, 450)
+            page.mouse.wheel(0, 240)
+            page.wait_for_function("document.querySelector('.cf-slide.current')?.dataset.i === '1'")
+            page.wait_for_timeout(500)
+            page.mouse.wheel(0, -240)
+            page.wait_for_function("document.querySelector('.cf-slide.current')?.dataset.i === '0'")
+            # Unmute is remembered and applies to the next clip.
+            page.get_by_role("button", name="Unmute").first.click()
+            assert page.evaluate("localStorage.getItem('sixstack.community.muted')") == "0"
+            page.keyboard.press("ArrowDown")
+            page.wait_for_function("document.querySelector('.cf-slide.current')?.dataset.i === '1'")
+            page.wait_for_function("(() => { const v = document.querySelector('.cf-slide.current video'); return v && v.currentTime > 0.2; })()", timeout=15000)
+            assert page.evaluate("document.querySelector('.cf-slide.current video').muted") is False
+            page.get_by_role("button", name="Mute", exact=True).first.click()
+            assert page.evaluate("localStorage.getItem('sixstack.community.muted')") == "1"
+            page.keyboard.press("ArrowUp")
+            page.wait_for_function("document.querySelector('.cf-slide.current')?.dataset.i === '0'")
+            # Reaching the end loads the next page (30 clips in all).
+            for _ in range(17):
+                page.keyboard.press("ArrowDown"); page.wait_for_timeout(120)
+            expect(slides).to_have_count(30, timeout=15000)
+            page.keyboard.press("End")
+            page.wait_for_function("document.querySelector('.cf-slide.current')?.dataset.i === '29'", timeout=15000)
+            assert page.evaluate("document.querySelectorAll('#tab-community video').length") <= 3
+            page.keyboard.press("Home")
+            page.wait_for_function("document.querySelector('.cf-slide.current')?.dataset.i === '0'", timeout=15000)
             shots("05-feed")
             no_sideways_scroll("feed")
-            # Hero filter, then Top this week (ordered by votes).
+
+            print('filters: one active state, Hero label, hero + top', flush=True)
+            # ---------- top bar: compact filters share one active-state system ----------
+            def style_of(sel):
+                return page.evaluate("(sel) => { const c = getComputedStyle(document.querySelector(sel)); return [c.backgroundColor, c.borderTopColor, c.color].join('|'); }", sel)
+            assert style_of('.cf-bar .community-seg[aria-pressed="true"]') == style_of('.community-subtab[aria-selected="true"]'), "active sort and active tab must look the same"
+            for w in WIDTHS:
+                page.set_viewport_size({"width": w, "height": 900}); page.wait_for_timeout(150)
+                geo = page.evaluate("""() => { const l = document.querySelector('.cf-hero-filter span').getBoundingClientRect(), s = document.querySelector('#cFeedHero').getBoundingClientRect();
+                    return { lh: l.height, lw: l.width, dy: Math.abs((l.top + l.height / 2) - (s.top + s.height / 2)), text: document.querySelector('.cf-hero-filter span').textContent }; }""")
+                assert geo["text"] == "Hero" and geo["lh"] < 20 and geo["dy"] < 3, (w, geo)
+            page.set_viewport_size({"width": 1280, "height": 900})
             view.locator("#cFeedHero").select_option("Storm")
-            expect(cards.first).to_be_visible()
-            heroes = {t for t in view.locator(".community-grid .community-clipcard .community-clipbody span:nth-child(2)").all_inner_texts()}
-            assert all("Storm" in t for t in heroes), heroes
+            expect(view.locator(".cf-slide.current .cf-hero")).to_have_text("Storm")
+            heroes = set(view.locator(".cf-slide .cf-hero").all_inner_texts())
+            assert heroes == {"Storm"}, heroes
             view.locator("#cFeedHero").select_option("")
             view.get_by_role("button", name="Top this week").click()
             expect(view.locator('.community-seg[aria-pressed="true"]')).to_have_text("Top this week")
-            expect(cards.first.locator(".community-cliptitle")).to_have_text("Last-second hold")  # 5 voters today
+            expect(view.locator(".cf-slide").first.locator(".cf-title")).to_have_text("Last-second hold")  # 4 counted votes, L's subtract
+            page.wait_for_function("document.querySelector('.cf-slide.current')?.dataset.i === '0'")
             shots("06-feed-top-week")
 
-            print('clip page: play, react, vote, comment', flush=True)
-            # ---------- clip page: play, react, vote, comment ----------
-            cards.first.click()
-            expect(view.locator("video")).to_be_visible()
-            assert page.locator("#tab-community video").get_attribute("src").startswith(be.base + "/media/")
-            expect(view.get_by_role("heading", name="Last-second hold")).to_be_visible()
-            hype = view.get_by_role("button", name=re.compile("^Hype"))
+            print('the action rail: like, reactions, vote, comments, share, report', flush=True)
+            # ---------- the action rail on the current clip ----------
+            page.evaluate("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => { window.qaCopied = t; } }, configurable: true })")
+            expect(current.locator(".cf-title")).to_have_text("Last-second hold")
+            expect(current.locator(".cf-by")).to_have_text("@Dax")
+            expect(current.locator(".cf-hero")).to_have_text("Luna Snow")
+            expect(current.locator(".cf-counts")).to_have_text("3 Finals · 3 Assists")
+            rx = current.locator(".cf-rx button")
+            assert [" ".join(t.split()) for t in rx.all_inner_texts()] == ["HYPE 2", "GG 2", "L 2"], rx.all_inner_texts()
+            hype, gg, ell = rx.nth(0), rx.nth(1), rx.nth(2)
             hype.click()
             expect(hype).to_have_attribute("aria-pressed", "true")
-            view.get_by_role("button", name=re.compile("^GG")).click()
+            expect(hype).to_have_text(re.compile(r"^HYPE\s*3$"))
+            gg.click()
             expect(hype).to_have_attribute("aria-pressed", "false")  # one reaction per account: switched
-            vote = view.get_by_role("button", name="Vote for Clip of the Day")
+            expect(gg).to_have_attribute("aria-pressed", "true")
+            gg.click()
+            expect(gg).to_have_attribute("aria-pressed", "false")  # clicking the active one clears it
+            expect(gg).to_have_text(re.compile(r"^GG\s*2$"))
+            ell.click()
+            expect(ell).to_have_attribute("aria-pressed", "true")
+            expect(ell).to_have_text(re.compile(r"^L\s*3$"))
+            ell.click()
+            expect(ell).to_have_text(re.compile(r"^L\s*2$"))
+            like = current.get_by_role("button", name="Like")
+            like.click()
+            expect(like).to_have_attribute("aria-pressed", "true")
+            expect(like.locator(".cf-count")).to_have_text("1")
+            like.click()
+            expect(like.locator(".cf-count")).to_have_text("0")
+            vote = current.get_by_role("button", name="Vote for Clip of the Day")
             vote.click()
             expect(page.locator("#tab-community .community-alert")).to_contain_text("Watch at least 5 seconds")
-            video = view.locator('video')
-            video.evaluate('v => { v.muted = true; return v.play(); }')
-            page.wait_for_function("document.querySelector('#tab-community video').currentTime > 5.6")
-            video.evaluate('v => v.pause()')
+            page.wait_for_function("""(() => { const v = document.querySelector('.cf-slide.current video'); if (!v) return false; let s = 0;
+                for (let i = 0; i < v.played.length; i++) s += v.played.end(i) - v.played.start(i); return s > 5.6; })()""", timeout=20000)
+            page.wait_for_timeout(500)
             vote.click()
-            expect(view.get_by_text("Your vote is saved. Accounts count toward Clip of the Day after a few days.")).to_be_visible()
-            expect(view.get_by_role("button", name="Voted for Clip of the Day")).to_be_disabled()
-            box = view.get_by_label("Add a comment")
+            expect(view.locator(".cf-toast")).to_contain_text("Accounts count toward Clip of the Day after a few days")
+            expect(current.get_by_role("button", name="Voted for Clip of the Day")).to_be_disabled()
+            # Comments open in a sheet with the thread and composer.
+            current.get_by_role("button", name="Comments").click()
+            sheet = view.get_by_role("dialog", name="Comments")
+            expect(sheet).to_be_visible()
+            expect(sheet.locator(".community-commentlist li").first).to_be_visible()
+            box = sheet.get_by_label("Add a comment")
             box.fill("x" * 300)
-            expect(view.get_by_text("300/300")).to_be_visible()
+            expect(sheet.get_by_text("300/300")).to_be_visible()
             box.fill("Great flank!")
-            view.get_by_role("button", name="Post", exact=True).click()
-            expect(view.locator(".community-commentlist li").first).to_contain_text("Great flank!")
-            view.locator(".community-commentlist li").first.get_by_role("button", name="Edit").click()
-            view.get_by_label("Edit comment").fill("Great flank, GG!")
-            view.get_by_role("button", name="Save", exact=True).click()
-            expect(view.locator(".community-commentlist li").first).to_contain_text("Great flank, GG!")
-            expect(view.locator(".community-commentlist li").first).to_contain_text("edited")
-            other = view.locator(".community-commentlist li", has_text="That dive at the end")
+            sheet.get_by_role("button", name="Post", exact=True).click()
+            expect(sheet.locator(".community-commentlist li").first).to_contain_text("Great flank!")
+            expect(current.locator(".cf-comments .cf-count")).to_have_text("3")
+            sheet.locator(".community-commentlist li").first.get_by_role("button", name="Edit").click()
+            sheet.get_by_label("Edit comment").fill("Great flank, GG!")
+            sheet.get_by_role("button", name="Save", exact=True).click()
+            expect(sheet.locator(".community-commentlist li").first).to_contain_text("Great flank, GG!")
+            expect(sheet.locator(".community-commentlist li").first).to_contain_text("edited")
+            other = sheet.locator(".community-commentlist li", has_text="That dive at the end")
             expect(other.get_by_role("button", name="Report")).to_be_visible()
-            shots("07-clip-page")
-            no_sideways_scroll("clip page")
-            view.locator(".community-commentlist li").first.get_by_role("button", name="Delete").click()
-            expect(view.get_by_text("Great flank, GG!")).to_have_count(0)
-            view.get_by_role("button", name="Report clip").click()
+            shots("07-comments-sheet")
+            no_sideways_scroll("comments sheet")
+            sheet.locator(".community-commentlist li").first.get_by_role("button", name="Delete").click()
+            expect(sheet.get_by_text("Great flank, GG!")).to_have_count(0)
+            expect(current.locator(".cf-comments .cf-count")).to_have_text("2")
+            page.keyboard.press("Escape")
+            expect(sheet).to_be_hidden()
+            # Share copies the clip's restricted link.
+            current.get_by_role("button", name="Share").click()
+            expect(view.locator(".cf-toast")).to_have_text("Link copied")
+            assert page.evaluate("window.qaCopied").startswith(be.base + "/c/"), page.evaluate("window.qaCopied")
+            # More: report.
+            current.get_by_role("button", name="More actions").click()
             view.get_by_role("button", name="Send report").click()
-            expect(view.locator(".community-status")).to_contain_text("report was sent")
-            view.get_by_role("button", name="‹ Back").click()
-            expect(cards.first).to_be_visible()
+            expect(view.locator(".cf-toast")).to_contain_text("report was sent")
+            shots("07-clip-rail")
 
+            print('one clip from a leaderboard', flush=True)
             print('leaderboards, Clip of the Day', flush=True)
             # ---------- leaderboards, Clip of the Day ----------
             view.get_by_role("tab", name="Leaderboards").click()
             expect(view.locator("ol.community-ranks li").first).to_be_visible()
             expect(view.get_by_text("Not game stats")).to_be_visible()
+            expect(view.locator("summary")).to_have_text("Private beta · all Pro features unlocked")
+            page.wait_for_function("[...document.querySelectorAll('#tab-community ol.community-ranks img')].every(i => i.complete && i.naturalWidth > 0)", timeout=15000)
+            # Paste a copied share URL and open it with the current member's permissions.
+            copied = page.evaluate("window.qaCopied")
+            view.get_by_label("Community clip link").fill(copied)
+            view.get_by_role("button", name="Open link").click()
+            expect(view.locator(".cf-single .cf-slide.current")).to_have_attribute("data-clip", copied.rsplit("/", 1)[1])
+            view.get_by_role("button", name="Back").click()
+            view.locator("ol.community-ranks .community-clipcard").first.click()
+            expect(view.locator(".cf-single .cf-slide.current")).to_be_visible()
+            expect(view.locator(".cf-single .cf-rx button")).to_have_count(3)
+            view.get_by_role("button", name="Back").click()
+            expect(view.locator("ol.community-ranks li").first).to_be_visible()
+            # Blocking from a single-clip viewer exits back to the list, stops playback, and hides the blocked owner's clips.
+            blocked_card = view.locator("ol.community-ranks .community-clipcard").last
+            blocked_title = blocked_card.locator(".community-cliptitle").inner_text()
+            blocked_card.click()
+            expect(view.locator(".cf-single .cf-slide.current")).to_be_visible()
+            view.locator(".cf-single").get_by_role("button", name="More actions").click()
+            view.locator(".cf-single .cf-menu").get_by_role("button", name=re.compile("^Block ")).click()
+            expect(view.locator(".cf-single")).to_have_count(0)
+            expect(view.get_by_text("is blocked. Their clips and comments are hidden from you.")).to_be_visible()
+            expect(view.locator("ol.community-ranks .community-cliptitle", has_text=blocked_title)).to_have_count(0)
+            assert page.evaluate("document.querySelectorAll('#tab-community video').length") == 0
             view.get_by_label("Rank by").select_option("views")
             expect(view.locator("ol.community-ranks li").first).to_be_visible()
             shots("08-leaderboards")
@@ -302,6 +425,10 @@ def exercise(root):
             share = view.locator('.community-card').first
             publish = share.get_by_role('button', name='Publish')
             expect(share.get_by_label('Visibility')).to_have_value('unlisted')
+            # The share dialog is pre-filled from the clip: hero + result, editable.
+            expect(share.get_by_label('Title')).to_have_value('Storm · 1 Assist', timeout=10000)
+            expect(share.get_by_text('Shown on the clip: 1 Assist.')).to_be_visible()
+            share.get_by_label('Title').fill('')
             share.get_by_label('Title').fill('Synthetic upload')
             share.get_by_role('checkbox').first.check()
             publish.click()
@@ -309,16 +436,28 @@ def exercise(root):
             assert not be.call('community:mine')['clips']
             share.get_by_role('checkbox').last.check()
             publish.click()
-            expect(view.get_by_text('Synthetic upload · unlisted', exact=False)).to_be_visible()
+            expect(view.get_by_text(re.compile('Synthetic upload · 1 Assist · unlisted'))).to_be_visible()
             shared = be.call('community:mine')['clips'][0]
             assert shared['pageUrl'].startswith(be.base + '/c/')
+            assert (shared['title'], shared['hero'], shared.get('finals'), shared['assists']) == ('Synthetic upload', 'Storm', 0, 1), shared
+            # The clip's own cover was uploaded with the share (not the server's frame) and shows in the list.
+            cover = (root / 'clips' / 'clip-08.cover.jpg').read_bytes()
+            assert shared['hasThumb'] is True
+            assert any(p.read_bytes() == cover for p in (root / 'server' / 'objects').glob('*.jpg')), 'the sharer cover was not stored'
+            page.wait_for_function("[...document.querySelectorAll('#tab-community .community-minethumb')].every(i => i.complete && i.naturalWidth > 0)", timeout=15000)
+            # Rename after sharing.
+            view.get_by_role('button', name='Edit title').click()
+            view.get_by_label('Clip title').fill('Storm clutch')
+            view.get_by_role('button', name='Save title').click()
+            expect(view.get_by_text(re.compile('Storm clutch · 1 Assist · unlisted'))).to_be_visible()
+            assert be.call('community:mine')['clips'][0]['title'] == 'Storm clutch'
             copies = [p for p in (root / 'server' / 'objects').glob('*.mp4') if p.stat().st_size != (root / 'feed.mp4').stat().st_size]
             assert len(copies) == 1
             tracks = subprocess.check_output(['ffprobe', '-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=index',
                                               '-of', 'csv=p=0', str(copies[0])]).splitlines()
             assert len(tracks) == 1, tracks
             view.get_by_role('button', name='Unpublish').click()
-            expect(view.get_by_text('Synthetic upload · private', exact=False)).to_be_visible()
+            expect(view.get_by_text(re.compile('Storm clutch · 1 Assist · private'))).to_be_visible()
             view.get_by_role('button', name='Delete from community').click()
             expect(view.get_by_text('Nothing shared yet.')).to_be_visible()
             assert not copies[0].exists()
@@ -334,9 +473,9 @@ def exercise(root):
             expect(btn).to_be_visible()
             login("fake:me:Meeee:m@example.com")
             btn.click()
-            expect(view.get_by_text("Signed in as")).to_contain_text("NovaStorm2", timeout=15000)  # returning user: no setup step
+            expect(view.locator(".community-subtab").first).to_be_visible(timeout=15000)  # returning user: no setup step
             assert page.get_by_role("heading", name="Create your SixStack account").count() == 0
-            expect(cards.first).to_be_visible()
+            expect(slides.first).to_be_visible()
             shots("11-returning-user")
 
             print('delete account with 30-day grace, then cancel by signing in', flush=True)
@@ -368,6 +507,7 @@ def exercise(root):
                 w.close()
 
             # Google can be configured independently. A separate provider account needs its own consent.
+            views_before = be.call('community:clip', [first_id])['stats']['views']
             view.get_by_role('tab', name='Account').click()
             be.call('qa:google', [True])
             view.get_by_role('button', name='Sign out').click()
@@ -376,6 +516,23 @@ def exercise(root):
             expect(page.locator('#cNewName')).to_have_value('')
             view.get_by_role('button', name='Sign out instead').click()
             expect(view.get_by_role('button', name='Continue with Discord')).to_be_visible()
+            # Watch time is scoped per signed-in account: a second account in the same session still records views and 5s vote eligibility.
+            view.get_by_role('button', name='Continue with Google').click()
+            page.locator('#cNewName').fill('SecondTester')
+            expect(page.locator('#cNameHelp')).to_contain_text('SecondTester is available')
+            page.locator('#cAge').check(); page.locator('#cTerms').check(); page.locator('#cPriv').check()
+            view.get_by_role('button', name='Create my account').click()
+            expect(current).to_have_count(1, timeout=15000)
+            view.get_by_role('button', name='Newest').click()
+            page.wait_for_function(f"document.querySelector('.cf-slide.current')?.dataset.clip === {json.dumps(first_id)}", timeout=15000)
+            page.wait_for_function("""(() => { const v = document.querySelector('.cf-slide.current video'); if (!v) return false; let s = 0;
+                for (let i = 0; i < v.played.length; i++) s += v.played.end(i) - v.played.start(i); return s > 5.6; })()""", timeout=20000)
+            page.wait_for_timeout(400)
+            assert be.call('community:clip', [first_id])['stats']['views'] == views_before + 1
+            view.locator('.cf-slide.current').get_by_role('button', name='Vote for Clip of the Day').click()
+            expect(view.locator('.cf-toast')).to_contain_text('Accounts count toward Clip of the Day after a few days')
+            view.get_by_role('tab', name='Account').click()
+            view.get_by_role('button', name='Sign out').click()
             be.call('qa:google', [False])
             staff = ctx.new_page()
             staff.goto(be.base + '/admin')

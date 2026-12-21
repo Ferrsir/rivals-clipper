@@ -1,11 +1,14 @@
 /** Feed, views, reactions, comments, up-votes, Clip of the Day and community leaderboards (design §3, COM-A5..A9). */
 import crypto from 'node:crypto';
-import { LEADERBOARD_SCOPES, MAX_COMMENT_LENGTH, REACTION_KINDS, isFeedEligible, rankClipLeaderboard, rankClipOfDay, voteWeight, type CandidateClip, type CotdResult, type FeedSort, type LeaderboardScope, type VoteInput } from '../../src/shared/community';
+import { LEADERBOARD_SCOPES, MAX_COMMENT_LENGTH, REACTION_KINDS, REACTION_WEIGHTS, isFeedEligible, leaderboardScore, rankClipLeaderboard, rankClipOfDay, voteWeight, type CandidateClip, type CotdResult, type FeedSort, type LeaderboardScope, type VoteInput } from '../../src/shared/community';
 import { ApiError, DAY, dayKey, dayStart, newId, type AppCtx, type Row } from './kit';
 
 export const LEADERBOARD_NOTE = 'Ranked by SixStack community votes and views. Not game stats.';
 const HERO_RE = /^[A-Za-z0-9 .'&-]{1,40}$/;
 const PAGE = 20;
+/** SQL for a clip's net reaction score since `?` (one bind). Self-reactions and inactive accounts never count. */
+const reactionNetSql = (clipCol: string, ownerCol: string) => `(SELECT COALESCE(SUM(CASE rx.kind ${Object.entries(REACTION_WEIGHTS).map(([k, w]) => `WHEN '${k}' THEN ${w}`).join(' ')} ELSE 0 END),0)
+  FROM reactions rx JOIN accounts ra ON ra.id=rx.account_id WHERE rx.clip_id=${clipCol} AND rx.account_id!=${ownerCol} AND ra.status='active' AND rx.created_at>=?)`;
 
 export interface Social {
   feed(o: { sort: FeedSort; hero?: string; cursor?: string; limit?: number; viewerId?: string }): { clips: Row[]; nextCursor?: string };
@@ -57,9 +60,9 @@ export function registerSocial(c0: AppCtx): Social {
     const offset = o.cursor ? Number(/^o(\d+)$/.exec(o.cursor)?.[1] ?? NaN) : 0;
     if (!Number.isFinite(offset)) throw new ApiError(400, 'bad_cursor', 'Invalid cursor.');
     const since = now() - (o.sort === 'top_day' ? DAY : 7 * DAY);
-    rows = q.all(`SELECT * FROM (SELECT c.*, (SELECT COALESCE(SUM(v.weight),0) FROM votes v WHERE v.clip_id=c.id AND v.voided=0 AND v.weight>0 AND v.at>=?) AS score
+    rows = q.all(`SELECT * FROM (SELECT c.*, (SELECT COALESCE(SUM(v.weight),0) FROM votes v WHERE v.clip_id=c.id AND v.voided=0 AND v.weight>0 AND v.at>=?) + ${reactionNetSql('c.id', 'c.owner_id')} AS score
       FROM clips c JOIN accounts a ON a.id=c.owner_id WHERE ${eligible} ${heroSql} ${bf.sql}) WHERE score > 0
-      ORDER BY score DESC, published_at DESC, id DESC LIMIT ? OFFSET ?`, since, ...heroP, ...bf.params, lim + 1, offset);
+      ORDER BY score DESC, published_at DESC, id DESC LIMIT ? OFFSET ?`, since, since, ...heroP, ...bf.params, lim + 1, offset);
     return { clips: rows.slice(0, lim).map((r) => clipView(r, o.viewerId)), nextCursor: rows.length > lim ? `o${offset + lim}` : undefined };
   }
 
@@ -115,6 +118,20 @@ export function registerSocial(c0: AppCtx): Social {
     limit(`rx:${c.account!.id}`, 30, 60_000);
     const clip = clipOrThrow(c.params[0], c.account!.id);
     q.run('DELETE FROM reactions WHERE clip_id=? AND account_id=?', clip.id, c.account!.id);
+    return clipView(clip, c.account!.id);
+  });
+
+  // ---------- likes (the heart; separate from reactions and never used for ranking) ----------
+  add('PUT', '/v1/clips/:id/like', 'user', (c) => {
+    limit(`like:${c.account!.id}`, 60, 60_000);
+    const clip = clipOrThrow(c.params[0], c.account!.id);
+    q.run('INSERT OR IGNORE INTO likes (clip_id, account_id, created_at) VALUES (?,?,?)', clip.id, c.account!.id, now());
+    return clipView(clip, c.account!.id);
+  });
+  add('DELETE', '/v1/clips/:id/like', 'user', (c) => {
+    limit(`like:${c.account!.id}`, 60, 60_000);
+    const clip = clipOrThrow(c.params[0], c.account!.id);
+    q.run('DELETE FROM likes WHERE clip_id=? AND account_id=?', clip.id, c.account!.id);
     return clipView(clip, c.account!.id);
   });
 
@@ -231,7 +248,10 @@ export function registerSocial(c0: AppCtx): Social {
     const votes: VoteInput[] = q.all(`SELECT v.*, a.created_at acct_created, (SELECT COUNT(*) FROM clips x WHERE x.owner_id=v.voter_id AND x.upload_state='ready') pub
       FROM votes v JOIN accounts a ON a.id=v.voter_id WHERE a.status='active' AND v.voided=0 AND v.weight>0 AND v.at>=? AND v.at<?`, start, end)
       .map((r) => ({ voterId: r.voter_id, clipId: r.clip_id, at: r.at, watchedSeconds: r.watched_seconds, voterAccountCreatedAt: r.acct_created, voterPublishedClips: r.pub }));
-    return rankClipOfDay(clips, votes, start, rules);
+    const net = new Map<string, number>();
+    for (const r of q.all(`SELECT rx.clip_id, rx.kind FROM reactions rx JOIN accounts ra ON ra.id=rx.account_id JOIN clips cc ON cc.id=rx.clip_id
+      WHERE ra.status='active' AND rx.account_id!=cc.owner_id AND rx.created_at>=? AND rx.created_at<?`, start, end)) net.set(r.clip_id, (net.get(r.clip_id) ?? 0) + ((REACTION_WEIGHTS as Record<string, number>)[r.kind] ?? 0));
+    return rankClipOfDay(clips, votes, start, rules, net);
   }
 
   function writeCommunity(day: string) {
@@ -316,15 +336,16 @@ export function registerSocial(c0: AppCtx): Social {
     const bf = blockFilter('c.owner_id', o.viewerId);
     const rows = q.all(`SELECT c.*,
       (SELECT COUNT(*) FROM votes v WHERE v.clip_id=c.id AND v.voided=0 AND v.weight>0 AND v.at>=?) votes,
-      (SELECT COUNT(DISTINCT viewer_key) FROM views w WHERE w.clip_id=c.id AND w.at>=?) uviews
-      FROM clips c JOIN accounts a ON a.id=c.owner_id WHERE ${eligible} ${o.hero ? 'AND c.hero = ? COLLATE NOCASE' : ''} ${bf.sql}`, since, since, ...(o.hero ? [o.hero] : []), ...bf.params);
+      (SELECT COUNT(DISTINCT viewer_key) FROM views w WHERE w.clip_id=c.id AND w.at>=?) uviews,
+      ${reactionNetSql('c.id', 'c.owner_id')} rnet
+      FROM clips c JOIN accounts a ON a.id=c.owner_id WHERE ${eligible} ${o.hero ? 'AND c.hero = ? COLLATE NOCASE' : ''} ${bf.sql}`, since, since, since, ...(o.hero ? [o.hero] : []), ...bf.params);
     const byId = new Map(rows.map((r) => [r.id, r]));
-    const ranked = rankClipLeaderboard(rows.map((r) => ({ clipId: r.id, hero: r.hero ?? undefined, votes: r.votes, uniqueViews: r.uviews })), o.by, undefined, 100000)
-      .filter((r) => (o.by === 'votes' ? r.votes : r.uniqueViews) > 0)
+    const ranked = rankClipLeaderboard(rows.map((r) => ({ clipId: r.id, hero: r.hero ?? undefined, votes: r.votes, uniqueViews: r.uviews, reactionNet: r.rnet })), o.by, undefined, 100000)
+      .filter((r) => leaderboardScore(r, o.by) > 0)
       .slice(0, Math.min(50, o.limit ?? PAGE));
     return {
       scope: o.scope, by: o.by, hero: o.hero, note: LEADERBOARD_NOTE,
-      rows: ranked.map((r, i) => ({ rank: i + 1, votes: r.votes, views: r.uniqueViews, clip: clipView(byId.get(r.clipId)!, o.viewerId) })),
+      rows: ranked.map((r, i) => ({ rank: i + 1, votes: r.votes, views: r.uniqueViews, score: Math.round(leaderboardScore(r, o.by) * 100) / 100, clip: clipView(byId.get(r.clipId)!, o.viewerId) })),
     };
   }
 

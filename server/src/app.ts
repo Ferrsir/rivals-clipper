@@ -29,6 +29,7 @@ export interface Deps {
 
 interface Route { method: string; re: RegExp; auth: AuthMode; handler: Handler }
 
+const MAX_THUMB_BYTES = 1_000_000;
 const REPORT_REASONS: ReportReason[] = ['spam', 'harassment', 'cheating', 'copyright', 'nsfw', 'doxxing', 'other'];
 const LOOPBACK = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d{2,5}(\/[\w\-./]*)?$/;
 const SETUP_OK = /^\/v1\/(me|me\/setup|me\/name-available|auth\/session)$/;
@@ -132,14 +133,15 @@ export function createApp(deps: Deps) {
   }
 
   function clipStats(clip: Row, viewerId?: string) {
-    const rx: Record<string, number> = { hype: 0, gg: 0, clean: 0 };
+    const rx: Record<string, number> = { hype: 0, gg: 0, l: 0 };
     for (const r of q.all('SELECT kind, COUNT(*) n FROM reactions WHERE clip_id=? GROUP BY kind', clip.id)) rx[r.kind] = r.n;
     return {
       views: q.get('SELECT COUNT(DISTINCT viewer_key) n FROM views WHERE clip_id=?', clip.id)!.n,
       votes: q.get('SELECT COUNT(*) n FROM votes WHERE clip_id=? AND voided=0 AND weight>0', clip.id)!.n,
       comments: q.get('SELECT COUNT(*) n FROM comments WHERE clip_id=?', clip.id)!.n,
+      likes: q.get('SELECT COUNT(*) n FROM likes WHERE clip_id=?', clip.id)!.n,
       reactions: rx,
-      ...(viewerId ? { viewer: { reaction: q.get('SELECT kind FROM reactions WHERE clip_id=? AND account_id=?', clip.id, viewerId)?.kind as string | undefined, voted: !!q.get('SELECT 1 x FROM votes WHERE clip_id=? AND voter_id=?', clip.id, viewerId) } } : {}),
+      ...(viewerId ? { viewer: { reaction: q.get('SELECT kind FROM reactions WHERE clip_id=? AND account_id=?', clip.id, viewerId)?.kind as string | undefined, voted: !!q.get('SELECT 1 x FROM votes WHERE clip_id=? AND voter_id=?', clip.id, viewerId), liked: !!q.get('SELECT 1 x FROM likes WHERE clip_id=? AND account_id=?', clip.id, viewerId) } } : {}),
     };
   }
 
@@ -147,11 +149,12 @@ export function createApp(deps: Deps) {
     const mine = viewerId === clip.owner_id;
     const live = clip.upload_state === 'ready' && clip.moderation !== 'removed';
     return {
-      id: clip.id, title: clip.title, hero: clip.hero ?? undefined, finals: clip.finals ?? undefined, visibility: clip.visibility, durationMs: clip.duration_ms ?? undefined,
+      id: clip.id, title: clip.title, hero: clip.hero ?? undefined, finals: clip.finals ?? undefined, assists: clip.assists ?? undefined, visibility: clip.visibility, durationMs: clip.duration_ms ?? undefined,
       owner: { id: clip.owner_id, displayName: ownerName(clip.owner_id) },
       createdAt: clip.created_at, publishedAt: clip.published_at ?? undefined,
       pageUrl: `${config.publicBaseUrl}/c/${clip.id}`,
       commentsEnabled: !clip.comments_off,
+      hasThumb: !!clip.thumb_key,
       ...(live ? { mediaUrl: mediaUrl(clip, mine ? 'own' : 'pub'), thumbUrl: thumbUrl(clip, mine ? 'own' : 'pub'), stats: clipStats(clip, viewerId) } : {}),
       ...(mine ? { moderation: clip.moderation, moderationReason: clip.moderation_reason ?? undefined, uploadState: clip.upload_state, sizeBytes: clip.size_bytes, localClipId: clip.local_clip_id } : {}),
     };
@@ -180,7 +183,7 @@ export function createApp(deps: Deps) {
     if (!c) return;
     if (c.storage_key) storage.delete(c.storage_key);
     if (c.thumb_key) storage.deleteThumb(c.thumb_key);
-    for (const t of ['comments', 'reactions', 'votes', 'views']) q.run(`DELETE FROM ${t} WHERE clip_id=?`, id);
+    for (const t of ['comments', 'reactions', 'likes', 'votes', 'views']) q.run(`DELETE FROM ${t} WHERE clip_id=?`, id);
     q.run(`UPDATE clips SET upload_state='deleted', storage_key=NULL, thumb_key=NULL, deleted_at=?, visibility='private', ${how.removed ? 'moderation=\'removed\', moderation_reason=?' : 'title=\'\', hero=NULL, local_clip_id=\'\''} WHERE id=?`,
       ...[now(), ...(how.removed ? [how.removed] : []), id]);
   };
@@ -371,6 +374,7 @@ export function createApp(deps: Deps) {
       for (const clip of q.all('SELECT id FROM clips WHERE owner_id=?', id)) purgeClip(clip.id);
       q.run('DELETE FROM comments WHERE account_id=?', id);
       q.run('DELETE FROM reactions WHERE account_id=?', id);
+      q.run('DELETE FROM likes WHERE account_id=?', id);
       q.run('DELETE FROM votes WHERE voter_id=?', id);
       q.run('DELETE FROM views WHERE viewer_key=?', id);
       q.run('DELETE FROM sessions WHERE account_id=?', id);
@@ -396,7 +400,7 @@ export function createApp(deps: Deps) {
       if (clip && clip.upload_state === 'pending') return { clip: clipView(clip, acct.id), upload: uploadInfo(clip) };
     }
     const b = await readJson(c.req);
-    exact(b, ['clipId', 'title', 'hero', 'finals', 'visibility', 'consent', 'sizeBytes'], ['clipId', 'title', 'visibility', 'consent', 'sizeBytes']);
+    exact(b, ['clipId', 'title', 'hero', 'finals', 'assists', 'visibility', 'consent', 'sizeBytes'], ['clipId', 'title', 'visibility', 'consent', 'sizeBytes']);
     const consent = b.consent;
     if (!consent || typeof consent !== 'object' || Array.isArray(consent)) throw new ApiError(400, 'consent_required', 'Consent is required.');
     exact(consent, ['textVersion', 'acceptedAt', 'ownsContent', 'understandsNamesVisible']);
@@ -404,6 +408,7 @@ export function createApp(deps: Deps) {
     if (typeof b.clipId !== 'string' || b.clipId.length > 100 || typeof b.title !== 'string') throw new ApiError(400, 'bad_field', 'Invalid clip fields.');
     if (b.hero !== undefined && (typeof b.hero !== 'string' || !/^[A-Za-z0-9 .'&-]{1,40}$/.test(b.hero))) throw new ApiError(400, 'bad_hero', 'Invalid hero.');
     if (b.finals !== undefined && (!Number.isInteger(b.finals) || b.finals < 0 || b.finals > 99)) throw new ApiError(400, 'bad_finals', 'finals must be a whole number from 0 to 99.');
+    if (b.assists !== undefined && (!Number.isInteger(b.assists) || b.assists < 0 || b.assists > 99)) throw new ApiError(400, 'bad_assists', 'assists must be a whole number from 0 to 99.');
     const req: PublishClipRequest = { clipId: b.clipId, title: b.title, hero: b.hero, visibility: b.visibility, consent: consent as PublishClipRequest['consent'] };
     const problem = validatePublishRequest(req);
     if (problem) throw new ApiError(400, 'consent_required', problem);
@@ -417,8 +422,8 @@ export function createApp(deps: Deps) {
     if ((q.get(`SELECT COUNT(*) n FROM clips WHERE owner_id=? AND created_at > ?`, acct.id, now() - DAY) as Row).n >= config.uploadsPerDay) throw new ApiError(429, 'upload_limit', 'Daily upload limit reached.');
     const id = newId(10);
     const storageKey = newId(16);
-    q.run(`INSERT INTO clips (id, owner_id, local_clip_id, title, hero, finals, size_bytes, visibility, moderation, upload_state, storage_key, created_at) VALUES (?,?,?,?,?,?,?,?, 'pending','pending',?,?)`,
-      id, acct.id, b.clipId, b.title.trim(), b.hero ?? null, b.finals ?? null, size, b.visibility, storageKey, now());
+    q.run(`INSERT INTO clips (id, owner_id, local_clip_id, title, hero, finals, assists, size_bytes, visibility, moderation, upload_state, storage_key, created_at) VALUES (?,?,?,?,?,?,?,?,?, 'pending','pending',?,?)`,
+      id, acct.id, b.clipId, b.title.trim(), b.hero ?? null, b.finals ?? null, b.assists ?? null, size, b.visibility, storageKey, now());
     q.run('INSERT INTO consents (id, account_id, clip_id, kind, text_version, accepted_at) VALUES (?,?,?,?,?,?)', newId(), acct.id, id, 'publish', CONSENT_TEXT_VERSION, now());
     if (typeof key === 'string') q.run('INSERT OR REPLACE INTO idempotency (account_id, key, clip_id) VALUES (?,?,?)', acct.id, key.slice(0, 100), id);
     c.res.statusCode = 201;
@@ -446,14 +451,36 @@ export function createApp(deps: Deps) {
     return undefined;
   });
 
+  /** The sharer's own cover (the app uploads the clip's .cover.jpg). Works while the upload is pending or after it is ready; replaces any earlier thumbnail. */
+  add('PUT', '/v1/clips/:id/thumb', 'user', async (c) => {
+    limit(`thumb:${c.account!.id}`, 120, 3_600_000);
+    const clip = q.get('SELECT * FROM clips WHERE id=? AND owner_id=?', c.params[0], c.account!.id);
+    if (!clip || (clip.upload_state !== 'pending' && clip.upload_state !== 'ready')) throw new ApiError(404, 'not_found', 'Clip not found.');
+    if (!/^image\/jpeg/.test(String(c.req.headers['content-type']))) throw new ApiError(415, 'bad_type', 'Thumbnails must be image/jpeg.');
+    const len = Number(c.req.headers['content-length']);
+    if (!Number.isFinite(len) || len <= 0) throw new ApiError(411, 'length_required', 'Content-Length is required.');
+    if (len > MAX_THUMB_BYTES) throw new ApiError(413, 'thumb_too_large', `Thumbnails are limited to ${MAX_THUMB_BYTES / 1024} KB.`);
+    const chunks: Buffer[] = [];
+    let got = 0;
+    for await (const chunk of c.req) { got += (chunk as Buffer).length; if (got > MAX_THUMB_BYTES) throw new ApiError(413, 'thumb_too_large', `Thumbnails are limited to ${MAX_THUMB_BYTES / 1024} KB.`); chunks.push(chunk as Buffer); }
+    const body = Buffer.concat(chunks);
+    if (body.length < 4 || body[0] !== 0xff || body[1] !== 0xd8 || body[2] !== 0xff) throw new ApiError(400, 'bad_thumb', 'That is not a JPEG image.');
+    const key = newId(16);
+    storage.putThumb(key, body);
+    const old = clip.thumb_key as string | null;
+    q.run('UPDATE clips SET thumb_key=? WHERE id=?', key, clip.id);
+    if (old) storage.deleteThumb(old);
+    return clipView(q.get('SELECT * FROM clips WHERE id=?', clip.id)!, c.account!.id);
+  });
+
   /** Best-effort server thumbnail; a clip is fully usable without one (a placeholder card is served). */
   async function makeThumb(clipId: string): Promise<void> {
     const clip = q.get('SELECT * FROM clips WHERE id=?', clipId);
     if (!clip || clip.upload_state !== 'ready' || !clip.storage_key || clip.thumb_key) return;
     const key = newId(16);
     const ok = await thumbnailer(storage.path(clip.storage_key), storage.thumbPath(key), clip.duration_ms ?? 0).catch(() => false);
-    const still = q.get('SELECT upload_state FROM clips WHERE id=?', clipId);
-    if (ok && storage.hasThumb(key) && still?.upload_state === 'ready') q.run('UPDATE clips SET thumb_key=? WHERE id=?', key, clipId);
+    const still = q.get('SELECT upload_state, thumb_key FROM clips WHERE id=?', clipId);
+    if (ok && storage.hasThumb(key) && still?.upload_state === 'ready' && !still.thumb_key) q.run('UPDATE clips SET thumb_key=? WHERE id=?', key, clipId);
     else storage.deleteThumb(key);
   }
 
@@ -554,7 +581,7 @@ export function createApp(deps: Deps) {
     const real = clip.thumb_key && storage.hasThumb(clip.thumb_key);
     const body = real ? storage.readThumb(clip.thumb_key) : Buffer.from(placeholderSvg(clip.title, clip.hero ?? undefined));
     c.res.writeHead(200, {
-      'content-type': real ? 'image/jpeg' : 'image/svg+xml', 'content-length': body.length, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff',
+      'content-type': real ? 'image/jpeg' : 'image/svg+xml', 'content-length': body.length, 'cache-control': real ? 'private, max-age=300' : 'private, no-store', 'x-content-type-options': 'nosniff',
       'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
     }).end(body);
     return undefined;

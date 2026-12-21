@@ -1,9 +1,11 @@
 /** Electron wiring for the community client. Kept out of main.ts so the rest of the app stays untouched. */
 import { app, ipcMain, safeStorage, shell } from 'electron';
+import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import type { ClipSidecar } from '../../shared/types';
 import { communityEnabled } from '../../shared/community';
+import { migrateSidecar } from '../clip-clean';
 import { sidecarPath } from '../clip-store';
 import { exportClip } from '../ffmpeg';
 import fs from 'node:fs';
@@ -35,7 +37,17 @@ export function setupCommunity(o: {
     stagingDir: path.join(dir, 'staging'),
     readClip: (videoFile) => {
       if (!o.isClipFile(videoFile)) throw new Error('That file is not a clip in your library.');
-      return { videoFile, sidecar: JSON.parse(fs.readFileSync(sidecarPath(videoFile), 'utf8')) as ClipSidecar };
+      return { videoFile, sidecar: migrateSidecar(JSON.parse(fs.readFileSync(sidecarPath(videoFile), 'utf8')) as ClipSidecar) };
+    },
+    findClipFile: (id) => o.allClips().find((c) => c.id === id)?.videoFile,
+    makeCover: async (videoFile, outFile) => {
+      const ff = await o.ffmpeg();
+      if (!ff) return false;
+      const run = (ss: string) => new Promise<boolean>((resolve) => {
+        execFile(ff, ['-y', '-v', 'error', '-ss', ss, '-i', videoFile, '-frames:v', '1', '-vf', 'scale=640:-2', '-q:v', '5', outFile],
+          { timeout: 20_000, windowsHide: true }, (err) => resolve(!err && fs.existsSync(outFile) && fs.statSync(outFile).size > 0));
+      });
+      return (await run('1')) || (await run('0'));
     },
     // A rendered/shared copy: game audio only (no microphone), faststart MP4, written to the staging folder.
     makeShareCopy: async (videoFile, stagingDir) => {

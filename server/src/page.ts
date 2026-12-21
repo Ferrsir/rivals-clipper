@@ -37,9 +37,11 @@ export function renderMessagePage(title: string, message: string, o: { kind?: 'e
 
 const dur = (ms?: number) => (ms ? `${Math.floor(ms / 60000)}:${String(Math.round((ms % 60000) / 1000)).padStart(2, '0')}` : '');
 const ago = (t: number) => new Date(t).toISOString().slice(0, 10);
+const pageCounts = (c: Row) => [c.finals ? `${c.finals} ${c.finals === 1 ? 'final' : 'finals'}` : '', c.assists ? `${c.assists} ${c.assists === 1 ? 'assist' : 'assists'}` : ''].filter(Boolean).join(' · ');
 
 function card(c: Row): string {
-  return `<li class="card"><a href="/c/${esc(c.id)}"><img src="${esc(c.thumbUrl)}" alt="" loading="lazy"><div class="b"><div class="t">${esc(c.title)}</div><small>${esc(c.owner.displayName)}${c.hero ? ' · ' + esc(c.hero) : ''}${c.finals != null ? ' · ' + esc(c.finals) + ' finals' : ''}</small><br><small>${esc(c.stats?.views ?? 0)} views · ${esc(c.stats?.votes ?? 0)} votes</small></div></a></li>`;
+  const counts = pageCounts(c);
+  return `<li class="card"><a href="/c/${esc(c.id)}"><img src="${esc(c.thumbUrl)}" alt="" loading="lazy"><div class="b"><div class="t">${esc(c.title)}</div><small>${esc(c.owner.displayName)}${c.hero ? ' · ' + esc(c.hero) : ''}${counts ? ' · ' + esc(counts) : ''}</small><br><small>${esc(c.stats?.views ?? 0)} views · ${esc(c.stats?.votes ?? 0)} votes</small></div></a></li>`;
 }
 
 export function renderFeedPage(clips: Row[], nextHref?: string): string {
@@ -60,8 +62,9 @@ export function renderClipPage(c: { clip: Row; comments: Row[]; baseUrl: string;
   const cm = c.comments.length
     ? `<ul class="comments">${c.comments.map((m) => `<li><span class="who">${esc(m.author.displayName)}</span> <small>${esc(ago(m.createdAt))}${m.editedAt ? ' · edited' : ''}</small><p>${esc(m.body)}</p></li>`).join('')}</ul>`
     : '<p>No comments yet.</p>';
+  const counts = pageCounts(k);
   return shell(k.title, `${c.restricted ? '<header class="top"><b>SixStack</b> · Shared clip</header>' : NAV}<main><video controls playsinline preload="metadata" poster="${esc(k.thumbUrl)}" src="${esc(k.mediaUrl)}"></video><h1>${esc(k.title)}</h1>
-<div class="meta"><span>by <b>${esc(k.owner.displayName)}</b></span>${k.hero ? `<span class="pill">${esc(k.hero)}</span>` : ''}${k.finals != null ? `<span class="pill">${esc(k.finals)} finals</span>` : ''}${k.durationMs ? `<span>${esc(dur(k.durationMs))}</span>` : ''}${k.publishedAt ? `<span>${esc(ago(k.publishedAt))}</span>` : ''}</div>
+<div class="meta"><span>by <b>${esc(k.owner.displayName)}</b></span>${k.hero ? `<span class="pill">${esc(k.hero)}</span>` : ''}${counts ? `<span class="pill">${esc(counts)}</span>` : ''}${k.durationMs ? `<span>${esc(dur(k.durationMs))}</span>` : ''}${k.publishedAt ? `<span>${esc(ago(k.publishedAt))}</span>` : ''}</div>
 <div class="meta" style="margin-top:8px"><span>${esc(s.views)} views</span><span>${esc(s.votes)} votes</span><span>${esc(s.comments)} comments</span>${rx}</div>
 ${c.restricted ? '<p>Anyone with this link can watch. Comments are only available to invited members in SixStack.</p>' : '<h2>Comments</h2>' + cm}${FOOT}</main>`, head);
 }

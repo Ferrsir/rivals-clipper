@@ -474,11 +474,12 @@ export class LocalRecorder implements ClipRecorder {
       }
       const partial = `${base}.mp4`;
       temps.push(partial);
-      await execFfmpeg(this.ffBin ?? (await this.opts.ffmpeg()), muxArgs(videoTs, tracks, partial));
+      const ff = this.ffBin ?? (await this.opts.ffmpeg());
+      await execFfmpeg(ff, muxArgs(videoTs, tracks, partial));
       if (fs.existsSync(out)) throw new Error('A clip with this filename already exists; refusing to replace it');
       await fs.promises.rename(partial, out);
       saved = true;
-      await execFfmpeg(this.ffBin!, ['-y', '-ss', String(Math.min(5, (endEpoch-startEpoch)/2000)), '-i', out, '-frames:v', '1', '-vf', 'scale=640:-2', out.replace(/\.mp4$/i, '.cover.jpg')]).catch(() => undefined);
+      await execFfmpeg(ff, ['-y', '-ss', String(Math.max(0, Math.min(5, (endEpoch - startEpoch) / 2000))), '-i', out, '-frames:v', '1', '-vf', 'scale=640:-2', out.replace(/\.mp4$/i, '.cover.jpg')]).catch(() => undefined);
       return { filePath: out, duration: Math.round(endEpoch - startEpoch), startTimeEpoch: Math.round(startEpoch), audioTracks: tracks.map((t) => t.label) };
     } catch (err) {
       const recoveryFolder = temps.some(file => fs.existsSync(file)) ? tmp : undefined;

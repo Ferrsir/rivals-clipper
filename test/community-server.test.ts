@@ -15,7 +15,7 @@ test('health and migrations apply on an empty database', async () => {
   try {
     const r = await h.call('GET', '/health');
     assert.equal(r.status, 200);
-    assert.deepEqual(r.json, { ok: true, schema: 2 });
+    assert.deepEqual(r.json, { ok: true, schema: 3 });
   } finally { await h.close(); }
 });
 
