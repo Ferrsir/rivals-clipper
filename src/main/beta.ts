@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const isBetaVersion = (version: string) => /^0\.5\.2-beta\.\d+$/.test(version);
+export { isBetaVersion } from '../shared/beta-update';
 export function redact(text: string, home: string): string {
   // Windows profile paths appear with either slash (stack traces use file:///C:/Users/<name>/...).
   return text.split(home).join('[HOME]').replace(/[A-Z]:[\\/]+Users[\\/]+[^\\/\s]+|\/home\/[^/\s]+|\/Users\/[^/\s]+/gi, '[HOME]')

@@ -10,7 +10,7 @@ import { spawn as nodeSpawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { BETA_INSTALLER_NAME, betaInstallerName, compareBetaVersions, parseBetaManifest, type BetaManifest } from '../shared/beta-update';
+import { BETA_INSTALLER_NAME, betaInstallerName, compareBetaVersions, isBetaVersion, parseBetaManifest, type BetaManifest } from '../shared/beta-update';
 import { busyReason, installerCommand, isInside, type BusyState, type UpdateState } from './updater';
 
 /** What main.ts needs from either updater, so the stable one and this one are interchangeable there. */
@@ -141,6 +141,8 @@ export class BetaUpdater implements UpdaterLike {
         this.set({ phase: 'up-to-date', latest: m.version, checkedAt: Date.now(), message: undefined });
         return this.status;
       }
+      // Installing any other version would leave this app running as a stable build on the stable profile.
+      if (!isBetaVersion(m.version)) throw new Error(`the server offered ${m.version}, which is not a SixStack Beta build`);
       // A different installer than the one already downloaded (or queued): start over with the new one.
       if (this.receipt && this.receipt.sha256 !== m.sha256) { this.receipt = undefined; this.queued = false; }
       this.manifest = m;

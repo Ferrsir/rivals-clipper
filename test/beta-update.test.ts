@@ -135,6 +135,32 @@ test('publish CLI: publishes from a local file, reads the version from the name,
   await assert.rejects(publishBetaCli(['--installer', file, '--bogus'], { COMMUNITY_DATA_DIR: dir }, out), /Unknown option/);
 });
 
+test('publish CLI: only the beta workflow installer, under its own name, can be published', async () => {
+  const dir = tmp('beta-cli-name-');
+  const env = { COMMUNITY_DATA_DIR: dir };
+  const out = { log: () => undefined };
+  // A stable installer has a different app identity, so it must never reach testers through this channel.
+  const stable = localInstaller('stable', 'RivalsClipper-Setup-0.5.1.exe');
+  await assert.rejects(publishBetaCli(['--installer', stable.file], env, out), /SixStack-Beta-Setup-<version>\.exe/);
+  await assert.rejects(publishBetaCli(['--installer', stable.file, '--version', '0.5.2-beta.9'], env, out), /SixStack-Beta-Setup-<version>\.exe/);
+  const renamed = localInstaller('renamed', 'installer.exe');
+  await assert.rejects(publishBetaCli(['--installer', renamed.file, '--version', '0.5.2-beta.9'], env, out), /not named/);
+  const beta = localInstaller('beta', 'SixStack-Beta-Setup-0.5.2-beta.8.exe');
+  await assert.rejects(publishBetaCli(['--installer', beta.file, '--version', '0.5.2-beta.9'], env, out), /does not match/);
+  const other = localInstaller('other', 'SixStack-Beta-Setup-0.6.0.exe');
+  await assert.rejects(publishBetaCli(['--installer', other.file], env, out), /not a SixStack Beta version/);
+  assert.equal(new BetaUpdateStore(dir).current(), undefined, 'nothing was published');
+  assert.equal(await publishBetaCli(['--installer', beta.file, '--version', '0.5.2-beta.8'], env, out), 0);
+  assert.equal(new BetaUpdateStore(dir).current()!.version, '0.5.2-beta.8');
+});
+
+test('server: only versions the installed app runs as a beta can be published', () => withServer(async () => {
+  const { file } = localInstaller('ver');
+  for (const v of ['0.5.2', '0.5.3', '0.5.2-rc.1', '0.5.3-beta.1'])
+    await assert.rejects(store().publishFile(file, { version: v }), /not a SixStack Beta version/, v);
+  assert.equal(store().current(), undefined);
+}));
+
 // ---------- client ----------
 
 interface Rig { updater: BetaUpdater; states: BetaUpdateState[]; spawned: string[][]; quits: number; busy: { gameRunning: boolean; clipping: boolean }; signedIn: { v: boolean }; dir: string }
@@ -191,6 +217,25 @@ test('client: same or older, nothing published, signed out and a rejected sessio
   assert.match(st.message!, /Sign in/);
 }));
 
+test('client: a newer version that is not a beta build is never offered or downloaded', () => withServer(async () => {
+  // Written straight to the data directory, as an older publish tool or a hand edit could have left it.
+  const bytes = installer('stable-ish');
+  const s = store();
+  fs.mkdirSync(s.dir, { recursive: true });
+  fs.writeFileSync(s.installerFile(sha(bytes)), bytes);
+  fs.writeFileSync(path.join(s.dir, 'manifest.json'), JSON.stringify({ version: '0.5.3', sha256: sha(bytes), size: bytes.length, notes: '', publishedAt: 1 }));
+  assert.equal(s.current()?.version, '0.5.3');
+  const r = await rig();
+  const c = await r.updater.check();
+  assert.equal(c.phase, 'error');
+  assert.match(c.message!, /not a SixStack Beta build/);
+  const i = await r.updater.install();
+  assert.notEqual(i.phase, 'installing');
+  assert.equal(r.spawned.length, 0);
+  assert.equal(r.quits, 0);
+  assert.deepEqual(fs.readdirSync(r.dir), [], 'nothing was downloaded');
+}));
+
 test('client: an unreachable server is an error message, not a crash', async () => {
   const states: BetaUpdateState[] = [];
   const u = new BetaUpdater({ currentVersion: '0.5.2-beta.5', downloadDir: tmp('beta-dl-'), installDir: 'C:\\App', libraryFolder: () => 'D:\\Clips', busy: () => ({ gameRunning: false, clipping: false }), quit() {}, onChange: (s) => states.push(s),
@@ -218,6 +263,14 @@ test('client: on confirmation it downloads, verifies the SHA-256 and starts the 
   const script = Buffer.from(r.spawned[0].at(-1)!, 'base64').toString('utf16le');
   assert.ok(script.includes(sha(bytes)) && script.includes(String(bytes.length)), 'the helper re-checks the exact hash and size after the app exits');
   assert.ok(script.includes('/S'));
+  // The helper is handed exactly the saved SixStack-Beta-Setup-<version>.exe (the path travels base64-encoded), waits for this app's pid, and runs it silently and relaunches it.
+  const encoded = /FromBase64String\('([A-Za-z0-9+/=]+)'\)/.exec(script)?.[1];
+  assert.ok(encoded, 'the installer path is passed as data');
+  assert.equal(Buffer.from(encoded!, 'base64').toString('utf8'), path.resolve(saved));
+  assert.equal(path.basename(saved), betaInstallerName('0.5.2-beta.6'));
+  assert.match(script, /Get-Process -Id 4242\b/);
+  assert.ok(script.indexOf('WaitForExit') < script.indexOf('ComputeHash') && script.indexOf('ComputeHash') < script.indexOf('Start-Process'), 'waits, then re-hashes, then starts');
+  assert.match(script, /-ArgumentList '\/S','--updated','--force-run'/);
 }));
 
 test('client: a download that does not match its checksum is thrown away and never run', () => withServer(async () => {

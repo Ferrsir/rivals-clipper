@@ -23,6 +23,12 @@ export const MAX_BETA_NOTES = 4000;
 /** The only file name the client saves a beta installer under (the version is validated, so no path can sneak in). */
 export const betaInstallerName = (version: string) => `SixStack-Beta-Setup-${version}.exe`;
 export const BETA_INSTALLER_NAME = /^SixStack-Beta-Setup-(\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+){0,3})?)\.exe$/;
+/**
+ * The versions a SixStack Beta build treats as beta (beta.yml sets 0.5.2-beta.<run_number>). main.ts picks the beta
+ * profile and this updater by it, so an installer with any other version would start on the stable profile with the
+ * stable updater. Neither the publish tool nor the client lets such a version through this channel.
+ */
+export const isBetaVersion = (version: string) => /^0\.5\.2-beta\.\d+$/.test(version);
 
 /** A manifest from the server, or undefined when it is missing or malformed. */
 export function parseBetaManifest(raw: unknown): BetaManifest | undefined {

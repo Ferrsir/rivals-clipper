@@ -11,7 +11,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { betaInstallerName, BETA_VERSION, MAX_BETA_INSTALLER_BYTES, MAX_BETA_NOTES, compareBetaVersions, parseBetaManifest, type BetaManifest } from '../../src/shared/beta-update';
+import { betaInstallerName, BETA_VERSION, MAX_BETA_INSTALLER_BYTES, MAX_BETA_NOTES, compareBetaVersions, isBetaVersion, parseBetaManifest, type BetaManifest } from '../../src/shared/beta-update';
 import { ApiError, type AppCtx } from './kit';
 
 export class BetaUpdateStore {
@@ -36,6 +36,7 @@ export class BetaUpdateStore {
   /** Publish a local installer file. Computes the hash and size itself; nothing about the file is taken on trust. */
   async publishFile(file: string, o: { version: string; notes?: string; allowOlder?: boolean }): Promise<BetaManifest> {
     if (!BETA_VERSION.test(o.version)) throw new Error(`"${o.version}" is not a version like 0.5.2-beta.6.`);
+    if (!isBetaVersion(o.version)) throw new Error(`${o.version} is not a SixStack Beta version (0.5.2-beta.N), so the installed app would not run as the beta.`);
     const notes = (o.notes ?? '').trim();
     if (notes.length > MAX_BETA_NOTES) throw new Error(`Notes are limited to ${MAX_BETA_NOTES} characters.`);
     const st = fs.statSync(file);
