@@ -130,3 +130,21 @@ test('a caption longer than three lines shrinks rather than losing its end', { s
   assert.equal(drawn.replace(/\s+/g, ' '), text);
   assert.ok(drawn.split('\n').length <= 4, drawn);
 });
+
+test('each overlay stages a local font by script and keeps Latin on the original face', () => {
+  const fonts = fs.mkdtempSync(path.join(dir, 'fonts with spaces-'));
+  const workDir = fs.mkdtempSync(path.join(dir, 'job-'));
+  for (const name of ['meiryo.ttc', 'malgunbd.ttf', 'msyhbd.ttc']) fs.writeFileSync(path.join(fonts, name), name);
+  const captions = ['Hello!', '中文', '漢字とカナ', '한국어 漢字', '中文 again'].map((text, start) => ({ text, start, end: start + 1 }));
+  const render = () => textFilters({
+    timeline: { introEnd: 0, duration: 5, captions } as any,
+    format: FORMATS.tiktok, size: { width: 1080, height: 1920 }, style: getStyle('story'),
+    workDir, fontFile: path.join(workDir, 'caption-font.ttf'),
+  }, fonts).map((filter) => filter.match(/fontfile=([^:]+)/)?.[1]);
+  assert.deepEqual(render(), ['caption-font.ttf', 'caption-msyhbd.ttc', 'caption-meiryo.ttc', 'caption-malgunbd.ttf', 'caption-msyhbd.ttc']);
+  assert.equal(fs.readFileSync(path.join(workDir, 'caption-meiryo.ttc'), 'utf8'), 'meiryo.ttc');
+  fs.unlinkSync(path.join(fonts, 'msyhbd.ttc'));
+  assert.equal(render()[1], 'caption-meiryo.ttc');
+  fs.rmSync(fonts, { recursive: true });
+  assert.deepEqual(render(), captions.map(() => 'caption-font.ttf'));
+});

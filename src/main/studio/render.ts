@@ -755,12 +755,42 @@ export function hookTimes(lines: number, introEnd: number): Array<[number, numbe
   return Array.from({ length: lines }, (_, i) => [r(i * step), r(i === lines - 1 ? introEnd : (i + 1) * step)] as [number, number]);
 }
 
+// drawtext uses one face per overlay. Kana and Hangul disambiguate shared Han characters.
+const japanese = ['YuGothB.ttc', 'meiryob.ttc', 'YuGothM.ttc', 'meiryo.ttc', 'msgothic.ttc'];
+const korean = ['malgunbd.ttf', 'malgun.ttf', 'gulim.ttc', 'batang.ttc'];
+const chinese = ['msyhbd.ttc', 'msyh.ttc', 'msjhbd.ttc', 'msjh.ttc', 'simsun.ttc', 'mingliu.ttc'];
+
+function captionFontSelector(workDir: string, fallback: string, fontDir: string) {
+  const staged = new Map<string, string | undefined>();
+  return (text: string) => {
+    const candidates = /\p{Script=Hangul}/u.test(text) ? korean
+      : /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text) ? japanese
+      : /[\p{Script=Han}\p{Script=Bopomofo}]/u.test(text) ? [...chinese, ...japanese, ...korean]
+      : [];
+    for (const name of candidates) {
+      if (!staged.has(name)) {
+        const local = 'caption-' + name;
+        try {
+          fs.copyFileSync(path.join(fontDir, name), path.join(workDir, local));
+          staged.set(name, local);
+        } catch {
+          // Windows language fonts are optional and may be unavailable to this process.
+          staged.set(name, undefined);
+        }
+      }
+      const font = staged.get(name);
+      if (font) return font;
+    }
+    return fallback;
+  };
+}
+
 /** drawtext filters for captions, the hook lines and the end text. Text goes through files (expansion off), so nothing needs escaping. */
-export function textFilters(o: Pick<AssembleOpts, 'timeline' | 'style' | 'format' | 'size' | 'workDir' | 'fontFile' | 'intro' | 'outro'>): string[] {
+export function textFilters(o: Pick<AssembleOpts, 'timeline' | 'style' | 'format' | 'size' | 'workDir' | 'fontFile' | 'intro' | 'outro'>, fontDir = path.join(process.env.WINDIR ?? 'C:\Windows', 'Fonts')): string[] {
   if (!o.fontFile) return [];
   const { size, format, style } = o;
   const out: string[] = [];
-  const font = path.basename(o.fontFile);
+  const selectFont = captionFontSelector(o.workDir, path.basename(o.fontFile), fontDir);
   const safeW = size.width * (1 - format.safe.left - format.safe.right);
   // Sized from the short side, so 16:9 exports get the same text size as 9:16 ones instead of nearly double.
   const fontSize = Math.round(style.captions.size * Math.min(size.width, size.height));
@@ -780,6 +810,7 @@ export function textFilters(o: Pick<AssembleOpts, 'timeline' | 'style' | 'format
     const upper = opts.upper ?? style.captions.uppercase;
     const t = cleanCaption(upper ? text.toUpperCase() : text);
     if (!t) return;
+    const font = selectFont(t);
     const wrap = (sc: number) => wrapText(t, (safeW * 0.96) / (fontSize * sc), textEm);
     let lines = wrap(scale);
     // Shrink until it is at most three lines and fits the space it has (e.g. under the hook picture on a landscape export).
