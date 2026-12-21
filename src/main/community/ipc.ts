@@ -76,6 +76,18 @@ export function registerCommunityIpc(d: CommunityIpcDeps) {
     return d.client.feed({ sort, hero: typeof i.hero === 'string' && i.hero ? i.hero.slice(0, 40) : undefined, cursor: typeof i.cursor === 'string' ? i.cursor.slice(0, 100) : undefined });
   });
   guarded('community:heroes', () => d.client.heroes());
+  guarded('community:clipLinkId', (input: unknown) => {
+    // Match the canonical page URL literally, before URL parsing can normalize traversal or escapes.
+    const origin = d.client.serverUrl();
+    const link = typeof input === 'string' ? input.trim() : '';
+    const prefix = origin + '/c/';
+    const clipId = link.slice(prefix.length);
+    // The server generates clip IDs from 10 random bytes encoded as unpadded base64url.
+    if (!origin || !link.startsWith(prefix) || !/^[A-Za-z0-9_-]{14}$/.test(clipId)) {
+      throw new CommunityError('Paste a clip link from this Community server.', 'bad_url');
+    }
+    return clipId;
+  });
   guarded('community:clip', (clipId: unknown) => d.client.clip(id(clipId)));
   guarded('community:view', (clipId: unknown, seconds: unknown) => d.client.view(id(clipId), Math.max(0, Math.min(3600, Number(seconds) || 0))));
   guarded('community:react', (clipId: unknown, kind: unknown) => d.client.react(id(clipId), REACTION_KINDS.includes(kind as never) ? (kind as string) : null));

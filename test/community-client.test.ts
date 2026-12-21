@@ -254,6 +254,21 @@ test('IPC: disabled builds expose only {enabled:false}; enabled builds require c
     assert.equal(r.store.get().autoShare.enabled, false);
     const pub = await call('community:publish', { videoFile: clip1.videoFile, title: 'Via IPC', hero: 'Storm', visibility: 'unlisted', consent: consent() });
     assert.match(pub.pageUrl, /\/c\//);
+    const resolveLink = (value: unknown) => call('community:clipLinkId', value);
+    const url = new URL(pub.pageUrl);
+    const before = r.calls.fetch;
+    for (const invalid of [null, {}, url.pathname, 'https://example.org' + url.pathname,
+      url.origin + '.example.org' + url.pathname, url.origin + '@example.org' + url.pathname,
+      url.origin + '/other/..' + url.pathname, url.origin + '/c/%2F', pub.pageUrl.slice(0, -1),
+      pub.pageUrl + 'x', pub.pageUrl + '?x', pub.pageUrl + '#x', pub.pageUrl + '/more']) {
+      await assert.rejects(resolveLink(invalid), /Paste a clip link/);
+    }
+    const linkedId = await resolveLink(' ' + pub.pageUrl + ' ');
+    assert.equal(linkedId, pub.cloudId);
+    assert.equal(r.calls.fetch, before);
+    assert.equal((await call('community:clip', linkedId)).id, linkedId);
+    await call('community:delete', clip1.id);
+    await assert.rejects(call('community:clip', await resolveLink(pub.pageUrl)), /Clip not found/);
   } finally { await r.cleanup(); }
 });
 

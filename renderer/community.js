@@ -814,13 +814,30 @@
     for (const b of view.querySelectorAll('.community-subtab')) b.setAttribute('aria-selected', String(b.dataset.sub === sub && !openClip));
   }
 
+  function clipLinkForm() {
+    const input = el('input', { type: 'text', placeholder: 'Paste clip link', 'aria-label': 'Community clip link', required: true, autocomplete: 'off', spellcheck: false });
+    const submit = el('button', { type: 'submit', class: 'cf-pill', text: 'Open link' });
+    return el('form', { class: 'community-link-form', onsubmit: async (event) => {
+      event.preventDefault();
+      const generation = panelGeneration;
+      submit.disabled = true;
+      const id = await call('community:clipLinkId', input.value);
+      submit.disabled = false;
+      if (!id) { input.focus(); return; }
+      if (!input.isConnected || generation !== panelGeneration) return;
+      input.value = '';
+      openClip = id;
+      await renderSub(); // clipDetail fetches the clip with the current account's permissions.
+    } }, input, submit);
+  }
+
   function signedIn() {
     const a = state.account || {};
-    const subnav = el('div', { class: 'community-subnav', role: 'tablist', 'aria-label': 'Community sections' }, SUBS.map(([k, label]) => el('button', { type: 'button', role: 'tab', class: 'community-subtab', 'data-sub': k, 'aria-selected': String(sub === k), text: label, onclick: () => { sub = k; openClip = null; fail(''); void renderSub(); } })));
+    const subnav = el('div', { class: 'community-tabs', role: 'tablist', 'aria-label': 'Community sections' }, SUBS.map(([k, label]) => el('button', { type: 'button', role: 'tab', class: 'community-subtab', 'data-sub': k, 'aria-selected': String(sub === k), text: label, onclick: () => { sub = k; openClip = null; fail(''); void renderSub(); } })));
     panelHost = el('div', { class: 'community-panel-host', role: 'tabpanel' });
     const wrap = el('div', { class: 'community-signed' },
       el('div', { class: 'community-header' }, el('span', { class: 'community-avatar', 'aria-hidden': 'true', text: (a.displayName || '?')[0].toUpperCase() }), el('span', {}, el('h2', { text: 'Community' }), el('span', { class: 'community-note' }, 'Signed in as ', el('strong', { text: a.displayName })))),
-      betaBadge(), subnav, panelHost);
+      betaBadge(), el('div', { class: 'community-subnav' }, subnav, clipLinkForm()), panelHost);
     queueMicrotask(() => void renderSub());
     return wrap;
   }
