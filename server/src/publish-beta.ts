@@ -27,7 +27,7 @@ function parse(argv: string[]) {
 
 export async function publishBetaCli(argv: string[], env: NodeJS.ProcessEnv, out: CliOutput = console): Promise<number> {
   const o = parse(argv);
-  if (o.help || !argv.length) { out.log('Usage: publish-beta --installer <file.exe> [--version X] [--notes "text" | --notes-file file] [--allow-older] [--data-dir dir]\n       publish-beta --status | --unpublish'); return argv.length ? 0 : 1; }
+  if (o.help || !argv.length) { out.log('Usage: publish-beta --installer <SixStack-Beta-Setup-X.exe> [--version X] [--notes "text" | --notes-file file] [--allow-older] [--data-dir dir]\n       publish-beta --status | --unpublish'); return argv.length ? 0 : 1; }
   const dataDir = String(o['data-dir'] ?? env.COMMUNITY_DATA_DIR ?? '');
   if (!dataDir) throw new Error('Set COMMUNITY_DATA_DIR or pass --data-dir (the same directory the community service uses).');
   const store = new BetaUpdateStore(path.resolve(dataDir));
@@ -40,8 +40,11 @@ export async function publishBetaCli(argv: string[], env: NodeJS.ProcessEnv, out
   const installer = String(o.installer ?? '');
   if (!installer) throw new Error('--installer <file> is required.');
   const base = path.basename(installer);
-  const version = String(o.version ?? BETA_INSTALLER_NAME.exec(base)?.[1] ?? '');
-  if (!version) throw new Error('Pass --version (it could not be read from the file name).');
+  // Only the beta workflow's own installer (#79: SixStack-Beta-Setup-<version>.exe). A stable RivalsClipper-Setup-*.exe has a
+  // different app identity and would install beside the beta, so a renamed or stable file is refused rather than relabelled.
+  const version = BETA_INSTALLER_NAME.exec(base)?.[1];
+  if (!version) throw new Error(`${base} is not named SixStack-Beta-Setup-<version>.exe. Publish the installer from the decrypted beta artifact without renaming it.`);
+  if (o.version !== undefined && o.version !== version) throw new Error(`--version ${String(o.version)} does not match the version in the file name (${version}).`);
   const notes = o['notes-file'] ? fs.readFileSync(String(o['notes-file']), 'utf8') : String(o.notes ?? '');
   const m = await store.publishFile(installer, { version, notes, allowOlder: o['allow-older'] === true });
   out.log(`Published ${m.version}: ${m.size} bytes, sha256 ${m.sha256}. Signed-in testers will be offered it on their next check.`);

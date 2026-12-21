@@ -43,7 +43,9 @@ directory can change what testers receive.
      --notes "Slow-mo audio stays in sync; mic is off by default."
    ```
 
-   The version is read from the file name (override with `--version`). The tool checks the file looks like a Windows
+   The version is read from the file name, so publish the installer under the name the beta workflow gave it
+   (`SixStack-Beta-Setup-0.5.2-beta.N.exe`). A renamed file, a stable `RivalsClipper-Setup-*.exe` or a version that is not
+   `0.5.2-beta.N` is refused, and `--version`, if given, must match the name. The tool checks the file looks like a Windows
    executable, computes the SHA-256 and size itself, stores it as `beta-updates/installer-<sha256>.exe`, writes
    `beta-updates/manifest.json` last, and removes older installers. A version that is not newer than the published
    one is refused unless you pass `--allow-older` (rollback).
