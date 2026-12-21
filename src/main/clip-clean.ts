@@ -120,6 +120,10 @@ export function cleanClipData<T extends Pick<ClipSidecar, 'events' | 'hero' | 'h
   // display suggestion separate, including when a migrated clip is read again.
   const hero = heroOf({ hero: clip.hero, events });
   const out = { ...clip, events } as T;
+  // Denormalised counts for anything that reads the sidecar JSON without replaying the events (Finals only
+  // ever come from a confirmed `you -> victim` kill-feed row; assists are everything else you took part in).
+  (out as Pick<ClipSidecar, 'finals' | 'assists'>).finals = events.filter((e) => e.type === 'kill').length;
+  (out as Pick<ClipSidecar, 'finals' | 'assists'>).assists = events.filter((e) => e.type === 'assist').length;
   if (hero) out.hero = hero;
   else delete out.hero;
   const guess = !hero && !events.some(e => e.myHero) && normalizeHero(clip.hero ?? clip.heroGuess);

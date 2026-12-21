@@ -21,6 +21,8 @@ export interface ClipEvent {
   victim?: string;
   victimHero?: string;
   finalHit?: FinalHitEvidence;
+  /** Assist only: a KO-list pop-up with no `you -> victim` kill-feed row. You took part, but a Final is not proven. */
+  unconfirmed?: boolean;
   /** Reserved for an explicit HUD announcement or a supported atomic event, never inferred from a count. */
   teamWipeEvidence?: 'explicit-hud' | 'permitted-event';
   victimRole?: HeroRole;
@@ -76,6 +78,12 @@ export interface ClipSidecar {
   /** Epoch ms when the user favorited this clip; absent when not a favorite. */
   favoritedAt?: number;
   events: ClipEvent[];
+  /** Present on clips written by Beta 5 or later: kill events are Finals proven by a `you -> victim` feed row. */
+  finalsRule?: 'feed-row';
+  /** Finals (kill events) in this clip. Counts only; the events are the evidence. */
+  finals?: number;
+  /** Assists in this clip: KOs you took part in without a confirmed `you -> victim` kill-feed row. */
+  assists?: number;
   /** Your ult went from full to used within a few seconds of the first kill. */
   ultUsedBeforeKills: boolean;
   /** Match ended (with this outcome) shortly after the clip. Filled in at match end. */

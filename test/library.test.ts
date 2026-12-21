@@ -113,7 +113,7 @@ test('indexed query reports the current library total independently of its match
   for (const c of all) fs.writeFileSync(path.join(dir, `${c.id}.json`), JSON.stringify(c));
   const lib = new Library(() => dir);
   assert.deepEqual(lib.query({ hero: 'Magik', offset: 1, limit: 1 }), {
-    items: [magik], total: 2, libraryTotal: 3,
+    items: [{ ...magik, finals: 4, assists: 0 }], total: 2, libraryTotal: 3,
     summary: { hitDetections: 6, topHeroes: [{ value: 'Magik', count: 2 }], bestRuleScore: null },
   });
   fs.unlinkSync(path.join(dir, `${luna.id}.json`));

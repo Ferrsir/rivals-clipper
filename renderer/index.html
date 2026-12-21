@@ -84,7 +84,7 @@
         <details class="panel getting-started">
           <summary>Set up your first clip</summary>
           <ol><li>Review your library folder and audio settings. Microphone audio is optional.</li><li>Open Marvel Rivals and wait for the status to show an active replay buffer.</li><li>Use your manual clip hotkey or play a match. Check playback and audio before relying on automatic detection.</li></ol>
-          <p class="muted small">Finals (final hits) are detected from the screen and unverified. Strict multikill filtering is unavailable while gameplay validation continues. Local editing works without AI.</p>
+          <p class="muted small">Finals (final hits) are detected from the screen: a Final counts only when the kill feed shows your name on the left. Finals in clips recorded before Beta 5 are unverified. Strict multikill filtering is unavailable while gameplay validation continues. Local editing works without AI.</p>
           <button id="setupRecording" type="button">Review recording settings</button>
         </details>
         <div class="stats" aria-label="Matching clips across all pages">
@@ -117,7 +117,7 @@
           <select id="fLocalMatch" aria-label="Local match reference"><option value="">Any match reference</option></select>
           <button id="fFavorites" type="button" class="fav-filter" aria-pressed="false" title="Show only favorite clips">♥ Favorites <span id="fFavoritesCount">0</span></button>
           <select id="fType" aria-label="Mode"><option value="">All modes</option></select>
-          <select id="fKills" aria-label="Minimum Finals (final hits, unverified)">
+          <select id="fKills" aria-label="Minimum Finals (final hits)">
             <option value="0">Any Finals</option><option value="2">2+ Finals</option><option value="3">3+ Finals</option>
             <option value="4">4+ Finals</option><option value="5">5+ Finals</option><option value="6">6+ Finals</option>
           </select>
@@ -178,7 +178,7 @@
               <div class="pair">
                 <label class="field">Resolution
                   <select id="resolution">
-                    <option value="native">Match my monitor (recommended)</option>
+                    <option value="native">Match my monitor (best)</option>
                     <option value="1080p">1080p</option>
                     <option value="1440p">1440p</option>
                     <option value="2160p">4K</option>
@@ -214,7 +214,7 @@
               </div>
               <h3 class="group">Clip AI tagging</h3>
               <p class="muted small">Optional. Tagging sends clip stills and game details to the selected AI account, not audio or the entire video. Signing in does not turn it on.</p>
-              <button type="button" id="tagAuto" disabled>Allow automatic tagging</button>
+              <button type="button" id="tagAuto" class="settings-action" disabled>Allow automatic tagging</button>
               <p id="tagAutoStatus" class="muted small" role="status"></p>
 
               <h3 class="group"><svg><use href="#i-timer"/></svg>Timing</h3>
@@ -270,10 +270,10 @@
               <p class="muted small">HUD scale 1 means 100%. Change it only if you changed the HUD size in the game's settings.</p>
               <label class="check"><input type="checkbox" id="readScreenText"><span>Read names, streaks, map and match result from the screen</span></label>
               <p class="muted small">Video capture follows the Marvel Rivals game window. Recording waits while the window is unavailable.</p>
-              <label class="field">Game picture aspect ratio
-                <input type="number" id="hudAspect" min="0" max="5" step="0.01" data-number>
+              <label class="field">Game picture aspect ratio (override)
+                <input type="number" id="hudAspect" min="0" max="5" step="0.01" data-number aria-describedby="hudAspectHint">
               </label>
-              <p class="muted small">Use 0 for the whole game window. For black bars on both sides, enter the width of the picture divided by its height.</p>
+              <p class="muted small" id="hudAspectHint">0 = automatic (recommended). SixStack looks for black bars around the game picture when recording starts and whenever the window size changes, and crops them from clips. Enter the picture's width divided by its height (for example 2.39) only if automatic detection gets it wrong.</p>
               <label class="field">Video encoder
                 <select id="localEncoder">
                   <option value="auto">Automatic (picks the best one)</option>

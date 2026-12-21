@@ -1,5 +1,6 @@
 // Impact describes visible participation in a clip. The highlight score, match outcome,
 // hero, identities and AI commentary are deliberately absent from the inputs.
+import { buildV2 } from './score';
 import type { Fight, ImpactBand, ImpactEvidence, ImpactReason, ImpactReport, Suggestion } from '../../shared/impact';
 
 const GAP = 7;
@@ -116,5 +117,5 @@ export function buildReport(e: ImpactEvidence): ImpactReport {
       'No personal final hit, assist or death could be established in this clip.';
   const byTime = (a: { t?: number }, b: { t?: number }) => (a.t ?? 0) - (b.t ?? 0);
   const tips = suggestions.filter((s, i) => suggestions.findIndex((x) => x.rule === s.rule) === i).slice(0, 4);
-  return { band, confidence, headline, fights, reasons: reasons.sort(byTime), suggestions: tips.sort(byTime), unknowns, points };
+  return { band, confidence, headline, fights, reasons: reasons.sort(byTime), suggestions: tips.sort(byTime), unknowns, points, v2: buildV2(e, { fights }) };
 }

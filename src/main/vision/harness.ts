@@ -124,8 +124,13 @@ export interface HarnessOptions {
   fps?: number;
   ocr?: boolean;
   playerName?: string;
+  /** Default true: a KO with no readable victim name is dropped. Matches live capture. */
+  strictKills?: boolean;
   startSec?: number;
   durationSec?: number;
+  /** Hero portraits from earlier runs (like the app's saved memory) and a hook to collect new ones. */
+  portraits?: Record<string, string[]>;
+  onPortraitsLearned?: (portraits: Record<string, string[]>) => void;
   onProgress?: (seconds: number) => void;
 }
 
@@ -143,7 +148,11 @@ export async function runHarness(o: HarnessOptions): Promise<HarnessReport> {
   let gameType: string | undefined;
   const practiceKills: number[] = [];
   const sink: EventSink = {
-    gameEvent: (key, value, at, finalHit) => {
+    gameEvent: (key, value, at, finalHit, replaces) => {
+      if (replaces) {
+        const i = events.findIndex((e) => e.type === 'assist' && e.value === replaces);
+        if (i >= 0) events.splice(i, 1);
+      }
       events.push({ type: key, t: (at - base) / 1000, value, finalHit, emittedAt: currentTime });
       if (key === 'match_start') gameType = undefined;
       if (key === 'kill' && gameType === 'Practice') practiceKills.push((at - base) / 1000);
@@ -168,7 +177,9 @@ export async function runHarness(o: HarnessOptions): Promise<HarnessReport> {
     playerName: o.playerName ?? labels.playerName,
     strictPlayerName: o.playerName ?? labels.playerName,
     hudVerified: true,
-    strictKills: true,
+    strictKills: o.strictKills ?? true,
+    portraits: o.portraits,
+    onPortraitsLearned: o.onPortraitsLearned,
   });
   const src = new FrameSource(o.ffmpeg, frameSourceArgs(layout, fps, { kind: 'file', path: o.video, startSec: o.startSec, durationSec: o.durationSec }), layout);
   let frames = 0;

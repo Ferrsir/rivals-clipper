@@ -1,5 +1,5 @@
 import os from 'node:os';
-import { BetaDiagnostics, isBetaVersion, feedbackFiles, zip } from './beta';
+import { BetaDiagnostics, isBetaVersion, feedbackFiles, readStableSettings, zip } from './beta';
 import { allowPermission, isAppPage, isExternalLink } from './window-guard';
 // SixStack main process (internal ids such as the appId and profile folder keep the old name so upgrades keep their data).
 // Listens to Overwolf GEP for Marvel Rivals (or, in local mode, watches the screen for kills),
@@ -9,6 +9,7 @@ import { allowPermission, isAppPage, isExternalLink } from './window-guard';
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
+import type { AssistSignal } from './vision/fusion';
 import type { ClipEvent, ClipSidecar, FinalHitEvidence, HeroRole } from '../shared/types';
 import { AiProvider, checkStatus, createAiClient, login, logout, openInstaller } from './ai-auth';
 import { clipFileName, isClipFile, sidecarPath, updateSidecar, writeSidecar } from './clip-store';
@@ -70,7 +71,13 @@ let win: BrowserWindow | undefined;
 // Remembers where the library lives if you move it off F:.
 const rootPointer = path.join(app.getPath('userData'), 'library-root.txt');
 let settings: Settings = loadSettings(readRootPointer());
-if (beta && !fs.existsSync(paths(settings.rootFolder).settings)) settings = { ...settings, ...betaDefaultSettings(), recordMic: false, useMicInReelsByDefault: false };
+let importedFromStable: string[] = [];
+if (beta && !fs.existsSync(paths(settings.rootFolder).settings)) {
+  // A fresh beta profile starts from the stable install's player name, picture aspect, HUD scale and detection rate (read-only).
+  const stable = readStableSettings(path.join(app.getPath('appData'), 'Rivals Clipper'), DEFAULT_SETTINGS.rootFolder);
+  importedFromStable = Object.keys(stable ?? {});
+  settings = { ...settings, ...betaDefaultSettings(), ...stable, recordMic: false, useMicInReelsByDefault: false };
+}
 const tagConsent = new AiTagConsent(path.join(app.getPath('userData'), 'clip-tagging-consent.json'));
 let tagLifetime = new AbortController();
 
@@ -111,7 +118,7 @@ const detector = new ScreenDetector({
   log: (msg, extra) => status(msg, extra),
   dataDir: () => app.getPath('userData'),
   sink: {
-    gameEvent: (key, value, at, finalHit) => engine === 'local' && onGameEvent('screen', key, value, at, finalHit),
+    gameEvent: (key, value, at, finalHit, replaces) => engine === 'local' && onGameEvent('screen', key, value, at, finalHit, replaces),
     infoUpdate: (feature, key, value) => engine === 'local' && onInfoUpdate(feature, key, value),
   },
 });
@@ -473,7 +480,7 @@ function onClipSaved(video: SavedVideo, clip: PendingClip) {
     }
     const k = final.events.filter((e) => e.type === 'kill').length;
     const a = final.events.filter((e) => e.type === 'assist').length;
-    status(`Saved ${k}-kill${a ? `, ${a}-assist` : ''} clip (score ${final.score})`);
+    status(`Saved clip: ${[k ? `${k} Final${k === 1 ? '' : 's'}` : '', a ? `${a} Assist${a === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ') || 'no Finals'} (score ${final.score})`);
     pushClip(final);
     if (approvedAtSave && !approvedAtSave.signal.aborted && isClipFile(final.videoFile, paths(approvedAtSave.rootFolder).clips)) {
       tagger.enqueue(final.videoFile, approvedAtSave);
@@ -630,12 +637,25 @@ function handleFilteredKill(at: number, total: number, finalHit: FinalHitEvidenc
   }
 }
 
-function handleKill(now: number, total?: number, finalHit?: FinalHitEvidence) {
-  handleMoment('kill', now, total, undefined, finalHit);
+function handleKill(now: number, total?: number, finalHit?: FinalHitEvidence, replaces?: AssistSignal) {
+  handleMoment('kill', now, total, replaces, finalHit);
+}
+
+// The detector passes the very same object back when OCR confirms a provisional assist.
+const provisional = new WeakMap<AssistSignal, ClipEvent>();
+
+function recordAssist(clip: PendingClip, at: number, signal?: AssistSignal) {
+  const event: ClipEvent = { type: 'assist', at, myHero: state.myHero,
+    victim: typeof signal?.victim === 'string' ? signal.victim : undefined };
+  if (signal?.unconfirmed === true) {
+    event.unconfirmed = true;
+    provisional.set(signal, event);
+  }
+  clip.events.push(event);
 }
 
 /** One of your final hits or (when clipAssists is on) assists: starts or extends a clip. */
-function handleMoment(type: 'kill' | 'assist', now: number, total?: number, victim?: string, finalHit?: FinalHitEvidence) {
+function handleMoment(type: 'kill' | 'assist', now: number, total?: number, signal?: AssistSignal, finalHit?: FinalHitEvidence) {
   const notPlaying = state.notPlaying(now);
   if (notPlaying) {
     // Dead and watching a teammate, spectating or a replay: that KO isn't yours.
@@ -654,7 +674,7 @@ function handleMoment(type: 'kill' | 'assist', now: number, total?: number, vict
   }
   const autoClip = type === 'kill' || settings.clipAssists;
   if (!autoClip) {
-    pending?.events.push({ type: 'assist', at: now, victim, myHero: state.myHero });
+    if (pending) recordAssist(pending, now, signal);
     return;
   }
   if (!settings.clipPractice && isPracticeMode(state.context)) {
@@ -678,8 +698,12 @@ function handleMoment(type: 'kill' | 'assist', now: number, total?: number, vict
   // Still record the kill into a clip that is already recording (e.g. a manual one in practice).
   // Wait briefly so the matching kill_feed line (with the victim) has arrived.
   const clip = pending;
-  if (clip && type === 'assist') clip.events.push({ type: 'assist', at: now, victim, myHero: state.myHero });
+  if (clip && type === 'assist') recordAssist(clip, now, signal);
   else if (clip) {
+    // The kill-feed row was read late: the KO already saved as an unconfirmed assist was this Final.
+    const original = signal && provisional.get(signal);
+    const i = original ? clip.events.indexOf(original) : -1;
+    if (i >= 0) clip.events.splice(i, 1);
     const event = state.describeKill(total, now);
     clip.events.push(event);
     setTimeout(() => {
@@ -707,18 +731,18 @@ function handleManualClip() {
 // ---------- GEP ----------
 
 /** `at` is when it happened: screen detection reports events a moment after they showed on screen. */
-function onGameEvent(feature: string, key: string, value: unknown, at = Date.now(), finalHit?: FinalHitEvidence) {
+function onGameEvent(feature: string, key: string, value: unknown, at = Date.now(), finalHit?: FinalHitEvidence, replaces?: AssistSignal) {
   if (quitting) return;
   const now = at;
   log.write('event', { feature, key, value, ...(feature === 'screen' ? { at, lateMs: Date.now() - at } : {}) });
   switch (key) {
     case 'kill':
       // The fifth argument is internal to our real screen detector; SDK and legacy counters have no proof.
-      handleKill(now, Number(parseMaybeJson(value)) || undefined, engine === 'local' && feature === 'screen' ? finalHit : undefined);
+      handleKill(now, Number(parseMaybeJson(value)) || undefined, engine === 'local' && feature === 'screen' ? finalHit : undefined, replaces);
       break;
     case 'assist': {
-      const v = parseMaybeJson<{ victim?: string }>(value);
-      handleMoment('assist', now, undefined, v && typeof v === 'object' && typeof v.victim === 'string' ? v.victim : undefined);
+      const v = parseMaybeJson<AssistSignal>(value);
+      handleMoment('assist', now, undefined, v && typeof v === 'object' ? v : undefined);
       break;
     }
     case 'death':
@@ -1197,7 +1221,8 @@ if (overwolf) {
     readyPackages.add(packageName);
     if (readyPackages.has('gep') && readyPackages.has('recorder') && packagesProblem) {
       packagesProblem = undefined;
-      status(lastStatus);
+      if (importedFromStable.length) status(`First run: copied your ${importedFromStable.map((k) => ({ playerName: 'player name', hudAspect: 'picture aspect', hudScale: 'HUD scale', detectionFps: 'detection rate' } as Record<string, string>)[k] ?? k).join(', ')} from the stable app (read-only)`);
+  else status(lastStatus);
     }
     if (packageName === 'gep') setupGep();
     if (packageName === 'recorder') setupRecorder();

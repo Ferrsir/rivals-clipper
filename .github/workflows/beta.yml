@@ -45,7 +45,7 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
         run: |
           # Keep PE resource editing enabled so the unsigned app gets the 6S icon.
-          npm run dist -- --config.extraMetadata.version=0.5.2-beta.${{ github.run_number }} --config.appId=com.ferris.rivalsclipper.beta --config.productName="Rivals Clipper Beta" --config.nsis.shortcutName="SixStack Beta" --config.nsis.uninstallDisplayName="SixStack Beta" --config.win.artifactName='RivalsClipperBeta-Setup-${version}.${ext}' --config.win.signExecutable=false
+          npm run dist -- --config.extraMetadata.version=0.5.2-beta.${{ github.run_number }} --config.appId=com.ferris.rivalsclipper.beta --config.productName="SixStack Beta" --config.nsis.shortcutName="SixStack Beta" --config.nsis.uninstallDisplayName="SixStack Beta" --config.win.artifactName='SixStack-Beta-Setup-${version}.${ext}' --config.win.signExecutable=false
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - run: node scripts/verify-package.cjs
         env:

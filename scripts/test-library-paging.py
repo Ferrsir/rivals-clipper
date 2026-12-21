@@ -148,7 +148,7 @@ window.clipper = {
                     expect(page.locator("#stat"+field)).to_have_text(value)
             stats("201","400","Tie (3)","45")
             expect(page.locator(".stat.pink .stat-label")).to_have_text("Finals")
-            expect(cards.nth(1).locator(".watch")).to_have_attribute("aria-label",re.compile(r"final hits? \(unverified\)|no final hits logged"))
+            expect(cards.nth(1).locator(".watch")).to_have_attribute("aria-label",re.compile(r"final hits?|no final hits logged"))
             expect(page.locator("#statKillsDetail")).to_have_text("Unverified clip data")
             expect(page.locator("#statHero")).to_have_attribute("title","Luna Snow, Magik, Storm")
             screenshot(page,"library-first-page.png")

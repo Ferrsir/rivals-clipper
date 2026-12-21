@@ -75,9 +75,14 @@ function renderDetection(s) {
 
 // Older clips record generic kill signals, not proof of a final hit.
 const finalHits = (c) => c.events.filter((e) => e.type === 'kill');
+// Beta 5+ clips count a Final only from a `you -> victim` kill-feed row; older clips stay unverified.
+const finalsConfirmed = (c) => c.finalsRule === 'feed-row';
 // "Finals" are final hits (kills), what SixStack tracks. Screen readers hear "final hits".
-const hitLabel = (n) => n ? n + (n === 1 ? ' Final' : ' Finals') + ' (unverified)' : 'No Finals logged';
-const hitAria = (n) => n ? n + (n === 1 ? ' final hit' : ' final hits') + ' (unverified)' : 'no final hits logged';
+// Assists are KOs you took part in without a kill-feed row naming you as the finisher: never counted as Finals.
+const assistsOf = (c) => c.events.filter((e) => e.type === 'assist');
+const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+const hitLabel = (n, a = 0) => [n ? plural(n, 'Final', 'Finals') : '', a ? plural(a, 'Assist', 'Assists') : ''].filter(Boolean).join(' · ') || 'No Finals logged';
+const hitAria = (n, a = 0) => [n ? plural(n, 'final hit', 'final hits') : '', a ? plural(a, 'assist', 'assists') : ''].filter(Boolean).join(', ') || 'no final hits logged';
 // Keep the stored tag and its filter. It is a scoring heuristic, not a confirmed match outcome.
 const tagLabel = (tag) => tag === 'team-wipe' ? 'Wipe tag (unverified)' : tag;
 
@@ -92,11 +97,14 @@ function watchClip(c) {
   video.src = 'file:///' + normalized.split('/').map((part, i) => i === 0 && /^[A-Z]:$/i.test(part) ? part : encodeURIComponent(part)).join('/');
   const hits = finalHits(c);
   const manualTitle = c.userDetails?.title ? `${c.userDetails.title} — ` : '';
-  $('clipTitle').textContent = `${manualTitle}${displayHero(c)} · ${hitLabel(hits.length)}${c.match.map ? ` · ${c.match.map}` : ''}`;
-  $('clipMarkers').replaceChildren(...hits.map((e, i) => {
+  $('clipTitle').textContent = `${manualTitle}${displayHero(c)} · ${hitLabel(hits.length, assistsOf(c).length)}${hits.length && !finalsConfirmed(c) ? ' (unverified)' : ''}${c.match.map ? ` · ${c.match.map}` : ''}`;
+  const assistEvents = assistsOf(c);
+  const markers = [...hits.map((e, i) => ({ e, label: `Final ${i + 1}${finalsConfirmed(c) ? '' : ' (unverified)'}` })), ...assistEvents.map((e, i) => ({ e, label: `Assist ${i + 1}` }))]
+    .sort((a, b) => a.e.at - b.e.at);
+  $('clipMarkers').replaceChildren(...markers.map(({ e, label }) => {
     const button = document.createElement('button');
     const seconds = Math.max(0, (e.at - c.startTimeEpoch) / 1000);
-    button.textContent = `Final ${i + 1} (unverified) · ${seconds.toFixed(1)}s`;
+    button.textContent = `${label} · ${seconds.toFixed(1)}s`;
     button.onclick = () => { video.currentTime = Math.max(0, seconds - 0.5); void video.play().catch(() => {}); };
     return button;
   }));
@@ -237,12 +245,13 @@ function clipRow(c) {
   const tags = c.tags.filter((t) => !t.includes(':'));
   const hasMic = c.audioTracks.length > 1;
   const tier = kills >= 5 ? 'k5' : kills >= 2 ? `k${kills}` : '';
-  const untalliedClip = c.events.some((e) => e.type === 'assist') ? 'Assist clip' : c.trigger === 'manual' ? 'Manual clip' : 'No Finals logged';
-  const killLabel = kills ? hitLabel(kills) : untalliedClip;
-  const clipKind = !kills && untalliedClip === 'Assist clip' ? 'assist clip' : !kills && untalliedClip === 'Manual clip' ? 'manual clip' : 'clip';
+  const assists = assistsOf(c).length;
+  const untalliedClip = c.trigger === 'manual' ? 'Manual clip' : 'No Finals logged';
+  const killLabel = kills || assists ? hitLabel(kills, assists) : untalliedClip;
+  const clipKind = !kills && assists ? 'assist clip' : !kills && untalliedClip === 'Manual clip' ? 'manual clip' : 'clip';
   const dur = `${Math.floor(c.durationMs / 60000)}:${String(Math.floor(c.durationMs / 1000) % 60).padStart(2, '0')}`;
   li.innerHTML = `
-    <button class="watch thumb" title="Watch this clip" aria-label="Watch ${clipKind}, ${hitAria(kills)}, ${dur}">
+    <button class="watch thumb" title="Watch this clip" aria-label="Watch ${clipKind}, ${hitAria(kills, assists)}, ${dur}">
       <img class="clip-cover" loading="lazy" alt="" src="file:///${esc(c.videoFile.replace(/\\/g, '/').replace(/\.mp4$/i, '.cover.jpg'))}">
       <span class="kills ${tier}">${killLabel}</span>
       <span class="play"><svg><use href="#i-play"/></svg></span>

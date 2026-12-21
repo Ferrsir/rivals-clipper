@@ -19,6 +19,18 @@ export function portraitError(a: Uint8Array, b: Uint8Array): number | undefined 
   return mean(samples.map((v, i) => Math.abs((v - ma) / spread - (expected[i] - mb) / refSpread)));
 }
 
+/** Per-pixel median of several frames of the same portrait (drops a moving background, keeps the face). */
+export function medianPortrait(frames: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(frames[0].length);
+  const px = new Array<number>(frames.length);
+  for (let i = 0; i < out.length; i++) {
+    for (let f = 0; f < frames.length; f++) px[f] = frames[f][i];
+    px.sort((a, b) => a - b);
+    out[i] = px[px.length >> 1];
+  }
+  return out;
+}
+
 const MATCH = 0.32;
 /** Another hero's portrait must look clearly worse than the best one. */
 const MARGIN = 0.04;
