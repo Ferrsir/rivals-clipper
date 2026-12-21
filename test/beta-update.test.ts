@@ -18,7 +18,7 @@ const tmp = (p: string) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 const sha = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex');
 /** A fake installer: a Windows-looking header and 1.5 MB of filler, unique per seed. */
 const installer = (seed: string) => Buffer.concat([Buffer.from('MZ'), crypto.createHash('sha256').update(seed).digest(), Buffer.alloc(1_500_000, seed.charCodeAt(0))]);
-function localInstaller(seed: string, name = 'RivalsClipperBeta-Setup-0.5.2-beta.6.exe') {
+function localInstaller(seed: string, name = 'SixStack-Beta-Setup-0.5.2-beta.6.exe') {
   const file = path.join(tmp('beta-src-'), name);
   const bytes = installer(seed);
   fs.writeFileSync(file, bytes);
@@ -40,10 +40,10 @@ test('manifests are validated and installer names cannot carry a path', () => {
   for (const bad of [{ ...ok, version: '../../x' }, { ...ok, version: '0.5.2-beta.6/../x' }, { ...ok, sha256: 'A'.repeat(64) }, { ...ok, sha256: 'a'.repeat(63) }, { ...ok, size: 0 }, { ...ok, size: 2 ** 40 }, null, [], 'x'])
     assert.equal(parseBetaManifest(bad), undefined);
   assert.ok(BETA_INSTALLER_NAME.test(betaInstallerName('0.5.2-beta.6')));
-  assert.ok(!BETA_INSTALLER_NAME.test('RivalsClipperBeta-Setup-..\\evil.exe'));
+  assert.ok(!BETA_INSTALLER_NAME.test('SixStack-Beta-Setup-..\\evil.exe'));
   assert.ok(!INSTALLER_NAME.test(betaInstallerName('0.5.2-beta.6')), 'the stable updater never accepts a beta installer');
-  assert.throws(() => installerCommand(1, 'C:\\t\\RivalsClipperBeta-Setup-0.5.2-beta.6.exe', 'a'.repeat(64), 5), /Invalid installer receipt/);
-  assert.match(installerCommand(1, 'C:\\t\\RivalsClipperBeta-Setup-0.5.2-beta.6.exe', 'a'.repeat(64), 5, BETA_INSTALLER_NAME), /Start-Process/);
+  assert.throws(() => installerCommand(1, 'C:\\t\\SixStack-Beta-Setup-0.5.2-beta.6.exe', 'a'.repeat(64), 5), /Invalid installer receipt/);
+  assert.match(installerCommand(1, 'C:\\t\\SixStack-Beta-Setup-0.5.2-beta.6.exe', 'a'.repeat(64), 5, BETA_INSTALLER_NAME), /Start-Process/);
 });
 
 // ---------- server ----------
@@ -210,7 +210,7 @@ test('client: on confirmation it downloads, verifies the SHA-256 and starts the 
   assert.equal(r.quits, 1);
   assert.ok(r.states.some((x) => x.phase === 'downloading'));
   assert.ok(r.states.some((x) => x.phase === 'ready'));
-  const saved = path.join(r.dir, 'RivalsClipperBeta-Setup-0.5.2-beta.6.exe');
+  const saved = path.join(r.dir, 'SixStack-Beta-Setup-0.5.2-beta.6.exe');
   assert.equal(sha(fs.readFileSync(saved)), sha(bytes));
   assert.equal(r.spawned.length, 1);
   assert.match(r.spawned[0][0], /powershell\.exe$/i);
@@ -254,7 +254,7 @@ test('client: a download that cannot be written fails cleanly instead of crashin
   await store().publishFile(file, { version: '0.5.2-beta.6' });
   const r = await rig();
   // The installer's .part path is a directory, so the write stream errors as soon as it opens.
-  fs.mkdirSync(path.join(r.dir, 'RivalsClipperBeta-Setup-0.5.2-beta.6.exe.part'));
+  fs.mkdirSync(path.join(r.dir, 'SixStack-Beta-Setup-0.5.2-beta.6.exe.part'));
   await r.updater.check();
   const s = await r.updater.install();
   assert.equal(s.phase, 'error');
@@ -312,7 +312,7 @@ test('client: the cached installer is hashed again before it runs, so a swapped 
   r.busy.clipping = true;
   await r.updater.check();
   await r.updater.install();
-  fs.writeFileSync(path.join(r.dir, 'RivalsClipperBeta-Setup-0.5.2-beta.6.exe'), Buffer.concat([Buffer.from('MZ'), Buffer.alloc(1_500_040, 7)]));
+  fs.writeFileSync(path.join(r.dir, 'SixStack-Beta-Setup-0.5.2-beta.6.exe'), Buffer.concat([Buffer.from('MZ'), Buffer.alloc(1_500_040, 7)]));
   r.busy.clipping = false;
   await r.updater.idle();
   assert.equal(r.spawned.length, 0);

@@ -11,7 +11,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { BETA_VERSION, MAX_BETA_INSTALLER_BYTES, MAX_BETA_NOTES, compareBetaVersions, parseBetaManifest, type BetaManifest } from '../../src/shared/beta-update';
+import { betaInstallerName, BETA_VERSION, MAX_BETA_INSTALLER_BYTES, MAX_BETA_NOTES, compareBetaVersions, parseBetaManifest, type BetaManifest } from '../../src/shared/beta-update';
 import { ApiError, type AppCtx } from './kit';
 
 export class BetaUpdateStore {
@@ -97,7 +97,7 @@ export function registerBetaUpdates(c: AppCtx, store = new BetaUpdateStore(c.con
     const stream = fs.createReadStream(store.installerFile(m.sha256));
     ctx.res.writeHead(200, {
       'content-type': 'application/octet-stream', 'content-length': String(m.size), 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
-      'content-disposition': `attachment; filename="RivalsClipperBeta-Setup-${m.version}.exe"`,
+      'content-disposition': `attachment; filename="${betaInstallerName(m.version)}"`,
     });
     stream.on('error', () => ctx.res.destroy());
     ctx.res.on('close', () => stream.destroy());

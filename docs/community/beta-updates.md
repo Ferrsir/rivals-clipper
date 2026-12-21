@@ -8,6 +8,8 @@ never talk to this endpoint.
 
 ## What testers see
 
+Beta 4 and earlier require a one-time manual install of Beta 5. From Beta 5 onward, sign in to Community and use **Check for updates** in Settings.
+
 - With a community session, the app checks 15 seconds after start and every 6 hours (or on **Check for updates**).
 - A newer beta shows a banner on every tab and a card in Settings with the release notes.
 - Nothing downloads or installs until the person confirms. After the confirmation the app downloads the installer
@@ -29,15 +31,15 @@ directory can change what testers receive.
 
 1. Run the **Private beta artifact** workflow, download `SixStack-private-beta-N` and decrypt it with your age key
    (`age -d -i key.txt SixStack-Beta.zip.age > SixStack-Beta.zip`), then unzip it. Verify against `SHA256SUMS.txt`.
-2. Copy the installer (`RivalsClipperBeta-Setup-<version>.exe`) to the server, e.g.
-   `scp RivalsClipperBeta-Setup-0.5.2-beta.6.exe aurora:~/`.
+2. Copy the installer (`SixStack-Beta-Setup-<version>.exe`) to the server, e.g.
+   `scp SixStack-Beta-Setup-0.5.2-beta.6.exe aurora:~/`.
 3. On the server, as the user the service runs as, with the service's data directory:
 
    ```sh
    cd "$HOME/sixstack"
    npm run server:build
    COMMUNITY_DATA_DIR=/path/to/community-data \
-     node dist-server/server/src/publish-beta.js --installer ~/RivalsClipperBeta-Setup-0.5.2-beta.6.exe \
+     node dist-server/server/src/publish-beta.js --installer ~/SixStack-Beta-Setup-0.5.2-beta.6.exe \
      --notes "Slow-mo audio stays in sync; mic is off by default."
    ```
 

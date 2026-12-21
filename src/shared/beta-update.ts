@@ -21,8 +21,8 @@ export const BETA_VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[0-9A-Za-z]+(?:\.[0-9
 export const MAX_BETA_INSTALLER_BYTES = 1024 * 1024 * 1024;
 export const MAX_BETA_NOTES = 4000;
 /** The only file name the client saves a beta installer under (the version is validated, so no path can sneak in). */
-export const betaInstallerName = (version: string) => `RivalsClipperBeta-Setup-${version}.exe`;
-export const BETA_INSTALLER_NAME = /^RivalsClipperBeta-Setup-\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+){0,3})?\.exe$/;
+export const betaInstallerName = (version: string) => `SixStack-Beta-Setup-${version}.exe`;
+export const BETA_INSTALLER_NAME = /^SixStack-Beta-Setup-(\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+){0,3})?)\.exe$/;
 
 /** A manifest from the server, or undefined when it is missing or malformed. */
 export function parseBetaManifest(raw: unknown): BetaManifest | undefined {

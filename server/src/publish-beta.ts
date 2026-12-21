@@ -1,7 +1,7 @@
 /**
  * Owner-only CLI: publish (or withdraw) the private-beta installer that testers get from the in-app updater.
  * Run on the server host as the user the service runs as:
- *   node dist-server/server/src/publish-beta.js --installer /path/RivalsClipperBeta-Setup-0.5.2-beta.6.exe --notes "What changed"
+ *   node dist-server/server/src/publish-beta.js --installer /path/SixStack-Beta-Setup-0.5.2-beta.6.exe --notes "What changed"
  *   node dist-server/server/src/publish-beta.js --status | --unpublish
  * The data directory comes from COMMUNITY_DATA_DIR (same as the service) or --data-dir. See docs/community/beta-updates.md.
  */
@@ -40,7 +40,7 @@ export async function publishBetaCli(argv: string[], env: NodeJS.ProcessEnv, out
   const installer = String(o.installer ?? '');
   if (!installer) throw new Error('--installer <file> is required.');
   const base = path.basename(installer);
-  const version = String(o.version ?? (BETA_INSTALLER_NAME.test(base) ? base.slice('RivalsClipperBeta-Setup-'.length, -'.exe'.length) : ''));
+  const version = String(o.version ?? BETA_INSTALLER_NAME.exec(base)?.[1] ?? '');
   if (!version) throw new Error('Pass --version (it could not be read from the file name).');
   const notes = o['notes-file'] ? fs.readFileSync(String(o['notes-file']), 'utf8') : String(o.notes ?? '');
   const m = await store.publishFile(installer, { version, notes, allowOlder: o['allow-older'] === true });
