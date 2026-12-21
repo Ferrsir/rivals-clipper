@@ -4,6 +4,7 @@ import http from 'node:http';
 import { isIP } from 'node:net';
 import { CONSENT_TEXT_VERSION, MAX_BIO_LENGTH, MAX_TITLE_LENGTH, MIN_AGE, SIGN_IN_ERRORS, TERMS_VERSION, canChangeVisibility, validateDisplayName, validateGameUsername, validatePublishRequest, type ClipVisibility, type PublishClipRequest, type ReportReason } from '../../src/shared/community';
 import { registerAdmin } from './admin';
+import { registerBetaUpdates } from './beta-updates';
 import type { ServerConfig } from './config';
 import type { Db } from './db';
 import { ApiError, DAY, dayKey, newId, sha, type AppCtx, type AuthMode, type Ctx, type Handler, type Row } from './kit';
@@ -606,6 +607,7 @@ export function createApp(deps: Deps) {
   const social = registerSocial(ctx);
   registerAdmin(ctx, { providers: providers.map((p) => p.id), social });
   registerPages(ctx, social);
+  registerBetaUpdates(ctx);
   add('GET', '/terms', 'none', (c) => htmlOut(c.res, 200, renderPolicyPage('terms', config)));
   add('GET', '/privacy', 'none', (c) => htmlOut(c.res, 200, renderPolicyPage('privacy', config)));
 

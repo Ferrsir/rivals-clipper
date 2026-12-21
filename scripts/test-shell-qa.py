@@ -183,6 +183,12 @@ def run():
             expect(status).to_have_text("Not saved. read-only"); expect(page.locator("#recordMic")).to_be_checked()
             page.evaluate("window.qaFailSave=false"); page.locator("#settingsRetry").click()
             expect(status).to_have_text("Saved"); expect(page.locator("#settingsRetry")).to_be_hidden()
+            # The mic is opt-in: its device and reel choices only matter while it is on.
+            expect(page.locator("#micDeviceId")).to_be_enabled()
+            page.locator("#recordMic").uncheck()
+            expect(page.locator("#micDeviceId")).to_be_disabled(); expect(page.locator("#useMicInReelsByDefault")).to_be_disabled()
+            expect(page.locator("#micHint")).to_contain_text("Microphone recording is off")
+            expect(status).to_have_text("Saved", timeout=5000)
             page.evaluate("window.qaFailUpdate=true")
             page.locator("#updateCheck").click()
             expect(page.locator(".toast.error")).to_contain_text("Update problem: GitHub could not be reached.")
@@ -198,7 +204,12 @@ def run():
             expect(dialog).to_be_hidden()
             assert [c for c in page.evaluate("qa.calls") if c[0] == "update:install"]
             assert not page.evaluate("qa.dialogs")
+            # Private beta: the same update also shows as a banner on every tab; stable builds never show it.
+            page.evaluate("qaPushUpdate({channel:'beta',phase:'available',current:'0.5.2-beta.5',latest:'0.5.2-beta.6',notes:'Sound fix'})")
+            expect(page.locator("#updateBanner")).to_contain_text("Update available: beta 0.5.2-beta.6")
+            expect(page.locator("#updateNotes")).to_contain_text("Sound fix")
             page.evaluate("qaPushUpdate({phase:'available',current:'0.5.1',latest:'0.5.2'})")
+            expect(page.locator("#updateBanner")).to_be_hidden()
             shots(page, "04-settings")
 
             # ---------- studio (production handlers) ----------

@@ -40,6 +40,7 @@ import { judgeClip, killWhileDead, scanDeathScreen, trimClipFile } from './clip-
 import { registerImpact } from './impact/register';
 import { IMPACT_AI_NOTICE } from './impact/ai-overview';
 import { Updater } from './updater';
+import { BetaUpdater, type UpdaterLike } from './beta-updater';
 import { setupCommunity } from './community/electron';
 import { betaDefaultSettings } from '../shared/entitlements';
 
@@ -152,9 +153,8 @@ export const library = new Library(() => paths(settings.rootFolder).clips);
 /** Check for updates / Update: pulls the latest GitHub release and installs it once nothing is recording. */
 /** Windows is logging off or shutting down: a queued update must not start an installer now. */
 let sessionEnding = false;
-const updater = new Updater({
+const updateDeps = {
   currentVersion: app.getVersion(),
-  downloadDir: path.join(app.getPath('temp'), 'rivals-clipper-update'),
   installDir: path.dirname(app.getPath('exe')),
   libraryFolder: () => settings.rootFolder,
   // In built-in mode the process watcher is the truth: gameRunning alone can be left set when a recorder
@@ -163,10 +163,14 @@ const updater = new Updater({
   quit: () => app.quit(),
   sessionEnding: () => sessionEnding,
   // Into the app's event log (in the library's logs folder), with everything else worth diagnosing.
-  log: (line) => log?.write('update', { line }),
-  onChange: (s) => sendIfOpen(win, 'update-status', s),
+  log: (line: string) => log?.write('update', { line }),
   packaged: app.isPackaged,
-});
+};
+// Stable builds update from the public GitHub release, exactly as before. Beta builds never do: their installers are
+// private, so they ask the community server instead (beta-updater.ts) and only install after the person confirms.
+const updater: UpdaterLike = beta
+  ? new BetaUpdater({ ...updateDeps, downloadDir: path.join(app.getPath('temp'), 'rivals-clipper-beta-update'), onChange: (s) => sendIfOpen(win, 'update-status', s), session: () => community?.betaUpdateSession() })
+  : new Updater({ ...updateDeps, downloadDir: path.join(app.getPath('temp'), 'rivals-clipper-update'), onChange: (s) => sendIfOpen(win, 'update-status', s) });
 /** Any ffmpeg that works: the running recorder's copy, else Overwolf's or the bundled one (see localFfmpeg). */
 async function anyFfmpeg(): Promise<string | undefined> {
   if (recorder.ffmpegPath) return recorder.ffmpegPath;
@@ -1178,10 +1182,9 @@ function setupIpc() {
   });
   // No generic 'ai:ask' channel: every AI request goes through a feature that checks consent and picks the files itself.
   ipcMain.handle('app:paths', () => paths(settings.rootFolder));
-  const betaUpdateStatus = () => ({ ...updater.status, phase: 'up-to-date', message: 'Beta updates are installed manually from owner-shared beta artifacts.' });
-  ipcMain.handle('update:status', () => beta ? betaUpdateStatus() : updater.status);
-  ipcMain.handle('update:check', () => beta ? betaUpdateStatus() : updater.check());
-  ipcMain.handle('update:install', (_e, force?: unknown) => beta ? false : updater.install(force === true));
+  ipcMain.handle('update:status', () => updater.status);
+  ipcMain.handle('update:check', () => updater.check());
+  ipcMain.handle('update:install', (_e, force?: unknown) => updater.install(force === true));
   ipcMain.handle('update:cancel', () => updater.cancel());
   community = setupCommunity({
     beta,
@@ -1257,8 +1260,8 @@ app.whenReady().then(() => {
   if (!beta || diagnostics.accepted) { registerHotkey(); setupLocalMode(); applyEngine(); }
   status(lastStatus);
   // Look for a new version shortly after start and every 6 hours. Only checks: installing is your call.
-  if (!beta) setTimeout(() => void updater.check(), 15_000);
-  if (!beta) setInterval(() => void updater.check(), 6 * 60 * 60_000).unref();
+  setTimeout(() => void updater.check(), 15_000);
+  setInterval(() => void updater.check(), 6 * 60 * 60_000).unref();
   // A queued update also re-checks now and then, in case the moment the game closed was missed.
   setInterval(() => updater.idle(), 30_000).unref();
 });
