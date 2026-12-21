@@ -786,7 +786,7 @@ function captionFontSelector(workDir: string, fallback: string, fontDir: string)
 }
 
 /** drawtext filters for captions, the hook lines and the end text. Text goes through files (expansion off), so nothing needs escaping. */
-export function textFilters(o: Pick<AssembleOpts, 'timeline' | 'style' | 'format' | 'size' | 'workDir' | 'fontFile' | 'intro' | 'outro'>, fontDir = path.join(process.env.WINDIR ?? 'C:\Windows', 'Fonts')): string[] {
+export function textFilters(o: Pick<AssembleOpts, 'timeline' | 'style' | 'format' | 'size' | 'workDir' | 'fontFile' | 'intro' | 'outro'>, fontDir = path.join(process.env.WINDIR ?? 'C:\\Windows', 'Fonts')): string[] {
   if (!o.fontFile) return [];
   const { size, format, style } = o;
   const out: string[] = [];

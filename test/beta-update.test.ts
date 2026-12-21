@@ -72,6 +72,7 @@ test('server: a published installer is served to signed-in testers with the hash
   assert.deepEqual(m.json.manifest, { version: '0.5.2-beta.6', sha256: sha(bytes), size: bytes.length, notes: 'Fixes slow-mo sound', publishedAt: h.clock.t });
   const res = await fetch(`${h.base}/v1/beta/installer?sha256=${sha(bytes)}`, { headers: { authorization: `Bearer ${me.token}` } });
   assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-disposition'), 'attachment; filename="SixStack-Beta-Setup-0.5.2-beta.6.exe"');
   assert.equal(res.headers.get('cache-control'), 'no-store');
   assert.equal(sha(Buffer.from(await res.arrayBuffer())), sha(bytes));
   // Anything but the current hash is refused, so a tester never gets bytes they were not told about.
