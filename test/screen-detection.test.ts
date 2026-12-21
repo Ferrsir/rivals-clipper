@@ -413,6 +413,22 @@ test('a paired row whose text is read after the decision timeout still upgrades 
   assert.equal(h.fusion.unconfirmedAssists, 0);
 });
 
+test('a late paired Final for another victim preserves the provisional assist', () => {
+  const h = harness({ name: 'Leithl' });
+  inMatch(h);
+  h.ko(1000, 1);
+  h.feed(1050, 2);
+  h.fusion.onOcr('ko', 1, words(['Valka', 10]), 1200);
+  h.fusion.tick(3100);
+  assert.equal(h.fusion.unconfirmedAssists, 1);
+  h.fusion.onOcr('feed', 2, words(['Leithl', 10], ['Zorro', 300]), 3200);
+  h.fusion.tick(5000);
+  assert.equal(h.kills().length, 1);
+  assert.equal(h.kills()[0].replaces, undefined);
+  assert.equal(h.fusion.assists, 1);
+  assert.equal(h.fusion.unconfirmedAssists, 1);
+});
+
 test('the KO list and kill feed showing the same KO count once', () => {
   const h = harness({ name: 'Leithl' });
   inMatch(h);

@@ -365,7 +365,14 @@ export class ScreenFusion {
             f.ko = undefined;
             this.emitDeath(f.t, sides.attacker);
           } else if (sides?.mine === 'attacker' && f.ko.asAssist) {
-            this.confirmLateRow(f.ko, f, sides.victim, now);
+            if (this.matchesVictim(f.ko, sides.victim)) {
+              this.confirmLateRow(f.ko, f, sides.victim, now);
+            } else {
+              // Timing paired unrelated events. Let tick match the row again using its victim.
+              f.ko.feed = undefined;
+              f.ko = undefined;
+              f.done = false;
+            }
           }
         }
         break;
@@ -514,7 +521,7 @@ export class ScreenFusion {
         // Same KO as a KO-list name that had no row of its own (e.g. it was paired with a death).
         const k = this.kos.find((x) => !x.feed && !x.assist && (!x.done || x.asAssist) &&
           Math.abs(x.t - f.t) <= this.o.pairWindowMs &&
-          (!x.victim || !sides.victim || nameSimilarity(x.victim, sides.victim) >= 0.8));
+          this.matchesVictim(x, sides.victim));
         if (k?.asAssist) this.confirmLateRow(k, f, sides.victim, now);
         else if (k) this.pair(k, f);
         else if (this.deadOnScreen(f.t)) this.ignore(f.t, 'kill', sides.victim, 'death screen (you were dead)');
@@ -578,6 +585,10 @@ export class ScreenFusion {
     const victim = exactHudOpponent(f.ocr, this.strictPlayerName);
     if (!victim) return undefined;
     return { source: 'local-hud-kill-feed', rowId: f.id, victim };
+  }
+
+  private matchesVictim(k: KoItem, victim: string | undefined): boolean {
+    return !k.victim || !victim || nameSimilarity(k.victim, victim) >= 0.8;
   }
 
   private confirmLateRow(k: KoItem, f: FeedItem, victim: string | undefined, now: number): void {
