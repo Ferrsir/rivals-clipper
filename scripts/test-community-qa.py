@@ -384,6 +384,12 @@ def exercise(root):
             expect(view.get_by_text("Not game stats")).to_be_visible()
             expect(view.locator("summary")).to_have_text("Private beta · all Pro features unlocked")
             page.wait_for_function("[...document.querySelectorAll('#tab-community ol.community-ranks img')].every(i => i.complete && i.naturalWidth > 0)", timeout=15000)
+            # Paste a copied share URL and open it with the current member's permissions.
+            copied = page.evaluate("window.qaCopied")
+            view.get_by_label("Community clip link").fill(copied)
+            view.get_by_role("button", name="Open link").click()
+            expect(view.locator(".cf-single .cf-slide.current")).to_have_attribute("data-clip", copied.rsplit("/", 1)[1])
+            view.get_by_role("button", name="Back").click()
             view.locator("ol.community-ranks .community-clipcard").first.click()
             expect(view.locator(".cf-single .cf-slide.current")).to_be_visible()
             expect(view.locator(".cf-single .cf-rx button")).to_have_count(3)
